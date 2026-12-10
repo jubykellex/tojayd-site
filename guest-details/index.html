@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Guest details | Tojayd Stays, Sangotedo, Lagos</title>
+<meta name="description" content="The details we ask every guest for before check-in at Tojayd Stays, Sangotedo.">
+<meta name="robots" content="noindex,nofollow">
+<meta name="theme-color" content="#F6F1E8">
+<link rel="icon" href="/favicon.ico" sizes="any"><link rel="icon" type="image/png" sizes="32x32" href="/logo/icon-32.png">
+<link rel="apple-touch-icon" href="/logo/icon-180.png"><link rel="manifest" href="/site.webmanifest">
+<link rel="preload" href="/fonts/CormorantGaramond.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/Montserrat.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+<style>
+.gd{max-width:720px}
+.gd fieldset{border:0;border-top:1px solid var(--gold);margin:0 0 var(--s7);padding:var(--s5) 0 0}
+.gd legend{font:600 1.75rem/1.2 var(--serif);padding:0;margin-bottom:var(--s4);float:left;width:100%}
+.gd legend+*{clear:left}
+.gd .hint{font-size:.875rem;color:var(--ink-3);margin:calc(var(--s3) * -1) 0 var(--s4)}
+.gd .row2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:var(--s4)}
+@media (max-width:560px){.gd .row2{grid-template-columns:minmax(0,1fr);gap:0}}
+.gd .opt{color:var(--ink-3);font-weight:400}
+.gd .chk{display:flex;gap:var(--s3);align-items:flex-start;padding:var(--s3) 0;border-bottom:1px solid var(--line);cursor:pointer;line-height:1.45}
+.gd .chk input{flex:none;width:20px;height:20px;margin-top:2px;accent-color:var(--ink)}
+.gd .radios{display:flex;flex-wrap:wrap;gap:var(--s2) var(--s5);margin:0 0 var(--s4)}
+.gd .radios label{display:flex;gap:var(--s2);align-items:center;min-height:44px;cursor:pointer}
+.gd .radios input{width:20px;height:20px;accent-color:var(--ink)}
+.gd .q{font-size:.875rem;color:var(--ink-3);margin:0 0 var(--s1)}
+.gd .idlist{background:var(--white);border:1px solid var(--line);padding:var(--s5);border-radius:var(--r);margin:0 0 var(--s4)}
+.gd .idlist ul{margin:0;padding-left:1.2em}
+.gd .idlist li{margin:var(--s2) 0}
+.gd .done{background:var(--white);border:1px solid var(--ink);padding:var(--s6);border-radius:var(--r);margin-top:var(--s6)}
+.gd .done h2{font-size:1.9rem;margin-bottom:var(--s3)}
+.gd .err{color:var(--err);font-size:.875rem;margin:var(--s3) 0 0}
+</style>
+</head>
+<body class="no-wa">
+<a class="skip" href="#main">Skip to content</a>
+<header class="hdr"><div class="bar">
+ <a class="logo" href="/" aria-label="Tojayd Stays, home"><img src="/logo/lockup-plum.png" width="509" height="112" alt="TOJAYD"></a>
+ <nav id="nav" aria-label="Main"><ul><li><a href="/#stays">Stays</a></li><li><a href="/area/">Sangotedo</a></li><li><a href="/faq/">Questions</a></li><li><a href="/policies/">Policies</a></li></ul></nav>
+ <a class="btn cta" href="/book/" data-ev="nav_book">Book</a>
+ <button class="menu" type="button" aria-expanded="false" aria-controls="nav" aria-label="Menu"><span></span><span></span></button>
+</div></header>
+<main id="main">
+<div class="wrap ph-head"><p class="crumbs"><a href="/">Home</a> / Guest details</p><h1>Guest details</h1>
+<p class="lede">We ask every guest for these details before check-in. It keeps the house, the compound and our neighbours safe, and it is how the estate gate knows who to expect.</p>
+<p class="small">About 5 minutes. When you press the button at the end, WhatsApp opens with your answers written out. Nothing is sent until you press send in WhatsApp, and nothing is stored on this website.</p></div>
+
+<section style="padding-top:0" aria-label="Guest details form"><div class="wrap">
+<form class="gd" id="gd" novalidate>
+
+ <fieldset>
+  <legend>1. Your stay</legend>
+  <label class="fld"><span>Which stay have you booked?</span>
+   <select name="stay" required>
+    <option value="">Choose one</option>
+    <option value="Entire home">Entire home (4 bedrooms)</option>
+    <option value="3 bedrooms">3 bedrooms</option>
+    <option value="2 bedrooms">2 bedrooms</option>
+    <option value="Master suite">Master suite</option>
+   </select></label>
+  <label class="fld"><span>How did you book?</span>
+   <select name="via" required>
+    <option value="">Choose one</option>
+    <option>Directly with Tojayd (WhatsApp or website)</option>
+    <option>Airbnb</option>
+    <option>Booking.com</option>
+    <option>Through an agent</option>
+   </select></label>
+  <label class="fld" data-show="agent" hidden><span>Agent's name or code</span><input name="agent" autocomplete="off"></label>
+  <div class="row2">
+   <label class="fld"><span>Arrival date</span><input type="date" name="arrive" required></label>
+   <label class="fld"><span>Departure date</span><input type="date" name="depart" required></label>
+  </div>
+  <label class="fld"><span>Expected arrival time <span class="opt">(check-in is from 2pm)</span></span><input type="time" name="time"></label>
+ </fieldset>
+
+ <fieldset>
+  <legend>2. About you</legend>
+  <p class="hint">You are the lead guest: the person responsible for the stay.</p>
+  <label class="fld"><span>Full name, exactly as on your ID</span><input name="name" autocomplete="name" required></label>
+  <p class="q" id="q-ng">Are you a Nigerian citizen?</p>
+  <div class="radios" role="radiogroup" aria-labelledby="q-ng">
+   <label><input type="radio" name="ng" value="yes" required> Yes</label>
+   <label><input type="radio" name="ng" value="no"> No</label>
+  </div>
+  <label class="fld" data-show="foreign" hidden><span>Nationality</span><input name="nationality" autocomplete="country-name"></label>
+  <label class="fld"><span>Date of birth</span><input type="date" name="dob" autocomplete="bday" required></label>
+  <div class="row2">
+   <label class="fld"><span>WhatsApp number, with country code</span><input type="tel" name="phone" autocomplete="tel" placeholder="+44 7700 900000" required></label>
+   <label class="fld"><span>Email</span><input type="email" name="email" autocomplete="email" required></label>
+  </div>
+  <label class="fld"><span>Your home address</span><textarea name="address" autocomplete="street-address" required></textarea></label>
+ </fieldset>
+
+ <fieldset>
+  <legend>3. Who is staying</legend>
+  <div class="row2">
+   <label class="fld"><span>Adults, including you</span><input type="number" name="adults" min="1" max="8" value="1" inputmode="numeric" required></label>
+   <label class="fld"><span>Children under 18</span><input type="number" name="children" min="0" max="7" value="0" inputmode="numeric"></label>
+  </div>
+  <label class="fld" data-show="others" hidden><span>Full names of everyone else staying</span><textarea name="others" placeholder="One name per line"></textarea></label>
+  <p class="q" id="q-vis">Do you expect any day visitors?</p>
+  <div class="radios" role="radiogroup" aria-labelledby="q-vis">
+   <label><input type="radio" name="visitors" value="no" required> No</label>
+   <label><input type="radio" name="visitors" value="yes"> Yes</label>
+  </div>
+  <label class="fld" data-show="visitors" hidden><span>Who, and roughly when?</span><textarea name="visitorsWho"></textarea></label>
+  <p class="hint">Only the guests named here may stay overnight.</p>
+  <label class="fld"><span>Car registration, if you are driving <span class="opt">(optional, for the estate gate)</span></span><input name="car" autocomplete="off"></label>
+ </fieldset>
+
+ <fieldset>
+  <legend>4. Purpose of your stay</legend>
+  <label class="fld"><span>What brings you to Lagos?</span>
+   <select name="purpose" required>
+    <option value="">Choose one</option>
+    <option>Holiday or visiting family</option>
+    <option>Work or business</option>
+    <option>A wedding, funeral or family event</option>
+    <option>Relocating or house-hunting</option>
+    <option>Other</option>
+   </select></label>
+  <label class="fld" data-show="purposeOther" hidden><span>Please tell us a little more</span><input name="purposeOther"></label>
+  <label class="fld" data-show="work" hidden><span>Company or organisation you work for</span><input name="company" autocomplete="organization"></label>
+  <div data-show="foreign" hidden>
+   <p class="q" id="q-been">Have you visited Nigeria before?</p>
+   <div class="radios" role="radiogroup" aria-labelledby="q-been">
+    <label><input type="radio" name="been" value="yes"> Yes</label>
+    <label><input type="radio" name="been" value="no"> No</label>
+   </div>
+  </div>
+ </fieldset>
+
+ <fieldset data-show="extended" hidden>
+  <legend>5. Longer stays</legend>
+  <p class="hint">Because your stay is a long one, we ask a few more questions, as a landlord would.</p>
+  <label class="fld"><span>Who is paying for the stay?</span>
+   <select name="payer">
+    <option value="">Choose one</option>
+    <option>I am paying myself</option>
+    <option>My employer or company</option>
+    <option>A family member or friend</option>
+   </select></label>
+  <label class="fld" data-show="payerName" hidden><span>Name of the company or person paying</span><input name="payerName"></label>
+  <label class="fld"><span>Your job title, or what your business does</span><input name="job" autocomplete="organization-title"></label>
+  <label class="chk"><input type="checkbox" name="proof" value="yes"> I can send proof of employment or of my business if asked, for example a letter from my employer.</label>
+ </fieldset>
+
+ <fieldset>
+  <legend><span data-num>5</span>. Emergency contact</legend>
+  <p class="hint">Someone we can call if we cannot reach you. Not someone staying with you.</p>
+  <div class="row2">
+   <label class="fld"><span>Name and relationship</span><input name="ecName" required placeholder="e.g. Ada Okafor, sister"></label>
+   <label class="fld"><span>Phone, with country code</span><input type="tel" name="ecPhone" required></label>
+  </div>
+ </fieldset>
+
+ <fieldset>
+  <legend><span data-num>6</span>. Your ID</legend>
+  <p class="hint">Do not type ID numbers here. After you press the button, send these as photos in the same WhatsApp chat:</p>
+  <div class="idlist" data-idlist><p class="small" style="margin:0">Answer "Are you a Nigerian citizen?" above to see what to send.</p></div>
+  <p class="small">Every adult staying needs to show ID. The lead guest's is needed before we share the address and door code; the others can be shown at check-in.</p>
+ </fieldset>
+
+ <fieldset>
+  <legend><span data-num>7</span>. House agreement</legend>
+  <p class="hint">Please tick each one.</p>
+  <label class="chk"><input type="checkbox" name="a1" required> The ID I send is genuine and my own, and you may check it.</label>
+  <label class="chk"><input type="checkbox" name="a2" required> Only the guests named on this form will stay overnight. I will not sublet or share the house.</label>
+  <label class="chk"><input type="checkbox" name="a3" required> No parties, events or anything illegal in the house or the compound.</label>
+  <label class="chk"><input type="checkbox" name="a4" required> I will follow the estate's security rules and respect the neighbours.</label>
+  <label class="chk"><input type="checkbox" name="a5" required> I am responsible for any damage during the stay, and it may be taken from the caution deposit.</label>
+  <label class="chk" data-show="extended" hidden><input type="checkbox" name="a6"> I will sign the rental agreement before I receive the keys.</label>
+ </fieldset>
+
+ <fieldset>
+  <legend><span data-num>8</span>. Declaration</legend>
+  <p>I confirm that the information on this form is true and complete, and I agree to the Tojayd <a class="tlink" href="/policies/" target="_blank">house rules and policies</a>.</p>
+  <label class="fld"><span>Type your full name to sign</span><input name="sign" autocomplete="off" required></label>
+  <p class="small">Date: <span data-today></span></p>
+  <p class="small">How we use your details: only to confirm who is staying, for estate security, and to contact you about this stay. We do not share them with anyone except the estate gate (your name and car only) or where the law requires it.</p>
+ </fieldset>
+
+ <div class="actions">
+  <button class="btn" type="submit">Send my details on WhatsApp</button>
+ </div>
+ <p class="err" data-err role="alert" hidden></p>
+</form>
+
+<div class="gd done" data-done hidden tabindex="-1">
+ <h2>Nearly done</h2>
+ <p>WhatsApp should have opened with your details. Press send, then in the same chat send:</p>
+ <div data-idlist-done></div>
+ <p class="small">WhatsApp did not open? <button class="tlink" type="button" data-copy style="background:none;border:0;padding:0;cursor:pointer;text-decoration:underline">Copy your details</button> and paste them into a message to <a class="tlink" href="https://wa.me/2347070069822">+234 707 006 9822</a>.</p>
+</div>
+</div></section>
+</main>
+<footer><div class="wrap">
+ <div class="mast"><img src="/logo/lockup-ivory.png" width="511" height="112" alt="TOJAYD" loading="lazy"><p class="tag">Lagos property you can trust from anywhere.</p></div>
+ <div class="cols">
+  <div><h2>Stays</h2><ul><li><a href="/stays/entire-home/">Entire home</a></li><li><a href="/stays/three-bedrooms/">3 bedrooms</a></li><li><a href="/stays/two-bedrooms/">2 bedrooms</a></li><li><a href="/stays/master-suite/">Master suite</a></li><li><a href="/book/">Check dates and prices</a></li></ul></div>
+  <div><h2>Guests</h2><ul><li><a href="/guide/">Guest guide</a></li><li><a href="/area/">Sangotedo</a></li><li><a href="/faq/">Questions</a></li><li><a href="/policies/">Policies</a></li></ul></div>
+  <div><h2>Follow</h2><ul><li><a href="https://www.instagram.com/tojaydlagos" rel="noopener" target="_blank">Instagram</a></li><li><a href="https://www.airbnb.co.uk/rooms/1834225631207003331" rel="noopener" target="_blank">Airbnb</a></li><li><a href="https://x.com/tojaydlagos" rel="noopener" target="_blank">X</a></li><li><a href="https://www.facebook.com/profile.php?id=61596945311346" rel="noopener" target="_blank">Facebook</a></li></ul></div>
+  <div><h2>Speak to us</h2><p><a href="https://wa.me/2347070069822" class="wa-link" rel="noopener" target="_blank">WhatsApp +234 707 006 9822</a></p><p><a href="tel:+2347070069822">Call +234 707 006 9822</a></p><p>Sangotedo, Lagos. The exact address is shared once your booking is confirmed.</p></div>
+ </div>
+ <p class="legal">Tojayd Stays, Sangotedo, Lagos. © 2026 Tojayd.</p>
+</div></footer>
+<script src="/config.js"></script><script src="/pricing.js"></script><script src="/main.js" defer></script>
+<script src="/guest-details/form.js" defer></script>
+</body>
+</html>
