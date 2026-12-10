@@ -22,7 +22,7 @@ function isAgent(){return /agent/i.test(val('via'));}
 
 /* Which stays get the extra landlord-style questions (who pays, job, proof of employment, rental agreement)? */
 function needsExtendedChecks(n, via){
-  // TODO(human): decide the rule. n = number of nights, via = how they booked (the text of the option chosen).
+  // Set 10 Dec 2026: 28 nights or more, matching the monthly rate. Keep /policies/#id in step if this changes.
   return n >= 28;
 }
 
