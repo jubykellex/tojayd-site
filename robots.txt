@@ -1,4 +1,5 @@
 User-agent: *
 Allow: /
+Disallow: /email/
 
 Sitemap: https://tojaydlagos.com/sitemap.xml
