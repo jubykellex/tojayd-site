@@ -1,3 +1,5 @@
+# https://tojaydlagos.com is fully allowed. Do not disallow this host.
+# tojayd-site.vercel.app is noindex via a host-scoped X-Robots-Tag in vercel.json.
 User-agent: *
 Allow: /
 
