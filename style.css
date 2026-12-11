@@ -242,6 +242,7 @@ section{padding:var(--s10) 0}
 .prose h2:first-child{margin-top:0}
 .prose h3{font-size:1.5rem;margin:var(--s6) 0 var(--s3)}
 .prose ul{padding-left:var(--s5);margin:0 0 var(--s4)}
+.prose .ticks{padding-left:0;list-style:none}
 .prose li{margin-bottom:var(--s2)}
 .prose .toc{padding:0}
 .toc{display:flex;flex-wrap:wrap;gap:var(--s2) var(--s5);margin:0 0 var(--s7);padding:0;list-style:none;font-size:.9375rem}
