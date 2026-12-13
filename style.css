@@ -615,3 +615,48 @@ footer .cols{border-color:var(--line-plum)}
   .js-reveal .rv{opacity:1;transform:none}
   .car{scroll-behavior:auto}
 }
+
+/* ================= v6 motion (13 Dec 2026): transform and opacity only, all off under reduced motion ================= */
+@keyframes rise{from{opacity:0;transform:translateY(26px)}to{opacity:1;transform:none}}
+@keyframes drift{from{transform:scale(1.08)}to{transform:scale(1)}}
+@keyframes fade{from{opacity:0}to{opacity:1}}
+.hero6 > picture img{animation:drift 14s var(--ease) both}
+.hero6 h1{animation:rise 1s var(--ease) .15s both}
+.hero6-in p{animation:rise 1s var(--ease) .35s both}
+.qbar{animation:rise 1s var(--ease) .55s both}
+.home6 .hdr.over{animation:fade 1s var(--ease) .1s both}
+/* staggered reveal: the group is marked by script, so without scripting nothing is hidden */
+.js-reveal .st > *{opacity:0;transform:translateY(22px);transition:opacity .7s var(--ease),transform .7s var(--ease)}
+.js-reveal .st.in > *{opacity:1;transform:none}
+.js-reveal .st.in > *:nth-child(2){transition-delay:.08s}
+.js-reveal .st.in > *:nth-child(3){transition-delay:.16s}
+.js-reveal .st.in > *:nth-child(4){transition-delay:.24s}
+.js-reveal .st.in > *:nth-child(5){transition-delay:.32s}
+.js-reveal .st.in > *:nth-child(6){transition-delay:.4s}
+.js-reveal .st.in > *:nth-child(n+7){transition-delay:.46s}
+/* hover */
+.btn{transition:background-color .25s var(--ease),color .25s var(--ease),border-color .25s var(--ease),transform .25s var(--ease),box-shadow .25s var(--ease)}
+.btn:hover{transform:translateY(-2px);box-shadow:0 10px 24px -12px rgba(43,23,54,.55)}
+.btn:active{transform:translateY(0)}
+.tile-t{transition:transform .5s var(--ease)}
+.tile:hover .tile-t{transform:translateY(-6px)}
+.amen li{transition:background-color .3s var(--ease)}
+.amen li:hover{background:var(--white)}
+.amen svg{transition:transform .4s var(--ease)}
+.amen li:hover svg{transform:translateY(-3px) rotate(-4deg)}
+.slide img{transition:transform .7s var(--ease)}
+.slide figure{overflow:hidden;border-radius:var(--r2)}
+.slide:hover img{transform:scale(1.035)}
+/* parallax on the big photographs, where the browser supports scroll-driven animation */
+@supports (animation-timeline: view()){
+  @keyframes par{from{transform:translateY(-6%) scale(1.12)}to{transform:translateY(6%) scale(1.12)}}
+  .city6 > picture img,.band-ph img{animation:par linear both;animation-timeline:view();animation-range:cover}
+  @keyframes grow{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+  .steps6 li{position:relative;border-top-color:transparent}
+  .steps6 li::before{content:"";position:absolute;top:-1px;left:0;right:0;height:1px;background:var(--ink);transform-origin:left;animation:grow linear both;animation-timeline:view();animation-range:entry 10% cover 35%}
+}
+@media (prefers-reduced-motion:reduce){
+  .hero6 > picture img,.hero6 h1,.hero6-in p,.qbar,.home6 .hdr.over,.city6 > picture img,.band-ph img,.steps6 li::before{animation:none}
+  .js-reveal .st > *{opacity:1;transform:none;transition:none}
+  .btn:hover,.tile:hover .tile-t,.amen li:hover svg,.slide:hover img{transform:none}
+}

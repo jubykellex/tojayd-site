@@ -204,10 +204,13 @@ if(qb){ var qi=qb.elements.checkin, qo=qb.elements.checkout, qst=qb.elements.sta
 $$('[data-car]').forEach(function(b){ b.addEventListener('click',function(){ var c=$('.car'); if(!c)return; var s=c.querySelector('.slide'); var w=s?s.getBoundingClientRect().width+16:400;
   c.scrollBy({left:(+b.getAttribute('data-car'))*w*(window.innerWidth>1020?2:1),behavior:reduce?'auto':'smooth'}); }); });
 
-/* ---------- v6: one gentle reveal; content stays visible without scripting or with reduced motion ---------- */
-if(!reduce&&'IntersectionObserver' in window&&$('.home6')){ document.documentElement.classList.add('js-reveal');
-  var rvs=$$('.sec-h, .bento, .amen, .steps6, .city6-card, .qas, .band-t');
-  rvs.forEach(function(el){el.classList.add('rv');});
+/* ---------- v6: reveals on every page; groups come in one after another ---------- */
+if(!reduce&&'IntersectionObserver' in window){ document.documentElement.classList.add('js-reveal');
+  var one=$$('.sec-h, .city6-card, .band-t, main h2:not(.sec-h h2):not(.city6-card h2):not(.band-t h2)').filter(function(e){return !e.closest('.hero6,.hero,.qbar,.lb,footer');});
+  var grp=$$('.bento, .amen, .steps6, .qas, .trust ul, .cards, .spec, .incl, .ticks, .others, .places, .facts-list');
+  one.forEach(function(el){el.classList.add('rv');}); grp.forEach(function(el){el.classList.add('st');});
   var rio=new IntersectionObserver(function(es){es.forEach(function(x){if(x.isIntersecting){x.target.classList.add('in');rio.unobserve(x.target);}});},{rootMargin:'0px 0px -8% 0px'});
-  rvs.forEach(function(el){rio.observe(el);}); }
+  var pend=one.concat(grp);
+  var sweep=function(){ pend=pend.filter(function(el){ if(el.getBoundingClientRect().top<innerHeight*0.95){el.classList.add('in');rio.unobserve(el);return false;} return true; }); if(!pend.length)window.removeEventListener('scroll',sweep); };
+  pend.forEach(function(el){rio.observe(el);}); sweep(); window.addEventListener('scroll',sweep,{passive:true}); }
 })();
