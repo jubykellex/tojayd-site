@@ -91,7 +91,8 @@ $$('[data-widget]').forEach(function(w){
   if(qs.get('checkout')&&/^\d{4}-\d{2}-\d{2}$/.test(qs.get('checkout')))co.value=qs.get('checkout');
   ci.min=iso(today()); co.min=iso(addDays(today(),2));
   function stay(){ if(fixed) return fixed.value; var r=$('input[name=stay]:checked',w); return r?r.value:'entire'; }
-  function fillGuests(){var max=P.STAYS[stay()].guests, cur=+gu.value||Math.min(2,max); gu.innerHTML='';
+  var g0=parseInt(qs.get('guests'),10)||0;
+  function fillGuests(){var max=P.STAYS[stay()].guests, cur=+gu.value||g0||Math.min(2,max); gu.innerHTML='';
     for(var i=1;i<=max;i++){var o=document.createElement('option');o.value=i;o.textContent=i+(i===1?' guest':' guests');gu.appendChild(o);} gu.value=Math.min(cur,max);}
   function text(r){var s=P.STAYS[stay()], t='Hello Tojayd, I would like to book the '+s.name+'.';
     if(r&&r.ok){t+='\nCheck-in: '+dstr(ci.value)+' (from 2pm)\nCheck-out: '+dstr(co.value)+' (by 11am)\nNights: '+r.nights+'\nGuests: '+gu.value+'\nPrice shown on the website: '+fmt(r.total)+' ('+fmtN(r.totalNgn)+')'+(r.discount?' after the '+Math.round(r.discountPct*100)+'% long-stay discount':'')+', plus a refundable deposit of '+fmt(r.deposit)+' ('+fmtN(r.depositNgn)+').';}
@@ -186,4 +187,27 @@ if(RV.length){ $$('[data-reviews]').forEach(function(sec){ var box=$('[data-revs
 $$('[data-map]').forEach(function(m){ var b=$('button',m); if(!b)return; b.addEventListener('click',function(){
   var f=document.createElement('iframe'); f.src=m.getAttribute('data-map'); f.title='Map of the Sangotedo area, Lagos'; f.loading='lazy'; f.referrerPolicy='no-referrer';
   m.innerHTML=''; m.appendChild(f); track('area_map_open'); }); });
+/* ---------- v6: header turns solid once the hero is behind it ---------- */
+var hdr=$('.hdr.over');
+if(hdr){ var hs=function(){hdr.classList.toggle('solid',window.scrollY>40||(nav&&nav.classList.contains('open')));}; hs(); window.addEventListener('scroll',hs,{passive:true}); if(menu)menu.addEventListener('click',hs); }
+
+/* ---------- v6: hero booking bar ---------- */
+var qb=$('.qbar');
+if(qb){ var qi=qb.elements.checkin, qo=qb.elements.checkout, qst=qb.elements.stay, qg=qb.elements.guests;
+  qi.min=iso(today()); qo.min=iso(addDays(today(),2));
+  qi.addEventListener('change',function(){ if(qi.value){ var m=iso(addDays(new Date(qi.value+'T00:00:00Z'),2)); qo.min=m; if(!qo.value||qo.value<m)qo.value=m; } });
+  var cap=function(){ var max=P&&P.STAYS[qst.value]?P.STAYS[qst.value].guests:8; $$('option',qg).forEach(function(o){o.disabled=+o.value>max;}); if(+qg.value>max)qg.value=String(max); };
+  qst.addEventListener('change',cap); cap();
+  qb.addEventListener('submit',function(){ if(!qi.value)qi.disabled=true; if(!qo.value)qo.disabled=true; track('hero_quote',{stay:qst.value}); setTimeout(function(){qi.disabled=false;qo.disabled=false;},0); }); }
+
+/* ---------- v6: room carousel buttons ---------- */
+$$('[data-car]').forEach(function(b){ b.addEventListener('click',function(){ var c=$('.car'); if(!c)return; var s=c.querySelector('.slide'); var w=s?s.getBoundingClientRect().width+16:400;
+  c.scrollBy({left:(+b.getAttribute('data-car'))*w*(window.innerWidth>1020?2:1),behavior:reduce?'auto':'smooth'}); }); });
+
+/* ---------- v6: one gentle reveal; content stays visible without scripting or with reduced motion ---------- */
+if(!reduce&&'IntersectionObserver' in window&&$('.home6')){ document.documentElement.classList.add('js-reveal');
+  var rvs=$$('.sec-h, .bento, .amen, .steps6, .city6-card, .qas, .band-t');
+  rvs.forEach(function(el){el.classList.add('rv');});
+  var rio=new IntersectionObserver(function(es){es.forEach(function(x){if(x.isIntersecting){x.target.classList.add('in');rio.unobserve(x.target);}});},{rootMargin:'0px 0px -8% 0px'});
+  rvs.forEach(function(el){rio.observe(el);}); }
 })();
