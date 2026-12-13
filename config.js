@@ -12,6 +12,10 @@ window.TOJAYD_CONFIG = {
   // Booking.com property URL (entire home only). Empty = hidden.
   BOOKING_COM: "",
 
+  // Guest reviews. Empty = the reviews block stays hidden. Real reviews only, copied word for word, with the guest's permission.
+  // Example: { quote: "…", name: "Adaeze", stay: "Entire home", date: "January 2027", source: "Airbnb" }
+  REVIEWS: [],
+
   // Visitor statistics. No keys are shipped. Plausible is cookieless (no banner). GA4 sets cookies, so the site asks for consent first.
   // If you switch either on, update the Privacy section on /policies/ to name the service.
   ANALYTICS: { PLAUSIBLE_DOMAIN: "", GA4_ID: "" }

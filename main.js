@@ -66,7 +66,7 @@ if(lb){ var lbImg=$('#lbImg'), lbCap=$('#lbCap'), lbCt=$('#lbCt'), set=[], idx=0
   var lbFile=function(k){if(k==='living-portrait'||k==='master-portrait'||k==='shower-ensuite')return '/img/'+k+'-1080x1350.webp';return '/img/'+k+'-1600.webp';}; var show=function(i){idx=(i+set.length)%set.length; var k=set[idx][0]; lbImg.src=lbFile(k); lbImg.alt=set[idx][1]; lbCap.textContent=set[idx][1]; lbCt.textContent=(idx+1)+' of '+set.length; var n=new Image(); n.src=lbFile(set[(idx+1)%set.length][0]);};
   var openLb=function(list,i){set=list;lastFocus=document.activeElement;lb.hidden=false;lb.classList.add('open');document.body.style.overflow='hidden';show(i);$('#lbX').focus();track('gallery_open');};
   var closeLb=function(){lb.classList.remove('open');lb.hidden=true;document.body.style.overflow='';if(lastFocus)lastFocus.focus();};
-  document.addEventListener('click',function(e){var b=e.target.closest('[data-lb]'); if(!b)return; e.preventDefault(); var h=b.closest('[data-photos]'); openLb(JSON.parse(h.getAttribute('data-photos')),+b.getAttribute('data-i'));});
+  document.addEventListener('click',function(e){var b=e.target.closest('[data-lb]'); if(!b)return; e.preventDefault(); var h=b.closest('[data-photos]'); var al=b.querySelector('.all'); if(al&&al.offsetParent!==null&&window.openPhotoGrid){window.openPhotoGrid(h);return;} openLb(JSON.parse(h.getAttribute('data-photos')),+b.getAttribute('data-i'));});
   $('#lbX').onclick=closeLb; $('#lbPv').onclick=function(){show(idx-1)}; $('#lbNx').onclick=function(){show(idx+1)};
   lb.addEventListener('click',function(e){if(e.target===lb)closeLb()});
   document.addEventListener('keydown',function(e){if(!lb.classList.contains('open'))return;
@@ -136,4 +136,54 @@ if(nf) nf.addEventListener('submit',function(e){e.preventDefault(); if(nf.report
   var t='Hello Tojayd, booking request.\nName: '+v('name')+'\nEmail: '+v('email')+(v('phone')?'\nPhone: '+v('phone'):'')+(L.stay?'\nStay: '+L.stay:'')+(L.ci?'\nCheck-in: '+L.ci:'')+(L.co?'\nCheck-out: '+L.co:'')+(L.gu?'\nGuests: '+L.gu:'')
     +(L.r&&L.r.ok?'\nPrice shown: '+fmt(L.r.total)+' for '+L.r.nights+' nights, plus '+fmt(L.r.deposit)+' deposit':'')+(agent?'\nAgent code: '+agent:'')+(v('message')?'\nNote: '+v('message'):'');
   track('book_request_form'); window.open(waUrl(t),'_blank','noopener');});
+/* ---------- v5: all-photos grid, grouped by room ---------- */
+var ROOMS=[[/^(stairs|living-4)/,'Stairs and hall'],[/^(living|dining)/,'Living and kitchen'],[/^master/,'Master suite'],[/^bed2/,'Bedroom 2'],[/^(bed3|bedroom-small)/,'Bedroom 3'],[/^bed4/,'Bedroom 4'],[/^shower/,'Bathrooms']];
+function roomOf(k){for(var i=0;i<ROOMS.length;i++)if(ROOMS[i][0].test(k))return ROOMS[i][1];return 'More photos';}
+var NO960={'living-portrait':1,'master-portrait':1,'shower-ensuite':1};
+if(lb&&$('[data-photos]')){
+  var pg=document.createElement('div'); pg.className='pg'; pg.id='pg'; pg.hidden=true; pg.setAttribute('role','dialog'); pg.setAttribute('aria-modal','true'); pg.setAttribute('aria-labelledby','pg-h');
+  pg.innerHTML='<div class="pg-top"><h2 id="pg-h">All photos</h2><button type="button" class="pg-x" aria-label="Close all photos">&times;</button></div><div class="pg-body"></div>';
+  document.body.insertBefore(pg,lb); var pgBody=$('.pg-body',pg), pgBack=null;
+  var closeGrid=function(){pg.classList.remove('open');pg.hidden=true;document.body.style.overflow='';if(pgBack)pgBack.focus();};
+  window.openPhotoGrid=function(holder){
+    var list=JSON.parse(holder.getAttribute('data-photos')), groups=[], by={};
+    list.forEach(function(p,i){var r=roomOf(p[0]); if(!by[r]){by[r]=[];groups.push(r);} by[r].push(i);});
+    var ORDER=['Living and kitchen','Master suite','Bedroom 2','Bedroom 3','Bedroom 4','Bathrooms','Stairs and hall','More photos']; groups.sort(function(a,b){return ORDER.indexOf(a)-ORDER.indexOf(b);});
+    pgBody.innerHTML=''; $('#pg-h',pg).textContent='All '+list.length+' photos';
+    groups.forEach(function(r){
+      var h=document.createElement('h3'); h.textContent=r+' ('+by[r].length+')'; pgBody.appendChild(h);
+      var g=document.createElement('div'); g.className='pg-grid'; pgBody.appendChild(g);
+      by[r].forEach(function(i){var k=list[i][0], b=document.createElement('button'); b.type='button'; b.setAttribute('aria-label','Open photo '+(i+1)+': '+list[i][1]);
+        var im=document.createElement('img'); im.loading='lazy'; im.decoding='async'; im.alt=''; im.src='/img/'+k+'-480.webp';
+        if(!NO960[k]){im.srcset='/img/'+k+'-480.webp 480w, /img/'+k+'-960.webp 960w'; im.sizes='(max-width:860px) 50vw, 400px';}
+        b.appendChild(im); b.addEventListener('click',function(){openLb(list,i);}); g.appendChild(b);});
+    });
+    pgBack=document.activeElement; pg.hidden=false; pg.classList.add('open'); pg.scrollTop=0; document.body.style.overflow='hidden'; $('.pg-x',pg).focus(); track('gallery_grid_open');
+  };
+  $('.pg-x',pg).onclick=closeGrid;
+  /* phones show three tiles and no "All photos" label, so add a full-width button under each gallery */
+  $$('.gal[data-photos]').forEach(function(g){ var n=JSON.parse(g.getAttribute('data-photos')).length, b=document.createElement('button');
+    b.type='button'; b.className='btn line gal-more'; b.textContent='Show all '+n+' photos'; b.addEventListener('click',function(){window.openPhotoGrid(g);}); g.parentNode.insertBefore(b,g.nextSibling); });
+  document.addEventListener('keydown',function(e){if(e.key==='Escape'&&pg.classList.contains('open')&&!lb.classList.contains('open'))closeGrid();},true); /* capture: runs before the lightbox closes itself */
+  /* closing the lightbox while the grid is open keeps the page locked behind the grid */
+  $('#lbX').addEventListener('click',function(){if(pg.classList.contains('open'))document.body.style.overflow='hidden';});
+  document.addEventListener('keydown',function(e){if(e.key==='Escape'&&pg.classList.contains('open'))setTimeout(function(){document.body.style.overflow='hidden';},0);});
+}
+
+/* ---------- v5: mobile booking bar steps aside while the booking box is on screen ---------- */
+var mb=$('.mbar'), bk=$('#book');
+if(mb&&bk&&'IntersectionObserver' in window){ new IntersectionObserver(function(es){es.forEach(function(x){mb.classList.toggle('away',x.isIntersecting);});},{threshold:0.15}).observe(bk); }
+
+/* ---------- v5: guest reviews, only when real ones are listed in config.js ---------- */
+var RV=(C.REVIEWS||[]).filter(function(r){return r&&r.quote&&r.name;});
+if(RV.length){ $$('[data-reviews]').forEach(function(sec){ var box=$('[data-revs]',sec);
+  RV.slice(0,6).forEach(function(r){ var f=document.createElement('figure'), q=document.createElement('blockquote'), c=document.createElement('figcaption');
+    q.textContent='“'+r.quote+'”'; c.textContent=r.name+(r.stay?', '+r.stay:'')+(r.date?', '+r.date:'')+(r.source?' · '+r.source:'');
+    f.appendChild(q); f.appendChild(c); box.appendChild(f); });
+  sec.hidden=false; }); }
+
+/* ---------- v5: area map loads from OpenStreetMap only when asked ---------- */
+$$('[data-map]').forEach(function(m){ var b=$('button',m); if(!b)return; b.addEventListener('click',function(){
+  var f=document.createElement('iframe'); f.src=m.getAttribute('data-map'); f.title='Map of the Sangotedo area, Lagos'; f.loading='lazy'; f.referrerPolicy='no-referrer';
+  m.innerHTML=''; m.appendChild(f); track('area_map_open'); }); });
 })();
