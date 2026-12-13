@@ -1,42 +1,53 @@
-/* Tojayd guest details form (Dec 2026). Builds a WhatsApp message from the answers; nothing is stored or sent by the site. */
+/* Tojayd guest registration (Dec 2026).
+   Online mode (normal): answers, ID uploads and a drawn signature are saved through /api/guest/, the guest gets a signed PDF,
+   and a copy goes to us on WhatsApp. Offline mode (if the service is unreachable): builds a WhatsApp message, as before. */
 (function(){
 'use strict';
 var C=window.TOJAYD_CONFIG||{}, WA=String(C.WHATSAPP||'2347070069822').replace(/\D/g,'');
 var f=document.getElementById('gd'); if(!f) return;
 var $=function(s,r){return (r||document).querySelector(s)}, $$=function(s,r){return Array.prototype.slice.call((r||document).querySelectorAll(s))};
+var esc=function(t){return String(t==null?'':t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');};
 var val=function(n){var el=f.elements[n]; if(!el) return ''; if(el instanceof RadioNodeList||el.length&&el[0]&&el[0].type==='radio'){var c=$('input[name="'+n+'"]:checked',f);return c?c.value:'';} if(el.type==='checkbox') return el.checked?'yes':''; return String(el.value||'').trim();};
 
-/* Prefill from the link you send, e.g. /guest-details/?stay=entire&in=2026-12-19&out=2027-01-05&via=airbnb
-   Only stay facts go in links, never personal details. */
-var qs=new URLSearchParams(location.search);
+var API='/api/guest/', qs=new URLSearchParams(location.search);
+var token=/^[\w-]{20,40}$/.test(qs.get('b')||'')?qs.get('b'):null;
+var online=false, terms=null, invite=null, files=[], busy=0;
+
+/* Stay keys used in links and by the server, and the labels in the form. */
 var STAY={entire:'Entire home',three:'3 bedrooms',two:'2 bedrooms',master:'Master suite'};
-var VIA={direct:0,airbnb:1,booking:2,agent:3};
+var STAY_KEY={}; Object.keys(STAY).forEach(function(k){STAY_KEY[STAY[k]]=k;});
+var VIA=['direct','airbnb','booking','agent'];
+function viaKey(){var i=f.elements.via.selectedIndex; return VIA[i-1]||'direct';}
+
+/* Prefill from the link we send, e.g. /guest-details/?stay=entire&in=2026-12-19&out=2027-01-05&via=airbnb
+   Only stay facts go in links, never personal details. */
 if(STAY[qs.get('stay')]) f.elements.stay.value=STAY[qs.get('stay')];
 if(/^\d{4}-\d{2}-\d{2}$/.test(qs.get('in')||'')) f.elements.arrive.value=qs.get('in');
 if(/^\d{4}-\d{2}-\d{2}$/.test(qs.get('out')||'')) f.elements.depart.value=qs.get('out');
-if(qs.get('via') in VIA) f.elements.via.selectedIndex=VIA[qs.get('via')]+1;
+if(VIA.indexOf(qs.get('via'))>=0) f.elements.via.selectedIndex=VIA.indexOf(qs.get('via'))+1;
 if(qs.get('agent')) f.elements.agent.value=qs.get('agent').replace(/[^\w -]/g,'').slice(0,30);
 
 function nights(){var a=val('arrive'), d=val('depart'); if(!a||!d) return 0; return Math.round((Date.parse(d)-Date.parse(a))/864e5);}
 function isAgent(){return /agent/i.test(val('via'));}
 
-/* Which stays get the extra landlord-style questions (who pays, job, proof of employment, rental agreement)? */
+/* Which stays get the extra landlord-style questions and the long-stay agreement? */
 function needsExtendedChecks(n, via){
-  // Set 10 Dec 2026: 28 nights or more, matching the monthly rate. Keep /policies/#id in step if this changes.
+  // Set 10 Dec 2026: 28 nights or more, matching the monthly rate. Keep /policies/#id and api/_lib/agreement.js in step.
   return n >= 28;
 }
 
+/* What ID each guest needs. kind = the upload slot on the server. */
 function idItems(ng, extended){
   var items;
-  if(ng==='yes') items=['One photo ID: NIN slip or card, driver\'s licence, international passport, or voter\'s card. Front, clear and not cut off.'];
-  else if(ng==='no') items=['Your passport photo page.','Your Nigerian visa, entry stamp or residence permit.'];
+  if(ng==='yes') items=[{kind:'photo_id',text:'One photo ID: NIN slip or card, driver\'s licence, international passport, or voter\'s card. Front, clear and not cut off.'}];
+  else if(ng==='no') items=[{kind:'passport',text:'Your passport photo page.'},{kind:'visa',text:'Your Nigerian visa, entry stamp or residence permit.'}];
   else return null;
-  items.push('A selfie, so we can match you to your ID.');
-  if(extended && /employer|company/i.test(val('payer'))) items.push('A letter or email from the company confirming it is paying, if we ask.');
+  items.push({kind:'selfie',text:'A selfie, so we can match you to your ID.'});
+  if(extended && /employer|company/i.test(val('payer'))) items.push({kind:'employment',text:'A letter or email from the company confirming it is paying.',optional:true});
   return items;
 }
 function idHtml(items){ if(!items) return '<p class="small" style="margin:0">Answer "Are you a Nigerian citizen?" above to see what to send.</p>';
-  return '<ul>'+items.map(function(t){return '<li>'+t.replace(/&/g,'&amp;').replace(/</g,'&lt;')+'</li>';}).join('')+'</ul>'; }
+  return '<ul>'+items.map(function(t){return '<li>'+esc(t.text)+'</li>';}).join('')+'</ul>'; }
 
 function show(key,on){ $$('[data-show="'+key+'"]',f).forEach(function(el){ el.hidden=!on;
   /* hidden fields are disabled so the browser does not try to validate them */
@@ -50,23 +61,143 @@ function update(){
   show('others',guests>1); req('others',guests>1);
   show('visitors',val('visitors')==='yes'); req('visitorsWho',val('visitors')==='yes');
   show('purposeOther',val('purpose')==='Other'); req('purposeOther',val('purpose')==='Other');
-  show('extended',ext); req('payer',ext); req('job',ext); req('a6',ext);
+  show('extended',ext); req('payer',ext); req('job',ext);
+  show('extended-offline',ext&&!online); req('a6',ext&&!online);
+  show('extended-online',ext&&online); req('along',ext&&online);
   show('payerName',ext && val('payer') && !/myself/i.test(val('payer'))); req('payerName',ext && val('payer') && !/myself/i.test(val('payer')));
   show('work',/work/i.test(val('purpose')) || (ext && /employer/i.test(val('payer'))));
   $$('[data-num]',f).forEach(function(s,i){s.textContent=String(i+5+(ext?1:0));});
-  $('[data-idlist]').innerHTML=idHtml(idItems(ng,ext));
+  var items=idItems(ng,ext);
+  $('[data-idlist]').innerHTML=idHtml(items);
+  if(online){ renderUploads(items); if(ext) renderDoc(); }
   f.elements.depart.min=val('arrive')||'';
 }
-f.addEventListener('input',update); f.addEventListener('change',update); update();
 
-var now=new Date(), todayStr=now.toLocaleDateString('en-GB',{day:'numeric',month:'long',year:'numeric'});
-$('[data-today]').textContent=todayStr;
+/* ---------- Online mode: uploads ---------- */
+var LABEL={photo_id:'Photo ID',passport:'Passport photo page',visa:'Visa, entry stamp or permit',selfie:'Selfie',employment:'Company letter',other:'Other document'};
+function renderUploads(items){
+  var box=$('[data-uploads]');
+  if(!items){ box.innerHTML='<p class="small">Answer "Are you a Nigerian citizen?" above to see what to upload.</p>'; return; }
+  var sig=items.map(function(i){return i.kind;}).join()+'|'+files.map(function(x){return x.id;}).join()+'|'+busy;
+  if(box.getAttribute('data-rendered')===sig) return; box.setAttribute('data-rendered',sig);
+  box.innerHTML=items.map(function(it){
+    var mine=files.filter(function(x){return x.kind===it.kind;});
+    return '<div class="up'+(mine.length?' ok':'')+'"><div class="up-h"><p><strong>'+esc(LABEL[it.kind])+(it.optional?' <span class="opt">(if we ask)</span>':'')+'</strong><br><span class="small">'+esc(it.text)+'</span></p>'+
+      '<label class="pick">'+(mine.length?'Add another':'Upload')+'<input type="file" data-kind="'+it.kind+'" accept="image/*,application/pdf"'+(it.kind==='selfie'?' capture="user"':'')+' aria-label="Upload '+esc(LABEL[it.kind])+'"></label></div>'+
+      '<p class="st" aria-live="polite">'+(mine.length?'Uploaded':'Not uploaded yet')+'</p>'+
+      (mine.length?'<ul class="files">'+mine.map(function(x){return '<li><span>'+esc(x.filename||LABEL[x.kind])+' · '+Math.max(1,Math.round(x.size/1024))+' KB</span><button type="button" data-remove="'+x.id+'">Remove</button></li>';}).join('')+'</ul>':'')+'</div>';
+  }).join('');
+}
+
+/* Photos are shrunk on the phone (longest side 1800px, JPEG) so uploads are quick on mobile data. PDFs go as they are. */
+function prepare(file){
+  return new Promise(function(resolve,reject){
+    if(file.type==='application/pdf'){ if(file.size>2.5*1024*1024) return reject('That PDF is over 2.5 MB. Please send a photo of it instead.');
+      var r=new FileReader(); r.onload=function(){resolve({mime:'application/pdf',name:file.name,data:String(r.result).split(',')[1]});}; r.onerror=function(){reject('We could not read that file.');}; return r.readAsDataURL(file); }
+    var url=URL.createObjectURL(file), img=new Image();
+    img.onload=function(){
+      var s=Math.min(1,1800/Math.max(img.naturalWidth,img.naturalHeight)), c=document.createElement('canvas');
+      c.width=Math.round(img.naturalWidth*s); c.height=Math.round(img.naturalHeight*s);
+      var g=c.getContext('2d'); g.fillStyle='#fff'; g.fillRect(0,0,c.width,c.height); g.drawImage(img,0,0,c.width,c.height); URL.revokeObjectURL(url);
+      var data=c.toDataURL('image/jpeg',0.85).split(',')[1];
+      if(data.length*0.75>2.5*1024*1024) data=c.toDataURL('image/jpeg',0.6).split(',')[1];
+      resolve({mime:'image/jpeg',name:(file.name||'photo').replace(/\.\w+$/,'')+'.jpg',data:data});
+    };
+    img.onerror=function(){URL.revokeObjectURL(url); reject('We could not open that photo. Please try a JPEG or PNG, or a screenshot of it.');};
+    img.src=url;
+  });
+}
+
+function api(method,body){
+  return fetch(API+(token?'?b='+encodeURIComponent(token):''),{method:method,headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined,credentials:'same-origin'})
+    .then(function(r){return r.json().catch(function(){return {};}).then(function(j){ if(!r.ok) throw (j.error||('http_'+r.status)); return j; });});
+}
+
+/* A link opened without a token gets one the first time something is saved, so a refresh keeps the uploads. */
+function ensureToken(){
+  if(token) return Promise.resolve(token);
+  var stay=STAY_KEY[val('stay')];
+  if(!stay||!val('arrive')||!val('depart')) return Promise.reject('stay_first');
+  return api('POST',{action:'start',stay:stay,checkIn:val('arrive'),checkOut:val('depart'),channel:viaKey(),agent:val('agent')}).then(function(j){
+    token=j.token; var u=new URL(location.href); ['stay','in','out','via','agent'].forEach(function(k){u.searchParams.delete(k);}); u.searchParams.set('b',token);
+    history.replaceState(null,'',u.pathname+u.search); lockStay(); return token; });
+}
+function lockStay(){ ['stay','via'].forEach(function(n){f.elements[n].disabled=true;}); ['arrive','depart'].forEach(function(n){f.elements[n].readOnly=true;}); }
+
+f.addEventListener('change',function(e){
+  var t=e.target; if(!t.matches('input[type=file][data-kind]')||!t.files[0]) return;
+  var file=t.files[0], kind=t.getAttribute('data-kind'), card=t.closest('.up'), st=$('.st',card);
+  st.textContent='Uploading…'; busy++; errEl.hidden=true;
+  ensureToken().then(function(){return prepare(file);}).then(function(p){return api('POST',{action:'upload',kind:kind,mime:p.mime,name:p.name,data:p.data});})
+    .then(function(j){ files.push(j.file); busy--; update(); },
+      function(err){ busy--; st.textContent=uploadError(err); t.value=''; });
+});
+f.addEventListener('click',function(e){
+  var b=e.target.closest('[data-remove]'); if(!b) return;
+  var id=+b.getAttribute('data-remove'); b.disabled=true;
+  api('POST',{action:'remove',id:id}).then(function(){ files=files.filter(function(x){return x.id!==id;}); update(); },function(){b.disabled=false;});
+});
+function uploadError(err){
+  if(err==='stay_first') return 'Please fill in "Your stay" at the top first, then upload.';
+  if(err==='too_big') return 'That file is too large. Please try a photo instead.';
+  if(err==='bad_type') return 'Please upload a photo (JPEG or PNG) or a PDF.';
+  if(err==='too_many_files') return 'That is the most files we can take. Remove one first.';
+  if(typeof err==='string'&&err.indexOf(' ')>0) return err;
+  return 'That did not upload. Please check your connection and try again.';
+}
+
+/* ---------- Online mode: the long-stay agreement ---------- */
 function d(iso){ if(!iso) return ''; var p=iso.split('-'); return new Date(Date.UTC(+p[0],+p[1]-1,+p[2])).toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short',year:'numeric',timeZone:'UTC'}); }
+function md(t){ return esc(t).replace(/\*\*(.+?)\*\*/g,'<strong>$1</strong>'); }
+function scheduleOne(){
+  var g=(+val('adults')||1)+(+val('children')||0), rows=[
+    ['Lead guest',val('name')||'(your name)'],['Accommodation',val('stay')],['Arrival, from 2pm',d(val('arrive'))],['Departure, by 11am',d(val('depart'))],
+    ['Nights',String(nights())],['Guests staying',g+(val('others')?': you, '+val('others').split(/\n+/).map(function(s){return s.trim();}).filter(Boolean).join(', '):'')],
+    ['Total fee',invite&&invite.fee||'As agreed in writing'],['Caution deposit',invite&&invite.deposit||'As agreed in writing'],['Payment',invite&&invite.payment||'As clause 5']];
+  return '<h3>Schedule 1: Stay details</h3><table>'+rows.map(function(r){return '<tr><td>'+esc(r[0])+'</td><td>'+esc(r[1])+'</td></tr>';}).join('')+'</table>';
+}
+function docHtml(){
+  if(!terms) return '<p>Loading the agreement…</p>';
+  var h='', list=false;
+  terms.agreement.forEach(function(b){
+    if(b.t!=='li'&&list){h+='</ul>';list=false;}
+    if(b.t==='h'){ if(/^Schedule 2/.test(b.text)) h+=scheduleOne(); h+='<h3>'+esc(b.text)+'</h3>'; }
+    else if(b.t==='clause') h+='<p class="cl"><span>'+b.n+'</span><span>'+md(b.text)+'</span></p>';
+    else if(b.t==='li'){ if(!list){h+='<ul>';list=true;} h+='<li>'+md(b.text)+'</li>'; }
+    else h+='<p>'+md(b.text)+'</p>';
+  });
+  return (list?h+'</ul>':h);
+}
+var docTimer;
+function renderDoc(){ clearTimeout(docTimer); docTimer=setTimeout(function(){ var el=$('[data-doc]'), top=el.scrollTop; el.innerHTML=docHtml(); el.scrollTop=top; },150); }
+$('[data-doc-print]').addEventListener('click',function(e){ e.preventDefault();
+  var w=window.open('','_blank'); if(!w) return;
+  w.document.write('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Tojayd long-stay agreement</title><style>body{font:16px/1.6 Montserrat,Arial,sans-serif;color:#1C1A22;max-width:46rem;margin:2rem auto;padding:0 1rem}h1,h3{color:#3A2148}.cl{display:grid;grid-template-columns:2.6em 1fr}td{border-bottom:1px solid #ddd;padding:.4rem .8rem .4rem 0;vertical-align:top}</style><h1>Long-stay agreement</h1>'+docHtml());
+  w.document.close(); });
 
-function message(){
+/* ---------- Online mode: signature pad ---------- */
+var pad=$('[data-sig]'), pctx, drawn=false;
+function sizePad(){ if(drawn) return; var r=pad.getBoundingClientRect(), k=Math.min(2,window.devicePixelRatio||1); if(!r.width) return;
+  pad.width=Math.round(r.width*k); pad.height=Math.round(r.height*k); pctx=pad.getContext('2d'); pctx.scale(k,k);
+  pctx.lineWidth=2.2; pctx.lineCap='round'; pctx.lineJoin='round'; pctx.strokeStyle='#1C1A22'; }
+(function(){
+  var last=null;
+  function pt(e){var r=pad.getBoundingClientRect(); return {x:e.clientX-r.left,y:e.clientY-r.top};}
+  pad.addEventListener('pointerdown',function(e){ if(!pctx) sizePad(); last=pt(e); e.preventDefault(); try{pad.setPointerCapture(e.pointerId);}catch(x){} });
+  pad.addEventListener('pointermove',function(e){ if(!last) return; var p=pt(e); pctx.beginPath(); pctx.moveTo(last.x,last.y); pctx.lineTo(p.x,p.y); pctx.stroke(); last=p; drawn=true; });
+  ['pointerup','pointercancel','pointerleave'].forEach(function(ev){pad.addEventListener(ev,function(){last=null;});});
+  $('[data-sig-clear]').addEventListener('click',function(){ drawn=false; sizePad(); });
+  window.addEventListener('resize',sizePad);
+})();
+
+/* ---------- Shared ---------- */
+var now=new Date(), todayStr=now.toLocaleDateString('en-GB',{day:'numeric',month:'long',year:'numeric'});
+$$('[data-today]').forEach(function(el){el.textContent=todayStr;});
+
+function message(ref,pdfUrl){
   var ext=needsExtendedChecks(nights(), val('via')), L=[];
   var add=function(label,v){ if(v) L.push(label+': '+v); };
-  L.push('TOJAYD GUEST DETAILS','');
+  L.push('TOJAYD GUEST DETAILS'+(ref?' ('+ref+')':''),'');
   L.push('*Stay*'); add('Stay',val('stay')); add('Booked via',val('via')+(isAgent()&&val('agent')?' ('+val('agent')+')':''));
   add('Arrival',d(val('arrive'))+(val('time')?', around '+val('time'):'')); add('Departure',d(val('depart'))); add('Nights',String(nights()));
   L.push('','*Lead guest*'); add('Full name',val('name')); add('Nigerian citizen',val('ng')==='yes'?'Yes':'No');
@@ -78,26 +209,105 @@ function message(){
   if(val('ng')==='no') add('Visited Nigeria before',val('been')==='yes'?'Yes':'No');
   if(ext){ L.push('','*Longer stay*'); add('Paying',val('payer')); add('Payer name',val('payerName')); add('Job or business',val('job')); add('Can provide proof of employment',val('proof')?'Yes':'Not confirmed'); }
   L.push('','*Emergency contact*'); add('Name',val('ecName')); add('Phone',val('ecPhone'));
-  L.push('','*Agreement*','Ticked all house agreement points.'+(ext?' Will sign the rental agreement before receiving keys.':''));
-  L.push('','*Declaration*','Signed: '+val('sign'),'Date: '+todayStr);
-  L.push('','ID photos follow in this chat.');
+  if(ref){
+    L.push('','*Signed online*','Signed: '+val('sign'),'Date: '+todayStr);
+    if(ext) L.push('Signed the long-stay agreement.');
+    L.push('Signed copy: '+pdfUrl,'',val('idOnWhatsApp')?'ID photos follow in this chat.':'ID uploaded on the website.');
+  } else {
+    L.push('','*Agreement*','Ticked all house agreement points.'+(ext?' Will sign the rental agreement before receiving keys.':''));
+    L.push('','*Declaration*','Signed: '+val('sign'),'Date: '+todayStr,'','ID photos follow in this chat.');
+  }
   return L.join('\n');
 }
 
-var errEl=$('[data-err]'), lastText='';
-function fail(msg,el){ errEl.textContent=msg; errEl.hidden=false; if(el) el.focus(); }
+var errEl=$('[data-err]'), lastText='', submitBtn=$('[data-submit]');
+function fail(msg,el){ errEl.textContent=msg; errEl.hidden=false; if(el){ el.focus(); if(el.scrollIntoView) el.scrollIntoView({block:'center'}); } }
+var norm=function(s){return s.toLowerCase().replace(/[^a-z]/g,'');};
+
+function serverError(e){
+  var parts=String(e).split(':'), field=parts[1];
+  var MSG={sign_name:'Please type your full name to sign, the same as in "About you".',signature:'Please draw your signature in the box.',agree:'Please tick each point in the house agreement.',
+    'missing:ids':'Please upload your ID, or tick "I would rather send my ID on WhatsApp".',already_submitted:'This form has already been signed. Reload the page to see your copy.',
+    not_found:'This link has expired or been cancelled. Please ask us for a new one on WhatsApp.',busy:'We are busy right now. Please try again in a few minutes.'};
+  var el=field&&f.elements[field]; if(el&&el.length&&!el.tagName) el=el[0];
+  return fail(MSG[String(e)]||MSG[parts[0]]||(parts[0]==='missing'?'Please check the highlighted answer and try again.':'Something went wrong saving your form. Please try again, or message us on WhatsApp.'), el&&el.focus?el:null);
+}
+
 f.addEventListener('submit',function(e){
   e.preventDefault(); errEl.hidden=true; update();
   if(!f.reportValidity()) return;
   if(nights()<2) return fail('Please check your dates: the departure date must be at least 2 nights after arrival.',f.elements.depart);
-  var norm=function(s){return s.toLowerCase().replace(/[^a-z]/g,'');};
   if(norm(val('sign'))!==norm(val('name'))) return fail('Please type your full name to sign, the same as in "About you".',f.elements.sign);
+  if(!online){ return sendOffline(); }
+  var ext=needsExtendedChecks(nights(),val('via')), items=idItems(val('ng'),ext)||[];
+  if(!val('idOnWhatsApp')){
+    var missing=items.filter(function(it){return !it.optional && !files.some(function(x){return x.kind===it.kind;});})[0];
+    if(missing) return fail('Please upload: '+LABEL[missing.kind]+'. Or tick "I would rather send my ID on WhatsApp".',$('input[data-kind="'+missing.kind+'"]'));
+  }
+  if(busy) return fail('Please wait for your uploads to finish.');
+  if(!drawn) return fail('Please draw your signature in the box.',pad);
+  var details={}; ['name','ng','nationality','dob','phone','email','address','time','adults','children','others','visitors','visitorsWho','car','purpose','purposeOther','company','been','payer','payerName','job','ecName','ecPhone']
+    .forEach(function(k){details[k]=val(k);}); details.proof=!!val('proof'); details.idOnWhatsApp=!!val('idOnWhatsApp');
+  var agree={a1:!!val('a1'),a2:!!val('a2'),a3:!!val('a3'),a4:!!val('a4'),a5:!!val('a5'),long:ext?!!val('along'):false};
+  submitBtn.disabled=true; submitBtn.textContent='Saving…';
+  ensureToken().then(function(){ return api('POST',{action:'submit',details:details,agree:agree,sign:{name:val('sign'),png:pad.toDataURL('image/png')}}); })
+    .then(function(j){ showDone(j.ref,location.origin+j.document,!!val('idOnWhatsApp')); },
+      function(err){ submitBtn.disabled=false; submitBtn.textContent='Sign and send'; serverError(err); });
+});
+
+function showDone(ref,pdfUrl,idOnWa){
+  f.hidden=true; $('[data-fixed]').hidden=true;
+  var done=$('[data-done-online]'); $('[data-ref]').textContent=ref; $('[data-pdf]').href=pdfUrl;
+  var text=val('name')?message(ref,pdfUrl):'TOJAYD GUEST DETAILS ('+ref+')\nI have signed my guest registration online.\nSigned copy: '+pdfUrl;
+  $('[data-wa]').href='https://wa.me/'+WA+'?text='+encodeURIComponent(text);
+  if(idOnWa){ $('[data-wa-ids]').hidden=false; $('[data-idlist-wa]').innerHTML=idHtml(idItems(val('ng'),needsExtendedChecks(nights(),val('via')))); }
+  done.hidden=false; done.focus(); done.scrollIntoView({behavior:'smooth',block:'start'});
+}
+
+function sendOffline(){
   lastText=message();
   var url='https://wa.me/'+WA+'?text='+encodeURIComponent(lastText);
   var w=window.open(url,'_blank','noopener'); if(!w) location.href=url;
   var done=$('[data-done]'); $('[data-idlist-done]').innerHTML=idHtml(idItems(val('ng'),needsExtendedChecks(nights(),val('via'))));
   done.hidden=false; done.focus(); done.scrollIntoView({behavior:'smooth',block:'start'});
-});
+}
 $('[data-copy]').addEventListener('click',function(){ var b=this;
   (navigator.clipboard?navigator.clipboard.writeText(lastText):Promise.reject()).then(function(){b.textContent='Copied';},function(){window.prompt('Copy your details:',lastText);}); });
+
+/* ---------- Start-up: online if the service answers, otherwise the WhatsApp-only form ---------- */
+function setMode(on){
+  online=on;
+  $$('[data-mode="online"]').forEach(function(el){el.hidden=!on;});
+  $$('[data-mode="offline"]').forEach(function(el){el.hidden=on;});
+  submitBtn.textContent=on?'Sign and send':'Send my details on WhatsApp';
+  if(!on) $('[data-intro]').textContent='About 5 minutes. When you press the button at the end, WhatsApp opens with your answers written out. Nothing is sent until you press send in WhatsApp.';
+  update(); if(on) sizePad();
+}
+function applyInvite(v){
+  invite=v; files=v.files||[];
+  if(STAY[v.stay]) f.elements.stay.value=STAY[v.stay];
+  f.elements.arrive.value=v.checkIn; f.elements.depart.value=v.checkOut;
+  if(VIA.indexOf(v.channel)>=0) f.elements.via.selectedIndex=VIA.indexOf(v.channel)+1;
+  if(v.nameHint&&!f.elements.name.value) f.elements.name.value=v.nameHint;
+  lockStay();
+  if(v.fixed){ var box=$('[data-fixed]'); box.hidden=false;
+    box.innerHTML='<p><strong>'+esc(v.stayLabel)+'</strong>, '+esc(d(v.checkIn))+' to '+esc(d(v.checkOut))+' ('+v.nights+' nights)</p>'+
+      (v.fee?'<p class="small">Total fee: '+esc(v.fee)+'</p>':'')+(v.deposit?'<p class="small">Caution deposit: '+esc(v.deposit)+'</p>':'')+
+      '<p class="small">Something wrong? Message us on <a class="tlink" href="https://wa.me/'+WA+'">WhatsApp</a> before you sign.</p>'; }
+}
+
+var start=token?api('GET'):fetch(API+'?agreement=1').then(function(r){ if(!r.ok) throw 'down'; return r.json(); });
+var termsReq=fetch(API+'?agreement=1').then(function(r){return r.ok?r.json():null;}).catch(function(){return null;});
+f.addEventListener('input',update); f.addEventListener('change',update);
+Promise.all([start,termsReq]).then(function(res){
+  terms=res[1]; if(terms&&terms.owner) $$('[data-owner]').forEach(function(el){el.textContent=terms.owner;});
+  if(token){ var v=res[0];
+    if(v.status==='submitted'||v.status==='verified'){ applyInvite(v); return showDone(v.ref,location.origin+'/api/document/?b='+token,false); }
+    applyInvite(v); }
+  setMode(true);
+}).catch(function(err){
+  if(token&&err==='not_found'){ setMode(false); fail('This link has expired or been cancelled. Please ask us for a new one on WhatsApp, or fill in the form below to send your details there.'); return; }
+  setMode(false);
+});
+update();
 })();

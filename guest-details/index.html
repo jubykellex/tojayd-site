@@ -33,6 +33,35 @@
 .gd .done{background:var(--white);border:1px solid var(--ink);padding:var(--s6);border-radius:var(--r);margin-top:var(--s6)}
 .gd .done h2{font-size:1.9rem;margin-bottom:var(--s3)}
 .gd .err{color:var(--err);font-size:.875rem;margin:var(--s3) 0 0}
+.gd .up{background:var(--white);border:1px solid var(--line);border-radius:var(--r);padding:var(--s4) var(--s5);margin:0 0 var(--s3)}
+.gd .up-h{display:flex;justify-content:space-between;align-items:center;gap:var(--s4);flex-wrap:wrap}
+.gd .up-h p{margin:0;flex:1 1 260px}
+.gd .up .st{font-size:.875rem;color:var(--ink-3)}
+.gd .up.ok{border-color:var(--ink)}
+.gd .up.ok .st{color:var(--ink)}
+.gd .pick{position:relative;overflow:hidden;min-height:44px;padding:0 var(--s5);display:inline-flex;align-items:center;border:1px solid var(--ink);border-radius:var(--r);cursor:pointer;font-weight:600;font-size:.875rem;background:var(--ivory)}
+.gd .pick input{position:absolute;inset:0;opacity:0;cursor:pointer}
+.gd .pick:focus-within{outline:2px solid var(--ink);outline-offset:2px}
+.gd .files{list-style:none;margin:var(--s3) 0 0;padding:0}
+.gd .files li{display:flex;justify-content:space-between;gap:var(--s3);font-size:.875rem;padding:var(--s2) 0;border-top:1px solid var(--line)}
+.gd .files button{background:none;border:0;padding:0;color:var(--ink);text-decoration:underline;cursor:pointer;font:inherit}
+.gd .doc{background:var(--white);border:1px solid var(--line);border-radius:var(--r);padding:var(--s5);max-height:26rem;overflow:auto;font-size:.9375rem;line-height:1.55;margin:0 0 var(--s4)}
+.gd .doc h3{font:600 1.15rem/1.3 var(--sans);margin:var(--s5) 0 var(--s2)}
+.gd .doc h3:first-child{margin-top:0}
+.gd .doc p{margin:0 0 var(--s2)}
+.gd .doc .cl{display:grid;grid-template-columns:2.6em 1fr}
+.gd .doc ul{margin:0 0 var(--s2);padding-left:3.8em}
+.gd .doc table{border-collapse:collapse;width:100%;margin:0 0 var(--s2)}
+.gd .doc td{border-bottom:1px solid var(--line);padding:var(--s2) var(--s3) var(--s2) 0;vertical-align:top}
+.gd .doc td:first-child{color:var(--ink-3);width:40%}
+.gd .sigpad{position:relative;background:var(--white);border:1px solid var(--ink);border-radius:var(--r);margin:0 0 var(--s2)}
+.gd .sigpad canvas{display:block;width:100%;height:170px;touch-action:none;cursor:crosshair}
+.gd .sigpad .line{position:absolute;left:var(--s5);right:var(--s5);bottom:40px;border-top:1px dashed var(--line);pointer-events:none}
+.gd .sig-row{display:flex;justify-content:space-between;font-size:.875rem;color:var(--ink-3);margin:0 0 var(--s4)}
+.gd .sig-row button{background:none;border:0;padding:0;text-decoration:underline;cursor:pointer;font:inherit;color:var(--ink)}
+.gd .fixed{background:var(--white);border:1px solid var(--line);border-radius:var(--r);padding:var(--s4) var(--s5);margin:0 0 var(--s4)}
+.gd .fixed p{margin:var(--s1) 0}
+.gd .done .btn{margin:0 var(--s3) var(--s3) 0}
 </style>
 </head>
 <body class="no-wa">
@@ -46,10 +75,11 @@
 <main id="main">
 <div class="wrap ph-head"><p class="crumbs"><a href="/">Home</a> / Guest details</p><h1>Guest details</h1>
 <p class="lede">We ask every guest for these details before check-in. It keeps the house, the compound and our neighbours safe, and it is how the estate gate knows who to expect.</p>
-<p class="small">About 5 minutes. When you press the button at the end, WhatsApp opens with your answers written out. Nothing is sent until you press send in WhatsApp, and nothing is stored on this website.</p></div>
+<p class="small" data-intro>About 5 minutes. Fill in your details, upload your ID, then sign at the end. Your answers are saved privately to our booking system, you get a signed copy to keep, and a copy comes to us on WhatsApp.</p></div>
 
 <section style="padding-top:0" aria-label="Guest details form"><div class="wrap">
 <form class="gd" id="gd" novalidate>
+ <div class="fixed" data-fixed hidden></div>
 
  <fieldset>
   <legend>1. Your stay</legend>
@@ -160,8 +190,15 @@
 
  <fieldset>
   <legend><span data-num>6</span>. Your ID</legend>
-  <p class="hint">Do not type ID numbers here. After you press the button, send these as photos in the same WhatsApp chat:</p>
-  <div class="idlist" data-idlist><p class="small" style="margin:0">Answer "Are you a Nigerian citizen?" above to see what to send.</p></div>
+  <div data-mode="online">
+   <p class="hint">Upload a clear photo or PDF of each one. Photos are made smaller on your phone before they are sent. Do not type ID numbers anywhere on this form.</p>
+   <div data-uploads><p class="small">Answer "Are you a Nigerian citizen?" above to see what to upload.</p></div>
+   <label class="chk"><input type="checkbox" name="idOnWhatsApp"> I would rather send my ID as photos on WhatsApp after I sign.</label>
+  </div>
+  <div data-mode="offline" hidden>
+   <p class="hint">Do not type ID numbers here. After you press the button, send these as photos in the same WhatsApp chat:</p>
+   <div class="idlist" data-idlist><p class="small" style="margin:0">Answer "Are you a Nigerian citizen?" above to see what to send.</p></div>
+  </div>
   <p class="small">Every adult staying needs to show ID. The lead guest's is needed before we share the address and door code; the others can be shown at check-in.</p>
  </fieldset>
 
@@ -173,22 +210,43 @@
   <label class="chk"><input type="checkbox" name="a3" required> No parties, events or anything illegal in the house or the compound.</label>
   <label class="chk"><input type="checkbox" name="a4" required> I will follow the estate's security rules and respect the neighbours.</label>
   <label class="chk"><input type="checkbox" name="a5" required> I am responsible for any damage during the stay, and it may be taken from the caution deposit.</label>
-  <label class="chk" data-show="extended" hidden><input type="checkbox" name="a6"> I will sign the rental agreement before I receive the keys.</label>
+  <label class="chk" data-show="extended-offline" hidden><input type="checkbox" name="a6"> I will sign the rental agreement before I receive the keys.</label>
+ </fieldset>
+
+ <fieldset data-show="extended-online" hidden>
+  <legend><span data-num>8</span>. Long-stay agreement</legend>
+  <p class="hint">Stays of 28 nights or more are covered by this agreement with <span data-owner>Oluwafunke Aderinde, trading as Tojayd Stays</span>. Please read it; Schedule 1 fills in from your answers above. You sign it in the next step.</p>
+  <div class="doc" data-doc tabindex="0" aria-label="Long-stay agreement"></div>
+  <p class="small"><a class="tlink" href="#" data-doc-print>Open it full size</a></p>
+  <label class="chk"><input type="checkbox" name="along"> I have read the long-stay agreement and I sign it below.</label>
  </fieldset>
 
  <fieldset>
   <legend><span data-num>8</span>. Declaration</legend>
   <p>I confirm that the information on this form is true and complete, and I agree to the Tojayd <a class="tlink" href="/policies/" target="_blank">house rules and policies</a>.</p>
   <label class="fld"><span>Type your full name to sign</span><input name="sign" autocomplete="off" required></label>
-  <p class="small">Date: <span data-today></span></p>
-  <p class="small">How we use your details: only to confirm who is staying, for estate security, and to contact you about this stay. We do not share them with anyone except the estate gate (your name and car only) or where the law requires it. We delete copies of your ID 30 days after you check out, unless they are needed for a damage or deposit claim.</p>
+  <div data-mode="online">
+   <p class="q" id="q-sig">Draw your signature with your finger or mouse</p>
+   <div class="sigpad"><canvas data-sig aria-labelledby="q-sig" role="img"></canvas><div class="line"></div></div>
+   <div class="sig-row"><span>Date: <span data-today></span></span><button type="button" data-sig-clear>Clear signature</button></div>
+  </div>
+  <p class="small" data-mode="offline" hidden>Date: <span data-today></span></p>
+  <p class="small">How we use your details: only to confirm who is staying, for estate security, and to contact you about this stay. They are kept privately on our booking system, which only we can open. We do not share them with anyone except the estate gate (your name and car only) or where the law requires it. We delete copies of your ID 30 days after you check out, unless they are needed for a damage or deposit claim. Signing here is as binding as signing on paper.</p>
  </fieldset>
 
  <div class="actions">
-  <button class="btn" type="submit">Send my details on WhatsApp</button>
+  <button class="btn" type="submit" data-submit>Sign and send</button>
  </div>
  <p class="err" data-err role="alert" hidden></p>
 </form>
+
+<div class="gd done" data-done-online hidden tabindex="-1">
+ <h2>Thank you, you are registered</h2>
+ <p>Your reference is <strong data-ref></strong>. We will check your details and ID, then confirm on WhatsApp. The address and door code come the day before you arrive.</p>
+ <p><a class="btn" data-pdf href="#" target="_blank" rel="noopener">Your signed copy (PDF)</a><a class="btn line" data-wa href="#" target="_blank" rel="noopener">Send a copy to us on WhatsApp</a></p>
+ <div data-wa-ids hidden><p>You chose to send your ID on WhatsApp. In the same chat, please send:</p><div data-idlist-wa></div></div>
+ <p class="small">Keep this page's link: it opens your signed copy again whenever you need it.</p>
+</div>
 
 <div class="gd done" data-done hidden tabindex="-1">
  <h2>Nearly done</h2>

@@ -1,0 +1,10 @@
+{
+  "name": "tojayd-site",
+  "private": true,
+  "description": "tojaydlagos.com: static site plus /api functions for guest registration",
+  "engines": { "node": ">=20" },
+  "dependencies": {
+    "@neondatabase/serverless": "^1.2.2",
+    "pdf-lib": "^1.17.1"
+  }
+}
