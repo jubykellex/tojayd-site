@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Guest registrations | Tojayd</title>
+<meta name="robots" content="noindex,nofollow">
+<meta name="theme-color" content="#F6F1E8">
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="preload" href="/fonts/Montserrat.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+<style>
+body{background:var(--ivory)}
+.ad{max-width:1040px;margin:0 auto;padding:var(--s6) var(--s5) var(--s9)}
+.ad h1{font-size:2.2rem;margin:0 0 var(--s2)}
+.ad h2{font-size:1.5rem;margin:var(--s6) 0 var(--s3)}
+.ad .top{display:flex;justify-content:space-between;align-items:center;gap:var(--s4);flex-wrap:wrap;border-bottom:1px solid var(--gold);padding-bottom:var(--s4);margin-bottom:var(--s5)}
+.ad .top img{height:28px;width:auto}
+.ad h3{font:600 1.3rem/1.3 var(--serif);margin:var(--s5) 0 var(--s2)}
+.ad h3:first-child{margin-top:0}
+.ad .card{background:var(--white);border:1px solid var(--line);border-radius:var(--r);padding:var(--s5);margin:0 0 var(--s4)}
+.ad .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:0 var(--s4)}
+.ad table{width:100%;border-collapse:collapse;font-size:.9rem}
+.ad th{text-align:left;font-weight:600;color:var(--ink-3);border-bottom:1px solid var(--ink);padding:var(--s2) var(--s3) var(--s2) 0}
+.ad td{border-bottom:1px solid var(--line);padding:var(--s3) var(--s3) var(--s3) 0;vertical-align:top}
+.ad tr[data-id]{cursor:pointer}
+.ad tr[data-id]:hover td{background:var(--ivory-2)}
+.ad .pill{display:inline-block;font-size:.75rem;font-weight:600;padding:2px 8px;border-radius:99px;border:1px solid var(--ink);white-space:nowrap}
+.ad .pill.sent{border-color:var(--ink-3);color:var(--ink-3)}
+.ad .pill.submitted{background:#3A2148;border-color:#3A2148;color:var(--ivory)}
+.ad .pill.verified{background:var(--ink);color:var(--ivory)}
+.ad .pill.cancelled{border-style:dashed;color:var(--ink-3)}
+.ad .kv{display:grid;grid-template-columns:minmax(140px,30%) 1fr;gap:var(--s1) var(--s4);font-size:.9375rem;margin:0}
+.ad .kv dt{color:var(--ink-3)}
+.ad .kv dd{margin:0;white-space:pre-wrap}
+.ad .thumbs{display:flex;flex-wrap:wrap;gap:var(--s4)}
+.ad .thumbs figure{margin:0;width:200px}
+.ad .thumbs img{width:200px;height:150px;object-fit:cover;border:1px solid var(--line);border-radius:var(--r);background:var(--ivory-2)}
+.ad .thumbs a.pdf{display:flex;width:200px;height:150px;align-items:center;justify-content:center;border:1px solid var(--line);border-radius:var(--r);background:var(--ivory-2)}
+.ad figcaption{font-size:.8rem;color:var(--ink-3);margin-top:var(--s1)}
+.ad .acts{display:flex;flex-wrap:wrap;gap:var(--s3);margin-top:var(--s4)}
+.ad .acts .btn{min-height:44px}
+.ad .link{font-family:ui-monospace,monospace;font-size:.85rem;word-break:break-all;background:var(--ivory-2);padding:var(--s3);border-radius:var(--r)}
+.ad .err{color:var(--err)}
+.ad .small{color:var(--ink-3)}
+.ad .tabs{display:flex;gap:var(--s3);flex-wrap:wrap}
+.ad .tabs button{background:none;border:0;border-bottom:2px solid transparent;padding:var(--s2) 0;font:600 .9375rem var(--sans);cursor:pointer;color:var(--ink-3)}
+.ad .tabs button[aria-pressed=true]{color:var(--ink);border-color:var(--ink)}
+@media (max-width:640px){.ad .hide-sm{display:none}.ad .kv{grid-template-columns:1fr}.ad .kv dt{margin-top:var(--s2)}}
+</style>
+</head>
+<body>
+<main class="ad" id="main">
+ <div class="top"><img src="/logo/lockup-plum.png" alt="TOJAYD" width="509" height="112"><span class="small" data-who></span></div>
+
+ <section data-login>
+  <h1>Guest registrations</h1>
+  <p class="small">Owner access only.</p>
+  <form class="card" data-login-form style="max-width:420px">
+   <label class="fld"><span>Password</span><input type="password" name="pw" autocomplete="current-password" required></label>
+   <button class="btn" type="submit">Open</button>
+   <p class="err" data-login-err hidden></p>
+  </form>
+ </section>
+
+ <section data-app hidden>
+  <div class="tabs" role="group" aria-label="View"><button type="button" data-tab="list" aria-pressed="true">Registrations</button><button type="button" data-tab="new" aria-pressed="false">New booking link</button><button type="button" data-logout style="margin-left:auto">Lock</button></div>
+
+  <div data-view="list">
+   <h2>Registrations</h2>
+   <div class="card" style="padding:var(--s3) var(--s5)"><table><thead><tr><th>Ref</th><th>Guest</th><th>Stay</th><th class="hide-sm">Dates</th><th>Status</th><th class="hide-sm">ID</th></tr></thead><tbody data-rows><tr><td colspan="6">Loading…</td></tr></tbody></table></div>
+   <div data-detail></div>
+  </div>
+
+  <div data-view="new" hidden>
+   <h2>New booking link</h2>
+   <p class="small">Fill in the stay, then send the link to the guest. They fill in their details, upload ID and sign online. Leave a box empty if it does not apply.</p>
+   <form class="card" data-new>
+    <div class="grid">
+     <label class="fld"><span>Stay</span><select name="stay" required><option value="entire">Entire home</option><option value="three">3 bedrooms</option><option value="two">2 bedrooms</option><option value="master">Master suite</option></select></label>
+     <label class="fld"><span>Booked via</span><select name="channel"><option value="direct">Direct</option><option value="airbnb">Airbnb</option><option value="booking">Booking.com</option><option value="agent">Agent</option></select></label>
+     <label class="fld"><span>Agent code</span><input name="agent"></label>
+     <label class="fld"><span>Arrival</span><input type="date" name="checkIn" required></label>
+     <label class="fld"><span>Departure</span><input type="date" name="checkOut" required></label>
+     <label class="fld"><span>Guest name (as you know it)</span><input name="guestName"></label>
+     <label class="fld"><span>Guest WhatsApp, with country code</span><input type="tel" name="guestPhone" placeholder="+86 …"></label>
+     <label class="fld"><span>Total fee</span><input name="fee" placeholder="e.g. ₦12,600,000"></label>
+     <label class="fld"><span>Caution deposit</span><input name="deposit" placeholder="e.g. ₦100,000"></label>
+    </div>
+    <label class="fld"><span>Payment schedule (long stays)</span><input name="payment" placeholder="e.g. In full before arrival"></label>
+    <button class="btn" type="submit">Create link</button>
+    <p class="err" data-new-err hidden></p>
+   </form>
+   <div data-new-out></div>
+  </div>
+ </section>
+</main>
+<script src="/config.js"></script>
+<script src="/admin/admin.js" defer></script>
+</body>
+</html>
