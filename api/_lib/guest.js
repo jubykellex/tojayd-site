@@ -27,6 +27,7 @@ function publicView(inv, files) {
     checkIn, checkOut, nights: A.nights(checkIn, checkOut), long, fixed: inv.created_by === 'owner',
     fee: inv.fee_text || '', deposit: inv.deposit_text || '', payment: inv.payment_text || '',
     nameHint: inv.guest_name_hint || '',
+    emailHint: inv.guest_email_hint || '',
     files: (files || []).map(f => ({ id: f.id, kind: f.kind, filename: f.filename, size: f.size })),
     owner: A.OWNER, housePoints: A.HOUSE_POINTS, longPoint: A.LONG_POINT, declaration: A.DECLARATION,
     agreement: long ? A.longStayBlocks() : null,

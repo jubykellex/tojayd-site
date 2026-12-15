@@ -236,6 +236,16 @@ section{padding:var(--s10) 0}
 .bw .actions{margin-top:var(--s5);flex-direction:column;align-items:stretch}
 .bw .actions .btn,.links-page li .btn{white-space:nowrap}
 .bw .note{font-size:.8125rem;color:var(--ink-3);margin:var(--s4) 0 0}
+.los-bar{background:var(--plum-2);color:var(--ivory);font-size:.75rem;line-height:1.45;text-align:center;padding:8px var(--gut)}
+.los-bar p{margin:0}
+.home6 .hdr.over .los-bar{background:rgba(43,23,54,.72)}
+.certainty{font:400 1.05rem/1.45 var(--serif);color:var(--ink);margin:var(--s4) 0 var(--s2)}
+.trustpay{list-style:none;margin:0 0 var(--s4);padding:0;display:grid;gap:6px}
+.trustpay li{font-size:.8125rem;color:var(--ink-2);padding-left:14px;position:relative}
+.trustpay li::before{content:"";position:absolute;left:0;top:.62em;width:7px;height:1px;background:var(--gold)}
+.pay-box{margin-top:var(--s4);padding-top:var(--s4);border-top:1px solid var(--line)}
+.pay-box .btn{width:100%}
+.quote tr.less td:last-child{color:var(--ink-2)}
 .also{margin-top:var(--s4);padding-top:var(--s4);border-top:1px solid var(--line);font-size:.875rem;color:var(--ink-2)}
 .also .btn{width:100%;margin-top:var(--s2)}
 .b24 iframe{width:100%;min-height:640px;border:1px solid var(--line);background:var(--white)}

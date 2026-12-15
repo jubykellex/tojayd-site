@@ -10,6 +10,8 @@ CREATE TABLE IF NOT EXISTS guest_invites (
   check_out date NOT NULL,
   guest_name_hint text,
   guest_phone_hint text,
+  guest_email_hint text,
+  pay_invite_key text,
   fee_text text,
   deposit_text text,
   payment_text text,
@@ -35,7 +37,12 @@ CREATE TABLE IF NOT EXISTS guest_files (
   mime text NOT NULL,
   filename text,
   size int NOT NULL,
-  data_b64 text NOT NULL,
+  data_b64 text,
+  blob_path text,
+  blob_url text,
   created_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS guest_files_invite ON guest_files(invite_id);
+
+-- Bookings, private-file columns and promo redemptions: db/migrations/20261215_direct_booking.sql
+-- That file is safe to run on a database that already has these guest tables.

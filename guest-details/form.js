@@ -10,7 +10,8 @@ var esc=function(t){return String(t==null?'':t).replace(/&/g,'&amp;').replace(/<
 var val=function(n){var el=f.elements[n]; if(!el) return ''; if(el instanceof RadioNodeList||el.length&&el[0]&&el[0].type==='radio'){var c=$('input[name="'+n+'"]:checked',f);return c?c.value:'';} if(el.type==='checkbox') return el.checked?'yes':''; return String(el.value||'').trim();};
 
 var API='/api/guest/', qs=new URLSearchParams(location.search);
-var token=/^[\w-]{20,40}$/.test(qs.get('b')||'')?qs.get('b'):null;
+var rawTok=qs.get('token')||qs.get('b')||'';
+var token=/^[\w-]{20,40}$/.test(rawTok)?rawTok:null;
 var online=false, terms=null, invite=null, files=[], busy=0;
 
 /* Stay keys used in links and by the server, and the labels in the form. */
@@ -289,6 +290,7 @@ function applyInvite(v){
   f.elements.arrive.value=v.checkIn; f.elements.depart.value=v.checkOut;
   if(VIA.indexOf(v.channel)>=0) f.elements.via.selectedIndex=VIA.indexOf(v.channel)+1;
   if(v.nameHint&&!f.elements.name.value) f.elements.name.value=v.nameHint;
+  if(v.emailHint&&f.elements.email&&!f.elements.email.value) f.elements.email.value=v.emailHint;
   lockStay();
   if(v.fixed){ var box=$('[data-fixed]'); box.hidden=false;
     box.innerHTML='<p><strong>'+esc(v.stayLabel)+'</strong>, '+esc(d(v.checkIn))+' to '+esc(d(v.checkOut))+' ('+v.nights+' nights)</p>'+
