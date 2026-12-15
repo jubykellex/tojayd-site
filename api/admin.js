@@ -63,6 +63,11 @@ module.exports = S.handler(async (req, res, q) => {
         S.str(b.guestPhone, 40) || null, S.str(b.fee, 200) || null, S.str(b.deposit, 200) || null, S.str(b.payment, 300) || null]);
     return S.send(res, 200, { id: rows[0].id, token: t, link: '/guest-details/?b=' + t });
   }
+  if (b.action === 'test_email') {
+    const N = require('./_lib/notify'), to = S.str(b.to, 160) || N.OWNER_TO();
+    const r = await N.sendDetailed(to, 'Tojayd test email', ['This is a test from tojaydlagos.com. If you can read this, booking alerts and guest emails will arrive.']);
+    return S.send(res, 200, { ok: r.ok, error: r.error || null, to, from: N.FROM() });
+  }
   if (b.action === 'paylink') {
     const r = await require('./_lib/booking').createLink(q, b);
     if (r.error) return S.fail(res, r.status, r.error);

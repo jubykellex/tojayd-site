@@ -76,6 +76,9 @@ body{background:var(--ivory)}
    <h2>Website bookings</h2>
    <p class="small">Paid online through Paystack. "Waiting to pay" holds the dates for 30 minutes, then lets them go.</p>
    <div class="card" style="padding:var(--s3) var(--s5)"><table><thead><tr><th>Ref</th><th>Guest</th><th>Stay</th><th class="hide-sm">Dates</th><th>Status</th><th class="hide-sm">Paid</th></tr></thead><tbody data-web><tr><td colspan="6">Loading…</td></tr></tbody></table></div>
+   <h3 style="margin-top:var(--s6)">Emails</h3>
+   <form class="card" data-testmail><label class="fld"><span>Send a test email to (leave empty for the business inbox)</span><input type="email" name="to"></label>
+    <div class="acts"><button class="btn line" type="submit">Send test email</button></div><p data-testmail-out hidden></p></form>
    <h3 style="margin-top:var(--s6)">Create a payment link</h3>
    <p class="small">For an agreed price: a corporate or long-stay rate, a platform guest paying at the property, or a test. The guest sees the stay and the amount, and pays by Paystack.</p>
    <form class="card" data-paylink>

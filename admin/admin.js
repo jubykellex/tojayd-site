@@ -34,6 +34,8 @@ $$('[data-tab]').forEach(function(b){ b.addEventListener('click',function(){
 
 /* ---- website bookings ---- */
 var WST={paid:'Paid',pending_payment:'Waiting to pay',payment_link:'Link sent'};
+$('[data-testmail]').addEventListener('submit',function(e){ e.preventDefault(); var o=$('[data-testmail-out]'); o.hidden=false; o.textContent='Sending…';
+  api('POST','',{action:'test_email',to:this.elements.to.value}).then(function(j){ o.textContent=j.ok?'Sent to '+j.to+' from '+j.from+'. Check the inbox (and spam).':'Not sent: '+j.error; },function(err){ if(err!=='auth') o.textContent='Not sent: '+err; }); });
 $('[data-paylink]').addEventListener('submit',function(e){ e.preventDefault(); var f=this, o=$('[data-paylink-out]');
   var b={action:'paylink'}; ['stay','name','checkIn','checkOut','amountNgn','note'].forEach(function(k){b[k]=f.elements[k].value;});
   api('POST','',b).then(function(j){ o.hidden=false; o.innerHTML='<b>Payment link:</b> <span style="word-break:break-all">'+esc(j.url)+'</span><br><button class="btn line" type="button" data-cp>Copy link</button>';
