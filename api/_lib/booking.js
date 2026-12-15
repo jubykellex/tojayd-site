@@ -153,6 +153,7 @@ async function confirm(q, ref) {
   if (!/^TJW-[0-9A-F]{12}$/.test(ref || '')) return { status: 400, error: 'bad_ref' };
   const rows = await q(`SELECT * FROM bookings WHERE pay_ref = $1`, [ref]);
   const bk = rows[0]; if (!bk) return { status: 404, error: 'not_found' };
+  let justPaid = false, late = false;
   if (bk.status !== 'paid') {
     const d = await paystack('/transaction/verify/' + encodeURIComponent(ref));
     if (d.status !== 'success') return { status: 200, body: { paid: false, state: d.status } };
@@ -161,10 +162,10 @@ async function confirm(q, ref) {
       return { status: 409, error: 'amount_mismatch' };
     }
     const { set } = await blockedNights(q, bk.id);
-    const late = clash(set, ds(bk.check_in), ds(bk.check_out));
-    await q(`UPDATE bookings SET status = 'paid', paid_at = now(), notes = coalesce(notes,'') || $2 WHERE id = $1 AND status <> 'paid'`,
+    late = clash(set, ds(bk.check_in), ds(bk.check_out));
+    const up = await q(`UPDATE bookings SET status = 'paid', paid_at = now(), notes = coalesce(notes,'') || $2 WHERE id = $1 AND status <> 'paid' RETURNING id`,
       [bk.id, late ? ' | CHECK: paid after the hold expired and the dates clash with another booking. Refund or move.' : '']);
-    bk.status = 'paid';
+    bk.status = 'paid'; justPaid = up.length > 0;
   }
   // Guest registration link, made once per paid booking.
   let inv = (await q(`SELECT token FROM guest_invites WHERE booking_id = $1 LIMIT 1`, [bk.id]))[0];
@@ -176,12 +177,32 @@ async function confirm(q, ref) {
         bk.deposit ? '₦' + Number(bk.deposit).toLocaleString('en-GB') + ', refundable, paid separately' : null, 'Paid online by Paystack, ref ' + bk.pay_ref]);
     inv = { token: t };
   }
+  if (justPaid) {
+    const N = require('./notify'), site = 'https://tojaydlagos.com', ngn = '₦' + Number(bk.amount).toLocaleString('en-GB');
+    const stayName = P.STAYS[bk.stay_option].name, dates = ds(bk.check_in) + ' to ' + ds(bk.check_out);
+    await N.send(N.OWNER_TO(), `New paid booking: ${stayName}, ${dates} (${ngn})`, [
+      `${bk.guest_name || 'A guest'} has paid ${ngn} online for the ${stayName}, ${dates}.`,
+      `Email: ${bk.email || ''}. WhatsApp: ${bk.phone || ''}. Paystack ref: ${bk.pay_ref}.`,
+      late ? 'CHECK: this was paid after the 30-minute hold ran out and the dates now clash with another booking. Refund or move the guest.' : 'The dates are now blocked on the website calendar.',
+      'Their registration link has been made; you will see it in /admin/ when they sign.', N.button(site + '/admin/', 'Open admin')], bk.email);
+    if (bk.email) await N.send(bk.email, `Your Tojayd stay is confirmed: ${dates}`, [
+      `Hello ${(bk.guest_name || '').split(' ')[0] || 'there'},`, `Thank you. Your payment of ${ngn} for the ${stayName}, ${dates}, has reached us.`,
+      'One more step: please register your guests before arrival. It takes about 5 minutes: your details, a photo of your passport or ID, and a signature on the house rules. We send the address and door code once it is done.',
+      N.button(site + '/guest-details/?b=' + inv.token, 'Register your guests'), 'Check-in from 2pm, check-out by 11am. Questions: WhatsApp +234 707 006 9822.'], 'tojaydlagos@gmail.com');
+  }
   return { status: 200, body: { paid: true, ref: bk.pay_ref, stay: P.STAYS[bk.stay_option].name, checkIn: ds(bk.check_in),
     checkOut: ds(bk.check_out), amountNgn: Number(bk.amount), name: bk.guest_name, register: '/guest-details/?b=' + inv.token } };
 }
 
 // The calendar other platforms import: website bookings only.
-const calKey = () => crypto.createHmac('sha256', process.env.CRON_SECRET || process.env.ADMIN_PASSWORD || 'x').update('tojayd-calendar').digest('hex').slice(0, 32);
+// Kept in Neon site_settings ('calendar_key'), so the link survives password changes and can be rotated there.
+async function calKey(q) {
+  const r = await q(`SELECT value FROM site_settings WHERE key = 'calendar_key'`);
+  if (r[0]) return r[0].value;
+  const k = crypto.randomBytes(16).toString('hex');
+  await q(`INSERT INTO site_settings (key, value) VALUES ('calendar_key', $1) ON CONFLICT (key) DO NOTHING`, [k]);
+  return (await q(`SELECT value FROM site_settings WHERE key = 'calendar_key'`))[0].value;
+}
 async function ics(q) {
   const rows = await q(`SELECT id, check_in::text AS a, check_out::text AS b FROM bookings WHERE channel = 'website' AND ${BLOCKING} AND check_out >= current_date - 30`);
   const d = s => s.replace(/-/g, ''), now = new Date().toISOString().replace(/[-:]/g, '').slice(0, 15) + 'Z';

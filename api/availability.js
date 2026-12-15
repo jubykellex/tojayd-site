@@ -7,7 +7,7 @@ const B = require('./_lib/booking');
 module.exports = S.handler(async (req, res, q) => {
   const qs = S.query(req);
   if (qs.has('ics')) {
-    if (qs.get('ics') !== B.calKey()) return S.fail(res, 404, 'not_found');
+    if (qs.get('ics') !== await B.calKey(q)) return S.fail(res, 404, 'not_found');
     res.statusCode = 200; res.setHeader('Content-Type', 'text/calendar; charset=utf-8'); res.setHeader('Cache-Control', 'no-store');
     return res.end(await B.ics(q));
   }
