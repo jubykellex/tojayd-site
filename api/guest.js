@@ -8,6 +8,7 @@
 const S = require('./_lib/server');
 const G = require('./_lib/guest');
 const A = require('./_lib/agreement');
+const Storage = require('./_lib/storage');
 
 module.exports = S.handler(async (req, res, q) => {
   const token = S.query(req).get('b');
@@ -47,8 +48,12 @@ module.exports = S.handler(async (req, res, q) => {
     if (files.length >= G.MAX_FILES) return S.fail(res, 400, 'too_many_files');
     const c = G.checkFile(b);
     if (c.error) return S.fail(res, 400, c.error);
-    const rows = await q(`INSERT INTO guest_files (invite_id, kind, mime, filename, size, data_b64) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id, kind, filename, size`,
-      [inv.id, b.kind, b.mime, S.str(b.name, 120) || null, c.buf.length, c.buf.toString('base64')]);
+    const stored = await Storage.putPrivate({ pathname: 'guest-ids/' + inv.id + '/' + b.kind, body: c.buf, contentType: b.mime });
+    const rows = stored.stored
+      ? await q(`INSERT INTO guest_files (invite_id, kind, mime, filename, size, blob_path, blob_url) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id, kind, filename, size`,
+        [inv.id, b.kind, b.mime, S.str(b.name, 120) || null, c.buf.length, stored.pathname, stored.url])
+      : await q(`INSERT INTO guest_files (invite_id, kind, mime, filename, size, data_b64) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id, kind, filename, size`,
+        [inv.id, b.kind, b.mime, S.str(b.name, 120) || null, c.buf.length, c.buf.toString('base64')]);
     return S.send(res, 200, { file: rows[0] });
   }
 
@@ -68,7 +73,7 @@ module.exports = S.handler(async (req, res, q) => {
     // Keep the business bookings table in step (best effort; the registration is already saved).
     try {
       const guests = c.details.adults + c.details.children;
-      if (inv.booking_id) await q('UPDATE bookings SET guest_name=$2, guests=$3 WHERE id=$1', [inv.booking_id, c.details.name, guests]);
+      if (inv.booking_id) await q(`UPDATE bookings SET guest_name=$2, guests=$3, status=CASE WHEN status='paid' THEN 'id_submitted' ELSE status END, updated_at=now() WHERE id=$1`, [inv.booking_id, c.details.name, guests]);
       else {
         const r = await q(`INSERT INTO bookings (channel, stay_option, guest_name, check_in, check_out, guests, status, notes) VALUES ($1,$2,$3,$4,$5,$6,'registered',$7) RETURNING id`,
           [inv.channel, inv.stay_option, c.details.name, G.iso(inv.check_in), G.iso(inv.check_out), guests, 'Guest registration TJ-' + inv.id]);

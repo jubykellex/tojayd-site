@@ -30,7 +30,8 @@ function open(){ api('GET','?action=list').then(function(j){ sessionStorage.setI
 $$('[data-tab]').forEach(function(b){ b.addEventListener('click',function(){
   $$('[data-tab]').forEach(function(x){x.setAttribute('aria-pressed',String(x===b));});
   $$('[data-view]').forEach(function(v){v.hidden=v.getAttribute('data-view')!==b.getAttribute('data-tab');});
-  if(b.getAttribute('data-tab')==='list') refresh(); }); });
+  if(b.getAttribute('data-tab')==='list') refresh();
+  if(b.getAttribute('data-tab')==='bookings') loadBookings(); }); });
 
 /* ---- list ---- */
 function refresh(){ return api('GET','?action=list').then(function(j){rows(j.invites);}); }
@@ -117,6 +118,41 @@ $('[data-new]').addEventListener('submit',function(e){
 });
 $('[data-new-out]').addEventListener('click',function(e){ var c=e.target.closest('[data-copy2]'); if(!c) return; var t=c.getAttribute('data-copy2');
   (navigator.clipboard?navigator.clipboard.writeText(t):Promise.reject()).then(function(){c.textContent='Copied';},function(){window.prompt('Copy the link:',t);}); });
+
+var BSTATUS={pending_payment:'Waiting for payment',paid:'Paid',id_submitted:'ID submitted',verified:'Verified',cancelled:'Cancelled',registered:'Registered',confirmed:'Confirmed'};
+function loadBookings(){
+  return api('GET','?action=bookings').then(function(j){
+    var tb=$('[data-brows]');
+    if(!j.bookings.length){ tb.innerHTML='<tr><td colspan="6">No bookings yet.</td></tr>'; return; }
+    tb.innerHTML=j.bookings.map(function(b){
+      return '<tr data-bid="'+b.id+'" tabindex="0"><td>'+esc(b.reference||('#'+b.id))+'</td><td>'+esc(b.guest_name||'(no name)')+'</td><td>'+esc(STAY[b.stay_option]||b.stay_option)+'</td>'+
+        '<td class="hide-sm">'+day(b.check_in)+' to '+day(b.check_out)+'</td><td><span class="pill '+esc(b.status)+'">'+esc(BSTATUS[b.status]||b.status)+'</span></td>'+
+        '<td class="hide-sm">'+(b.amount_ngn?'₦'+Number(b.amount_ngn).toLocaleString('en-GB'):'')+'</td></tr>';
+    }).join('');
+  });
+}
+$('[data-brows]').addEventListener('click',function(e){ var tr=e.target.closest('tr[data-bid]'); if(tr) booking(+tr.getAttribute('data-bid')); });
+$('[data-brows]').addEventListener('keydown',function(e){ var tr=e.target.closest('tr[data-bid]'); if(tr&&e.key==='Enter') booking(+tr.getAttribute('data-bid')); });
+function booking(id){
+  var box=$('[data-bdetail]'); box.innerHTML='<div class="card">Loading…</div>';
+  api('GET','?action=booking&id='+id).then(function(j){
+    var b=j.booking;
+    var h='<h2>'+esc(b.reference)+' <span class="pill '+esc(b.status)+'">'+esc(BSTATUS[b.status]||b.status)+'</span></h2><div class="card"><dl class="kv">'+
+      [['Guest',b.guest_name],['Email',b.guest_email],['Phone',b.guest_phone],['Stay',STAY[b.stay_option]],['Dates',day(b.check_in)+' to '+day(b.check_out)],['Guests',b.guests],['To pay',b.amount_ngn?'₦'+Number(b.amount_ngn).toLocaleString('en-GB'):''],['Code used',b.promo_code]].filter(function(p){return p[1];}).map(function(p){return '<dt>'+esc(p[0])+'</dt><dd>'+esc(p[1])+'</dd>';}).join('')+'</dl>';
+    h+='<h3>ID files</h3>'+(j.files.length?'<ul class="files">'+j.files.map(function(f){return '<li><button type="button" class="btn line" data-open-file="'+f.id+'">'+esc(LABEL[f.kind]||f.kind)+'</button></li>';}).join('')+'</ul>':'<p class="small">None uploaded.</p>');
+    if(b.status==='id_submitted') h+='<div class="acts"><button class="btn" data-verify="'+b.id+'">Mark verified</button></div><p class="small">Marking verified does not show or send a door code. You send that yourself.</p>';
+    h+='<p class="err" data-berr hidden></p></div>';
+    box.innerHTML=h;
+  });
+}
+$('[data-bdetail]').addEventListener('click',function(e){
+  var f=e.target.closest('[data-open-file]');
+  if(f){ api('GET','?action=filelink&id='+f.getAttribute('data-open-file')).then(function(j){ window.open(j.url,'_blank','noopener'); }); return; }
+  var v=e.target.closest('[data-verify]'); if(!v) return;
+  if(!confirm('Mark this booking verified? You still send the door code yourself.')) return;
+  v.disabled=true;
+  api('POST','',{action:'verify_booking',id:+v.getAttribute('data-verify'),name:OWNER}).then(function(){ loadBookings(); booking(+v.getAttribute('data-verify')); },function(err){ v.disabled=false; var e2=$('[data-berr]'); e2.hidden=false; e2.textContent='That did not work ('+err+').'; });
+});
 
 if(pw) open();
 })();

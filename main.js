@@ -107,14 +107,18 @@ $$('[data-widget]').forEach(function(w){
     else if(ci.value<iso(today())){ r={ok:false,error:'Check-in cannot be in the past.'}; h='<p class="msg err" role="alert">'+r.error+'</p>'; }
     else{ r=P.quote(k,ci.value,co.value,+gu.value);
       if(!r.ok){ h='<p class="msg err" role="alert">'+r.error+'</p>'; }
-      else{ h='<p class="msg">'+dstr(ci.value)+' to '+dstr(co.value)+', '+r.nights+' nights, '+gu.value+(+gu.value===1?' guest':' guests')+'</p><table><tbody>';
+      else{ var lengthOn=!(window.TOJAYD_PROMO&&window.TOJAYD_PROMO.PROMO)||window.TOJAYD_PROMO.PROMO.lengthOfStay.enabled===true;
+        var rackN=r.perNight.reduce(function(s,n){return s+n.ngn;},0);
+        var showG=lengthOn?r.total:r.subtotal, showN=lengthOn?r.totalNgn:rackN;
+        h='<p class="msg">'+dstr(ci.value)+' to '+dstr(co.value)+', '+r.nights+' nights, '+gu.value+(+gu.value===1?' guest':' guests')+'</p><table><tbody>';
         r.lines.forEach(function(l){h+='<tr><td>'+l.label+', '+fmt(l.gbp)+' × '+l.count+'</td><td>'+fmt(l.gbp*l.count)+'</td></tr>'});
-        if(r.discount)h+='<tr><td>'+r.discountLabel+(r.lines.some(function(l){return l.label.indexOf('24 Dec')>-1})?' (not on 24 Dec to 2 Jan nights)':'')+'</td><td>−'+fmt(r.discount)+'</td></tr>';
-        h+='<tr class="tot"><td>Total</td><td>'+fmt(r.total)+'<small>'+fmtN(r.totalNgn)+'</small></td></tr>';
+        if(lengthOn&&r.discount)h+='<tr><td>'+r.discountLabel+(r.lines.some(function(l){return l.label.indexOf('24 Dec')>-1})?' (not on 24 Dec to 2 Jan nights)':'')+'</td><td>−'+fmt(r.discount)+'</td></tr>';
+        h+='<tr class="tot"><td>Total</td><td>'+fmt(showG)+'<small>'+fmtN(showN)+'</small></td></tr>';
         h+='<tr class="dep"><td>Refundable caution deposit, paid separately</td><td>'+fmt(r.deposit)+'<br>'+fmtN(r.depositNgn)+'</td></tr></tbody></table>';
         if(!shown){shown=true;track('quote_shown',{stay:k,nights:r.nights,total:r.total});}
       } }
     q.innerHTML=h; req.href=waUrl(text(r)); LAST={stay:s.name,ci:ci.value,co:co.value,gu:gu.value,r:r};
+    try{ w.dispatchEvent(new CustomEvent('tj-quote',{detail:{stay:k,checkIn:ci.value,checkOut:co.value,guests:gu.value,client:r}})); }catch(e){}
     /* other ways to book */
     var links=[]; if(C.AIRBNB&&C.AIRBNB[k])links.push(['Book on Airbnb instead',C.AIRBNB[k],'airbnb_click']); if(C.BOOKING_COM&&k==='entire')links.push(['Book on Booking.com instead',C.BOOKING_COM,'bookingcom_click']);
     if(links.length){also.hidden=false; also.innerHTML='Prefer a platform?'+links.map(function(l){return '<a class="btn line" target="_blank" rel="noopener" data-ev="'+l[2]+'" href="'+l[1]+'">'+l[0]+'</a>'}).join('');} else also.hidden=true;
@@ -187,6 +191,21 @@ if(RV.length){ $$('[data-reviews]').forEach(function(sec){ var box=$('[data-revs
 $$('[data-map]').forEach(function(m){ var b=$('button',m); if(!b)return; b.addEventListener('click',function(){
   var f=document.createElement('iframe'); f.src=m.getAttribute('data-map'); f.title='Map of the Sangotedo area, Lagos'; f.loading='lazy'; f.referrerPolicy='no-referrer';
   m.innerHTML=''; m.appendChild(f); track('area_map_open'); }); });
+/* ---------- longer-stay line, only when that reduction is switched on in promo.js ---------- */
+function mountPromo(Prm){
+  if(!Prm||!Prm.headerText) return;
+  var text=Prm.headerText(new Date()), hdr=document.querySelector('.hdr'), bar=document.querySelector('[data-los]');
+  document.querySelectorAll('[data-widget] select[name=guests]').forEach(function(el){ el.dispatchEvent(new Event('change')); });
+  if(!text){ if(bar) bar.remove(); return; }
+  if(!hdr) return;
+  if(!bar){ bar=document.createElement('div'); bar.className='los-bar'; bar.setAttribute('data-los',''); bar.setAttribute('role','note');
+    var p=document.createElement('p'); bar.appendChild(p); hdr.insertBefore(bar, hdr.firstChild); }
+  bar.querySelector('p').textContent=text;
+}
+if(window.TOJAYD_PROMO) mountPromo(window.TOJAYD_PROMO);
+else { var ps=document.createElement('script'); ps.src='/promo.js'; ps.onload=function(){ mountPromo(window.TOJAYD_PROMO); }; document.head.appendChild(ps); }
+if(document.querySelector('[data-widget]')){ var bs=document.createElement('script'); bs.src='/book.js'; bs.defer=true; document.body.appendChild(bs); }
+
 /* ---------- v6: header turns solid once the hero is behind it ---------- */
 var hdr=$('.hdr.over');
 if(hdr){ var hs=function(){hdr.classList.toggle('solid',window.scrollY>40||(nav&&nav.classList.contains('open')));}; hs(); window.addEventListener('scroll',hs,{passive:true}); if(menu)menu.addEventListener('click',hs); }

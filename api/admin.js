@@ -10,6 +10,8 @@
 const S = require('./_lib/server');
 const G = require('./_lib/guest');
 const A = require('./_lib/agreement');
+const Storage = require('./_lib/storage');
+const { signedFilePath } = require('./_lib/filesign');
 
 module.exports = S.handler(async (req, res, q) => {
   if (!process.env.ADMIN_PASSWORD) return S.fail(res, 503, 'admin_not_configured');
@@ -25,6 +27,30 @@ module.exports = S.handler(async (req, res, q) => {
         FROM guest_invites i ORDER BY i.created_at DESC LIMIT 200`);
       return S.send(res, 200, { invites: rows.map(r => ({ ...r, check_in: G.iso(r.check_in), check_out: G.iso(r.check_out), long: A.isLongStay(G.iso(r.check_in), G.iso(r.check_out)) })) });
     }
+    if (action === 'bookings') {
+      const rows = await q(`SELECT b.id, b.reference, b.stay_option, b.guest_name, b.guest_email, b.check_in, b.check_out, b.guests, b.status, b.amount_ngn, b.paid_at, b.created_at,
+        (SELECT count(*) FROM guest_files f JOIN guest_invites i ON i.id = f.invite_id WHERE i.booking_id = b.id)::int AS files
+        FROM bookings b ORDER BY b.created_at DESC LIMIT 200`);
+      return S.send(res, 200, { bookings: rows.map(r => ({ ...r, check_in: G.iso(r.check_in), check_out: G.iso(r.check_out) })) });
+    }
+    if (action === 'booking') {
+      const rows = await q('SELECT id, reference, stay_option, guest_name, guest_email, guest_phone, check_in, check_out, guests, status, amount_ngn, currency, promo_code, offer_id, paid_at, created_at FROM bookings WHERE id = $1', [id]);
+      if (!rows[0]) return S.fail(res, 404, 'not_found');
+      const files = await q(`SELECT f.id, f.kind, f.mime, f.filename, f.size, f.blob_path, f.created_at FROM guest_files f JOIN guest_invites i ON i.id = f.invite_id WHERE i.booking_id = $1 ORDER BY f.id`, [id]);
+      return S.send(res, 200, { booking: { ...rows[0], check_in: G.iso(rows[0].check_in), check_out: G.iso(rows[0].check_out) }, files });
+    }
+    if (action === 'filelink') {
+      const rows = await q('SELECT id, blob_path, data_b64 FROM guest_files WHERE id = $1', [id]);
+      if (!rows[0]) return S.fail(res, 404, 'not_found');
+      if (rows[0].blob_path) {
+        try {
+          const url = await Storage.signedReadUrl(rows[0].blob_path);
+          if (url) return S.send(res, 200, { url });
+        } catch (e) { console.error('blob sign', e.message); }
+      }
+      if (rows[0].data_b64) return S.send(res, 200, { url: signedFilePath(id) });
+      return S.fail(res, 404, 'not_found');
+    }
     if (action === 'get') {
       const rows = await q('SELECT * FROM guest_invites WHERE id = $1', [id]);
       if (!rows[0]) return S.fail(res, 404, 'not_found');
@@ -33,7 +59,7 @@ module.exports = S.handler(async (req, res, q) => {
     }
     if (action === 'file') {
       const rows = await q('SELECT mime, filename, data_b64 FROM guest_files WHERE id = $1', [id]);
-      if (!rows[0]) return S.fail(res, 404, 'not_found');
+      if (!rows[0] || !rows[0].data_b64) return S.fail(res, 404, 'not_found');
       res.statusCode = 200;
       res.setHeader('Content-Type', rows[0].mime);
       res.setHeader('Cache-Control', 'private, no-store');
@@ -58,11 +84,22 @@ module.exports = S.handler(async (req, res, q) => {
   if (b.action === 'countersign') {
     const name = S.str(b.name, 120);
     if (!name) return S.fail(res, 400, 'missing:name');
-    const r = await q(`UPDATE guest_invites SET status='verified', owner_signed_name=$2, owner_signed_at=now(), updated_at=now() WHERE id=$1 AND status='submitted' RETURNING id`, [id, name]);
+    const r = await q(`UPDATE guest_invites SET status='verified', owner_signed_name=$2, owner_signed_at=now(), updated_at=now() WHERE id=$1 AND status='submitted' RETURNING id, booking_id`, [id, name]);
     if (!r[0]) return S.fail(res, 409, 'not_submitted');
+    if (r[0].booking_id) await q(`UPDATE bookings SET status='verified', updated_at=now() WHERE id=$1 AND status='id_submitted'`, [r[0].booking_id]);
+    return S.send(res, 200, { ok: true });
+  }
+  if (b.action === 'verify_booking') {
+    const name = S.str(b.name, 120);
+    if (!name) return S.fail(res, 400, 'missing:name');
+    const r = await q(`UPDATE bookings SET status='verified', updated_at=now() WHERE id=$1 AND status='id_submitted' RETURNING id`, [id]);
+    if (!r[0]) return S.fail(res, 409, 'not_submitted');
+    await q(`UPDATE guest_invites SET status='verified', owner_signed_name=$2, owner_signed_at=now(), updated_at=now() WHERE booking_id=$1 AND status='submitted'`, [id, name]);
     return S.send(res, 200, { ok: true });
   }
   if (b.action === 'delete_ids') {
+    const files = await q('SELECT blob_url FROM guest_files WHERE invite_id = $1', [id]);
+    for (const f of files) if (f.blob_url) { try { await Storage.removeBlob(f.blob_url); } catch (e) { console.error('blob delete', e.message); } }
     await q('DELETE FROM guest_files WHERE invite_id = $1', [id]);
     await q('UPDATE guest_invites SET ids_deleted_at=now(), updated_at=now() WHERE id=$1', [id]);
     return S.send(res, 200, { ok: true });

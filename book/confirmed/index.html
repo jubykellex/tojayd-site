@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Payment | Tojayd Stays</title>
+<meta name="robots" content="noindex,nofollow">
+<meta name="theme-color" content="#F6F1E8">
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="hdr"><div class="bar">
+ <a class="logo" href="/" aria-label="Tojayd Stays, home"><img src="/logo/lockup-plum.png" width="509" height="112" alt="TOJAYD"></a>
+ <a class="btn cta" href="/book/">Book</a>
+</div></header>
+<main id="main">
+<div class="wrap ph-head"><h1>Payment</h1>
+<p class="lede" id="state">We are checking this payment.</p>
+<p id="detail"></p>
+<p class="small">If it has gone through, a confirmation is on its way to your email, with a link for your guest details. Check-in is from 2pm and check-out is by 11am. WhatsApp <a class="tlink" href="https://wa.me/2347070069822">+234 707 006 9822</a>.</p>
+</div>
+</main>
+<script>
+(function(){
+  var ref = new URLSearchParams(location.search).get('reference') || '';
+  var state = document.getElementById('state'), detail = document.getElementById('detail');
+  if (!/^TJ[A-F0-9]{10}$/.test(ref)) { state.textContent = 'We could not find that payment.'; return; }
+  var n = 0;
+  function tick(){
+    fetch('/api/checkout/?reference=' + encodeURIComponent(ref)).then(function(r){ return r.json(); }).then(function(j){
+      if (!j || j.error) { state.textContent = 'We could not find that payment.'; return; }
+      var ngn = '₦' + Number(j.amountNgn).toLocaleString('en-GB');
+      detail.textContent = j.reference + '. ' + j.checkIn + ' to ' + j.checkOut + '. ' + ngn + '.';
+      if (j.status === 'paid' || j.status === 'id_submitted' || j.status === 'verified') {
+        state.textContent = 'Payment received. Please check your email for the guest-details link.';
+        return;
+      }
+      if (j.status === 'pending_payment' && n < 8) { n++; state.textContent = 'We are waiting for Paystack to confirm the payment.'; setTimeout(tick, 2000); return; }
+      if (j.status === 'pending_payment') state.textContent = 'Paystack has not confirmed this payment yet. If you have paid, the email will follow shortly. If not, you can return to the booking page.';
+      else state.textContent = 'This payment was not completed.';
+    }).catch(function(){ state.textContent = 'We could not check the payment just now.'; });
+  }
+  tick();
+})();
+</script>
+</body>
+</html>
