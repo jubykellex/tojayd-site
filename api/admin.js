@@ -65,7 +65,7 @@ module.exports = S.handler(async (req, res, q) => {
   }
   if (b.action === 'test_email') {
     const N = require('./_lib/notify'), to = S.str(b.to, 160) || N.OWNER_TO();
-    const r = await N.sendDetailed(to, 'Tojayd test email', ['This is a test from tojaydlagos.com. If you can read this, booking alerts and guest emails will arrive.']);
+    const r = await N.sendDetailed(to, 'Tojayd test email', { label: 'Test email', heading: 'Emails are working', photo: 'living-1-960.jpg', lines: ['This is a test from tojaydlagos.com, in the same design guests will see. If you can read this, booking alerts, confirmations and reminders will arrive.', N.details([['Example stay', 'Entire home'], ['Check-in', 'Fri, 1 January 2027, from 2pm'], ['Paid', '₦350,000']]), N.button(N.SITE + '/book/', 'Check dates and prices')] });
     return S.send(res, 200, { ok: r.ok, error: r.error || null, to, from: N.FROM() });
   }
   if (b.action === 'paylink') {

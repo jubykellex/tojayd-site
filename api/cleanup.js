@@ -32,9 +32,10 @@ async function remind(q) {
     WHERE i.status = 'sent' AND i.reminded_at IS NULL AND b.email IS NOT NULL AND i.check_in BETWEEN current_date AND current_date + 2`);
   let n = 0;
   for (const r of rows) {
-    const ok = await N.send(r.email, 'Please register before your Tojayd stay', [`Hello ${(r.guest_name || '').split(' ')[0] || 'there'},`,
-      `Your stay in the ${STAY[r.stay_option]} starts on ${ds(r.check_in)}. Please complete your guest registration before you arrive: your details, a photo of your passport or ID, and a signature. It takes about 5 minutes, and we send the address and door code once it is done.`,
-      N.button('https://tojaydlagos.com/guest-details/?b=' + r.token, 'Register your guests')], 'tojaydlagos@gmail.com');
+    const ok = await N.send(r.email, 'Please register before your Tojayd stay', { label: 'Before you arrive', photo: 'master-bed-1-960.jpg',
+      heading: 'Your stay is almost here', lines: [`Hello ${(r.guest_name || '').split(' ')[0] || 'there'},`,
+      `Your stay in the ${STAY[r.stay_option]} starts on ${ds(r.check_in)}, with check-in from 2pm. Please complete your guest registration before you arrive: your details, a photo of your passport or ID, and a signature. It takes about 5 minutes, and we send the address and door code once it is done.`,
+      N.button(N.SITE + '/guest-details/?b=' + r.token, 'Register your guests'), 'Questions? Reply to this email or message us on WhatsApp.'] }, 'tojaydlagos@gmail.com');
     if (ok) { await q('UPDATE guest_invites SET reminded_at = now() WHERE id = $1', [r.id]); n++; }
   }
   return n;
@@ -55,10 +56,10 @@ async function summary(q) {
   const known = new Set(inv.map(i => ds(i.check_in)));
   const unknown = [...starts].filter(s => !known.has(s.slice(0, 10)));
   if (!inv.length && !paid.length && !unknown.length) return false;
-  const L = ['Good morning. Here is today\'s Tojayd summary.'];
-  if (paid.length) L.push('<h3>Paid online in the last day</h3><ul>' + paid.map(p => `<li>${N.esc(p.guest_name)}: ₦${Number(p.amount).toLocaleString('en-GB')}, ${ds(p.check_in)} to ${ds(p.check_out)}</li>`).join('') + '</ul>');
-  if (inv.length) L.push('<h3>Arriving in the next 3 days</h3><ul>' + inv.map(i => `<li>${ds(i.check_in)}: ${N.esc(i.who)}, ${STAY[i.stay_option]}, via ${N.esc(i.channel)}. <b>${i.status === 'sent' ? 'NOT registered yet: send a nudge' : i.status === 'submitted' ? 'Signed: check the ID and countersign' : 'Countersigned, ready'}</b></li>`).join('') + '</ul>');
-  if (unknown.length) L.push('<h3>Platform bookings starting soon with no registration link</h3><ul>' + unknown.map(s => `<li>${s}: create a link in /admin/ and send it in the platform chat</li>`).join('') + '</ul>');
-  L.push(N.button('https://tojaydlagos.com/admin/', 'Open admin'));
-  return N.send(N.OWNER_TO(), 'Tojayd today: arrivals and registrations', L);
+  const L = ['Good morning. Here is what needs you today.'];
+  if (paid.length) L.push(N.sub('Paid online in the last day'), N.list(paid.map(p => `${N.esc(p.guest_name)}: ₦${Number(p.amount).toLocaleString('en-GB')}, ${ds(p.check_in)} to ${ds(p.check_out)}`)));
+  if (inv.length) L.push(N.sub('Arriving in the next 3 days'), N.list(inv.map(i => `${ds(i.check_in)}: ${N.esc(i.who)}, ${STAY[i.stay_option]}, via ${N.esc(i.channel)}. <b>${i.status === 'sent' ? 'Not registered yet: send a nudge' : i.status === 'submitted' ? 'Signed: check the ID and countersign' : 'Countersigned, ready'}</b>`)));
+  if (unknown.length) L.push(N.sub('Platform bookings with no registration link'), N.list(unknown.map(s => `${s}: create a link in admin and send it in the platform chat`)));
+  L.push(N.button(N.SITE + '/admin/', 'Open admin'));
+  return N.send(N.OWNER_TO(), 'Tojayd today: arrivals and registrations', { label: 'Morning summary', heading: 'Today at Tojayd', lines: L, sign: false });
 }

@@ -178,17 +178,20 @@ async function confirm(q, ref) {
     inv = { token: t };
   }
   if (justPaid) {
-    const N = require('./notify'), site = 'https://tojaydlagos.com', ngn = '₦' + Number(bk.amount).toLocaleString('en-GB');
-    const stayName = P.STAYS[bk.stay_option].name, dates = ds(bk.check_in) + ' to ' + ds(bk.check_out);
-    await N.send(N.OWNER_TO(), `New paid booking: ${stayName}, ${dates} (${ngn})`, [
-      `${bk.guest_name || 'A guest'} has paid ${ngn} online for the ${stayName}, ${dates}.`,
-      `Email: ${bk.email || ''}. WhatsApp: ${bk.phone || ''}. Paystack ref: ${bk.pay_ref}.`,
-      late ? 'CHECK: this was paid after the 30-minute hold ran out and the dates now clash with another booking. Refund or move the guest.' : 'The dates are now blocked on the website calendar.',
-      'Their registration link has been made; you will see it in /admin/ when they sign.', N.button(site + '/admin/', 'Open admin')], bk.email);
-    if (bk.email) await N.send(bk.email, `Your Tojayd stay is confirmed: ${dates}`, [
-      `Hello ${(bk.guest_name || '').split(' ')[0] || 'there'},`, `Thank you. Your payment of ${ngn} for the ${stayName}, ${dates}, has reached us.`,
-      'One more step: please register your guests before arrival. It takes about 5 minutes: your details, a photo of your passport or ID, and a signature on the house rules. We send the address and door code once it is done.',
-      N.button(site + '/guest-details/?b=' + inv.token, 'Register your guests'), 'Check-in from 2pm, check-out by 11am. Questions: WhatsApp +234 707 006 9822.'], 'tojaydlagos@gmail.com');
+    const N = require('./notify'), ngn = '₦' + Number(bk.amount).toLocaleString('en-GB');
+    const stayName = P.STAYS[bk.stay_option].name, a = ds(bk.check_in), b = ds(bk.check_out);
+    const nice = s => new Date(s + 'T00:00:00Z').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+    const kv = [['Stay', stayName], ['Check-in', nice(a) + ', from 2pm'], ['Check-out', nice(b) + ', by 11am'], ['Paid', ngn], ['Reference', bk.pay_ref]];
+    await N.send(N.OWNER_TO(), `New paid booking: ${stayName}, ${a} to ${b} (${ngn})`, { label: 'New website booking', heading: `${bk.guest_name || 'A guest'} has paid ${ngn}`,
+      lines: [N.details(kv.concat([['Guest', bk.guest_name], ['Email', bk.email], ['WhatsApp', bk.phone]])),
+        late ? 'CHECK: this was paid after the 30-minute hold ran out, and the dates now clash with another booking. Refund or move the guest.' : 'The dates are now blocked on the website calendar. The guest has been sent their registration link.',
+        N.button(N.SITE + '/admin/', 'Open admin')], sign: false }, bk.email);
+    if (bk.email) await N.send(bk.email, `Your Tojayd stay is confirmed: ${nice(a)}`, { label: 'Booking confirmed', photo: 'living-1-960.jpg',
+      heading: `Thank you, ${(bk.guest_name || '').split(' ')[0] || 'and welcome'}. Your stay is booked.`,
+      lines: ['Your payment has reached us. Here are your booking details:', N.details(kv),
+        N.sub('One more step'), 'Please register your guests before you arrive. It takes about 5 minutes: your details, a photo of your passport or ID, and a signature on the house rules. We send the address and door code once it is done.',
+        N.button(N.SITE + '/guest-details/?b=' + inv.token, 'Register your guests'),
+        'Your ID is only used to confirm who is staying and is deleted 30 days after check-out. Questions? Reply to this email or message us on WhatsApp.'] }, 'tojaydlagos@gmail.com');
   }
   return { status: 200, body: { paid: true, ref: bk.pay_ref, stay: P.STAYS[bk.stay_option].name, checkIn: ds(bk.check_in),
     checkOut: ds(bk.check_out), amountNgn: Number(bk.amount), name: bk.guest_name, register: '/guest-details/?b=' + inv.token } };
