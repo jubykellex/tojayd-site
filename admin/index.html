@@ -76,6 +76,20 @@ body{background:var(--ivory)}
    <h2>Website bookings</h2>
    <p class="small">Paid online through Paystack. "Waiting to pay" holds the dates for 30 minutes, then lets them go.</p>
    <div class="card" style="padding:var(--s3) var(--s5)"><table><thead><tr><th>Ref</th><th>Guest</th><th>Stay</th><th class="hide-sm">Dates</th><th>Status</th><th class="hide-sm">Paid</th></tr></thead><tbody data-web><tr><td colspan="6">Loading…</td></tr></tbody></table></div>
+   <h3 style="margin-top:var(--s6)">Create a payment link</h3>
+   <p class="small">For an agreed price: a corporate or long-stay rate, a platform guest paying at the property, or a test. The guest sees the stay and the amount, and pays by Paystack.</p>
+   <form class="card" data-paylink>
+    <div class="grid">
+     <label class="fld"><span>Stay</span><select name="stay"><option value="entire">Entire home</option><option value="three">3 bedrooms</option><option value="two">2 bedrooms</option><option value="master">Master suite</option></select></label>
+     <label class="fld"><span>Guest name</span><input name="name"></label>
+     <label class="fld"><span>Check-in</span><input type="date" name="checkIn" required></label>
+     <label class="fld"><span>Check-out</span><input type="date" name="checkOut" required></label>
+     <label class="fld"><span>Amount in naira</span><input type="number" name="amountNgn" min="100" step="1" required></label>
+     <label class="fld"><span>Note the guest sees (optional)</span><input name="note" maxlength="200"></label>
+    </div>
+    <div class="acts"><button class="btn" type="submit">Create payment link</button></div>
+    <p data-paylink-out hidden></p>
+   </form>
    <h3 style="margin-top:var(--s6)">Calendar link for Airbnb, Booking.com and Vrbo</h3>
    <p class="small">Import this link once on each platform, so a website booking blocks those dates there too. Keep it private.</p>
    <div class="card"><p style="word-break:break-all" data-cal>Loading…</p><button class="btn line" type="button" data-copy-cal>Copy calendar link</button></div>

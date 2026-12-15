@@ -33,13 +33,18 @@ $$('[data-tab]').forEach(function(b){ b.addEventListener('click',function(){
   if(b.getAttribute('data-tab')==='list') refresh(); if(b.getAttribute('data-tab')==='web') web(); }); });
 
 /* ---- website bookings ---- */
-var WST={paid:'Paid',pending_payment:'Waiting to pay'};
+var WST={paid:'Paid',pending_payment:'Waiting to pay',payment_link:'Link sent'};
+$('[data-paylink]').addEventListener('submit',function(e){ e.preventDefault(); var f=this, o=$('[data-paylink-out]');
+  var b={action:'paylink'}; ['stay','name','checkIn','checkOut','amountNgn','note'].forEach(function(k){b[k]=f.elements[k].value;});
+  api('POST','',b).then(function(j){ o.hidden=false; o.innerHTML='<b>Payment link:</b> <span style="word-break:break-all">'+esc(j.url)+'</span><br><button class="btn line" type="button" data-cp>Copy link</button>';
+    $('[data-cp]',o).onclick=function(){ navigator.clipboard&&navigator.clipboard.writeText(j.url); this.textContent='Copied'; }; web(); },
+    function(err){ if(err!=='auth'){ o.hidden=false; o.textContent='Could not create the link ('+err+'). Check the dates and amount.'; } }); });
 function web(){ api('GET','?action=bookings').then(function(j){
   $('[data-cal]').textContent=j.calendar;
   $('[data-copy-cal]').onclick=function(){ navigator.clipboard&&navigator.clipboard.writeText(j.calendar); this.textContent='Copied'; };
   var tb=$('[data-web]');
   if(!j.bookings.length){ tb.innerHTML='<tr><td colspan="6">No website bookings yet.</td></tr>'; return; }
-  tb.innerHTML=j.bookings.map(function(b){ return '<tr><td>'+esc(b.pay_ref)+'</td><td>'+esc(b.guest_name)+'<br><span class="small">'+esc(b.email)+'<br>'+esc(b.phone)+'</span></td><td>'+esc(STAY[b.stay_option])+'</td>'+
+  tb.innerHTML=j.bookings.map(function(b){ return '<tr><td>'+esc(b.pay_ref||'(link)')+(b.link_token&&b.status!=='paid'?'<br><span class="small" style="word-break:break-all">'+esc(location.origin+'/pay/?b='+b.link_token)+'</span>':'')+'</td><td>'+esc(b.guest_name)+'<br><span class="small">'+esc(b.email)+'<br>'+esc(b.phone)+'</span></td><td>'+esc(STAY[b.stay_option])+'</td>'+
     '<td class="hide-sm">'+day(b.check_in)+' to '+day(b.check_out)+'</td><td>'+esc(WST[b.status]||b.status)+(/CHECK/.test(b.notes||'')?'<br><span class="small">Dates clash: check</span>':'')+'</td>'+
     '<td class="hide-sm">₦'+Number(b.amount).toLocaleString('en-GB')+(b.paid_at?'<br><span class="small">'+when(b.paid_at)+'</span>':'')+'</td></tr>'; }).join('');
 }); }

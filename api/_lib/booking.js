@@ -108,6 +108,44 @@ async function start(q, b, origin) {
   }
 }
 
+// Payment links: J sets the stay and an agreed amount in /admin/; the guest pays that amount.
+async function createLink(q, b) {
+  const stay = S.str(b.stay, 10), checkIn = S.str(b.checkIn, 10), checkOut = S.str(b.checkOut, 10), amount = Math.round(Number(b.amountNgn));
+  if (!P.STAYS[stay] || !S.isDate(checkIn) || !S.isDate(checkOut) || checkOut <= checkIn) return { status: 400, error: 'missing_stay' };
+  if (!(amount >= 100 && amount <= 50000000)) return { status: 400, error: 'bad_amount' };
+  const token = S.newToken();
+  const r = await q(`INSERT INTO bookings (channel, stay_option, guest_name, check_in, check_out, amount, currency, status, notes, link_token)
+    VALUES ('website',$1,$2,$3,$4,$5,'NGN','payment_link',$6,$7) RETURNING id`,
+    [stay, S.str(b.name, 120) || null, checkIn, checkOut, amount, 'Payment link' + (S.str(b.note, 200) ? ': ' + S.str(b.note, 200) : ''), token]);
+  return { status: 200, body: { id: r[0].id, token } };
+}
+async function linkView(q, token) {
+  if (!S.validToken(token)) return { status: 400, error: 'bad_token' };
+  const bk = (await q(`SELECT * FROM bookings WHERE link_token = $1`, [token]))[0];
+  if (!bk || bk.status === 'released') return { status: 404, error: 'not_found' };
+  return { status: 200, body: { stay: P.STAYS[bk.stay_option].name, checkIn: String(bk.check_in).slice(0, 10), checkOut: String(bk.check_out).slice(0, 10),
+    amountNgn: Number(bk.amount), name: bk.guest_name || '', paid: bk.status === 'paid', ref: bk.status === 'paid' ? bk.pay_ref : null, note: (bk.notes || '').replace(/^Payment link:? ?/, '').split(' | ')[0] } };
+}
+async function startLink(q, b, origin) {
+  const v = await linkView(q, S.str(b.link, 40)); if (v.error) return v;
+  if (v.body.paid) return { status: 409, error: 'already_paid' };
+  const name = S.str(b.name, 120), email = S.str(b.email, 160).toLowerCase(), phone = S.str(b.phone, 40);
+  if (name.length < 3 || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) || phone.replace(/\D/g, '').length < 8) return { status: 400, error: 'missing_details' };
+  if (!b.agree) return { status: 400, error: 'not_agreed' };
+  const bk = (await q(`SELECT * FROM bookings WHERE link_token = $1`, [b.link]))[0];
+  const { set } = await blockedNights(q, bk.id);
+  if (clash(set, v.body.checkIn, v.body.checkOut)) return { status: 409, error: 'taken' };
+  const ref = 'TJW-' + crypto.randomBytes(6).toString('hex').toUpperCase();   // a fresh Paystack reference per attempt
+  await q(`UPDATE bookings SET pay_ref = $2, email = $3, phone = $4, guest_name = $5 WHERE id = $1`, [bk.id, ref, email, phone, name]);
+  try {
+    const d = await paystack('/transaction/initialize', { method: 'POST', body: JSON.stringify({
+      email, amount: String(Number(bk.amount) * 100), currency: 'NGN', reference: ref, callback_url: origin + '/book/confirmed/',
+      channels: ['card', 'bank', 'ussd', 'bank_transfer'], metadata: { booking_id: bk.id, cancel_action: origin + '/pay/?b=' + b.link,
+        custom_fields: [{ display_name: 'Stay', variable_name: 'stay', value: v.body.stay + ', ' + v.body.checkIn + ' to ' + v.body.checkOut }] } }) });
+    return { status: 200, body: { url: d.authorization_url, ref } };
+  } catch (e) { console.error(e.message); return { status: 502, error: 'payment_unavailable' }; }
+}
+
 // Confirm a payment by asking Paystack directly (never trust the browser). Safe to run more than once.
 async function confirm(q, ref) {
   if (!/^TJW-[0-9A-F]{12}$/.test(ref || '')) return { status: 400, error: 'bad_ref' };
@@ -150,4 +188,4 @@ async function ics(q) {
     .concat('END:VCALENDAR').join('\r\n') + '\r\n';
 }
 
-module.exports = { parseIcs, nightsOf, blockedNights, clash, payOn, testMode, signatureOk, start, confirm, calKey, ics, HOLD_MIN, addDays, iso };
+module.exports = { createLink, linkView, startLink, parseIcs, nightsOf, blockedNights, clash, payOn, testMode, signatureOk, start, confirm, calKey, ics, HOLD_MIN, addDays, iso };

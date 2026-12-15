@@ -3,6 +3,7 @@
 // GET  /api/admin/?action=get&id=N             -> one invite with answers and file list
 // GET  /api/admin/?action=file&id=N            -> one uploaded file (binary)
 // GET  /api/admin/?action=bookings             -> website bookings and the calendar link for the platforms
+// POST /api/admin/ {action:'paylink', stay, checkIn, checkOut, name, amountNgn, note} -> payment link for an agreed amount
 // POST /api/admin/ {action:'create', ...}      -> new booking link
 // POST /api/admin/ {action:'countersign', id, name}
 // POST /api/admin/ {action:'delete_ids', id}
@@ -41,8 +42,8 @@ module.exports = S.handler(async (req, res, q) => {
       return res.end(Buffer.from(rows[0].data_b64, 'base64'));
     }
     if (action === 'bookings') {
-      const rows = await q(`SELECT id, stay_option, guest_name, email, phone, check_in::text AS check_in, check_out::text AS check_out, guests, amount, status, pay_ref, paid_at, notes
-        FROM bookings WHERE channel = 'website' AND status IN ('paid','pending_payment') ORDER BY check_in DESC LIMIT 100`);
+      const rows = await q(`SELECT id, link_token, stay_option, guest_name, email, phone, check_in::text AS check_in, check_out::text AS check_out, guests, amount, status, pay_ref, paid_at, notes
+        FROM bookings WHERE channel = 'website' AND status IN ('paid','pending_payment','payment_link') ORDER BY check_in DESC LIMIT 100`);
       const host = String(req.headers['x-forwarded-host'] || req.headers.host || 'tojaydlagos.com');
       return S.send(res, 200, { bookings: rows, calendar: 'https://' + host + '/api/availability/?ics=' + require('./_lib/booking').calKey() });
     }
@@ -61,6 +62,12 @@ module.exports = S.handler(async (req, res, q) => {
       [t, stay, S.str(b.channel, 30) || 'direct', S.str(b.agent, 30) || null, checkIn, checkOut, S.str(b.guestName, 120) || null,
         S.str(b.guestPhone, 40) || null, S.str(b.fee, 200) || null, S.str(b.deposit, 200) || null, S.str(b.payment, 300) || null]);
     return S.send(res, 200, { id: rows[0].id, token: t, link: '/guest-details/?b=' + t });
+  }
+  if (b.action === 'paylink') {
+    const r = await require('./_lib/booking').createLink(q, b);
+    if (r.error) return S.fail(res, r.status, r.error);
+    const host = String(req.headers['x-forwarded-host'] || req.headers.host || 'tojaydlagos.com');
+    return S.send(res, 200, { id: r.body.id, url: 'https://' + host + '/pay/?b=' + r.body.token });
   }
   if (b.action === 'countersign') {
     const name = S.str(b.name, 120);
