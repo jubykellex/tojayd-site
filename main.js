@@ -109,7 +109,7 @@ $$('[data-widget]').forEach(function(w){
       if(!r.ok){ h='<p class="msg err" role="alert">'+r.error+'</p>'; }
       else{ h='<p class="msg">'+dstr(ci.value)+' to '+dstr(co.value)+', '+r.nights+' nights, '+gu.value+(+gu.value===1?' guest':' guests')+'</p><table><tbody>';
         r.lines.forEach(function(l){h+='<tr><td>'+l.label+', '+fmt(l.gbp)+' × '+l.count+'</td><td>'+fmt(l.gbp*l.count)+'</td></tr>'});
-        if(r.discount)h+='<tr><td>'+r.discountLabel+(r.lines.some(function(l){return l.label.indexOf('24 Dec')>-1})?' (not on 24 Dec to 2 Jan nights)':'')+'</td><td>−'+fmt(r.discount)+'</td></tr>';
+        if(r.discount)h+='<tr class="disc"><td>'+r.discountLabel+(r.lines.some(function(l){return l.label.indexOf('24 Dec')>-1})?' (not on 24 Dec to 2 Jan nights)':'')+'</td><td>−'+fmt(r.discount)+'</td></tr>';
         h+='<tr class="tot"><td>Total</td><td>'+fmt(r.total)+'<small>'+fmtN(r.totalNgn)+'</small></td></tr>';
         h+='<tr class="dep"><td>Refundable caution deposit, paid separately</td><td>'+fmt(r.deposit)+'<br>'+fmtN(r.depositNgn)+'</td></tr></tbody></table>';
         if(!shown){shown=true;track('quote_shown',{stay:k,nights:r.nights,total:r.total});}
