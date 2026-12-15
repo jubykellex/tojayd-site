@@ -64,12 +64,21 @@ body{background:var(--ivory)}
  </section>
 
  <section data-app hidden>
-  <div class="tabs" role="group" aria-label="View"><button type="button" data-tab="list" aria-pressed="true">Registrations</button><button type="button" data-tab="new" aria-pressed="false">New booking link</button><button type="button" data-logout style="margin-left:auto">Lock</button></div>
+  <div class="tabs" role="group" aria-label="View"><button type="button" data-tab="list" aria-pressed="true">Registrations</button><button type="button" data-tab="new" aria-pressed="false">New booking link</button><button type="button" data-tab="web" aria-pressed="false">Website bookings</button><button type="button" data-logout style="margin-left:auto">Lock</button></div>
 
   <div data-view="list">
    <h2>Registrations</h2>
    <div class="card" style="padding:var(--s3) var(--s5)"><table><thead><tr><th>Ref</th><th>Guest</th><th>Stay</th><th class="hide-sm">Dates</th><th>Status</th><th class="hide-sm">ID</th></tr></thead><tbody data-rows><tr><td colspan="6">Loading…</td></tr></tbody></table></div>
    <div data-detail></div>
+  </div>
+
+  <div data-view="web" hidden>
+   <h2>Website bookings</h2>
+   <p class="small">Paid online through Paystack. "Waiting to pay" holds the dates for 30 minutes, then lets them go.</p>
+   <div class="card" style="padding:var(--s3) var(--s5)"><table><thead><tr><th>Ref</th><th>Guest</th><th>Stay</th><th class="hide-sm">Dates</th><th>Status</th><th class="hide-sm">Paid</th></tr></thead><tbody data-web><tr><td colspan="6">Loading…</td></tr></tbody></table></div>
+   <h3 style="margin-top:var(--s6)">Calendar link for Airbnb, Booking.com and Vrbo</h3>
+   <p class="small">Import this link once on each platform, so a website booking blocks those dates there too. Keep it private.</p>
+   <div class="card"><p style="word-break:break-all" data-cal>Loading…</p><button class="btn line" type="button" data-copy-cal>Copy calendar link</button></div>
   </div>
 
   <div data-view="new" hidden>

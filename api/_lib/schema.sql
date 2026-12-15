@@ -39,3 +39,8 @@ CREATE TABLE IF NOT EXISTS guest_files (
   created_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS guest_files_invite ON guest_files(invite_id);
+
+-- Direct bookings with online payment (Phase 3, 15 Dec 2026).
+ALTER TABLE bookings ADD COLUMN IF NOT EXISTS email text, ADD COLUMN IF NOT EXISTS phone text, ADD COLUMN IF NOT EXISTS pay_ref text,
+  ADD COLUMN IF NOT EXISTS hold_until timestamptz, ADD COLUMN IF NOT EXISTS paid_at timestamptz;
+CREATE UNIQUE INDEX IF NOT EXISTS bookings_pay_ref_key ON bookings (pay_ref) WHERE pay_ref IS NOT NULL;

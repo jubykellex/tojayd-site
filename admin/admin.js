@@ -30,7 +30,19 @@ function open(){ api('GET','?action=list').then(function(j){ sessionStorage.setI
 $$('[data-tab]').forEach(function(b){ b.addEventListener('click',function(){
   $$('[data-tab]').forEach(function(x){x.setAttribute('aria-pressed',String(x===b));});
   $$('[data-view]').forEach(function(v){v.hidden=v.getAttribute('data-view')!==b.getAttribute('data-tab');});
-  if(b.getAttribute('data-tab')==='list') refresh(); }); });
+  if(b.getAttribute('data-tab')==='list') refresh(); if(b.getAttribute('data-tab')==='web') web(); }); });
+
+/* ---- website bookings ---- */
+var WST={paid:'Paid',pending_payment:'Waiting to pay'};
+function web(){ api('GET','?action=bookings').then(function(j){
+  $('[data-cal]').textContent=j.calendar;
+  $('[data-copy-cal]').onclick=function(){ navigator.clipboard&&navigator.clipboard.writeText(j.calendar); this.textContent='Copied'; };
+  var tb=$('[data-web]');
+  if(!j.bookings.length){ tb.innerHTML='<tr><td colspan="6">No website bookings yet.</td></tr>'; return; }
+  tb.innerHTML=j.bookings.map(function(b){ return '<tr><td>'+esc(b.pay_ref)+'</td><td>'+esc(b.guest_name)+'<br><span class="small">'+esc(b.email)+'<br>'+esc(b.phone)+'</span></td><td>'+esc(STAY[b.stay_option])+'</td>'+
+    '<td class="hide-sm">'+day(b.check_in)+' to '+day(b.check_out)+'</td><td>'+esc(WST[b.status]||b.status)+(/CHECK/.test(b.notes||'')?'<br><span class="small">Dates clash: check</span>':'')+'</td>'+
+    '<td class="hide-sm">₦'+Number(b.amount).toLocaleString('en-GB')+(b.paid_at?'<br><span class="small">'+when(b.paid_at)+'</span>':'')+'</td></tr>'; }).join('');
+}); }
 
 /* ---- list ---- */
 function refresh(){ return api('GET','?action=list').then(function(j){rows(j.invites);}); }

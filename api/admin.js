@@ -2,6 +2,7 @@
 // GET  /api/admin/?action=list                 -> recent invites
 // GET  /api/admin/?action=get&id=N             -> one invite with answers and file list
 // GET  /api/admin/?action=file&id=N            -> one uploaded file (binary)
+// GET  /api/admin/?action=bookings             -> website bookings and the calendar link for the platforms
 // POST /api/admin/ {action:'create', ...}      -> new booking link
 // POST /api/admin/ {action:'countersign', id, name}
 // POST /api/admin/ {action:'delete_ids', id}
@@ -38,6 +39,12 @@ module.exports = S.handler(async (req, res, q) => {
       res.setHeader('Content-Type', rows[0].mime);
       res.setHeader('Cache-Control', 'private, no-store');
       return res.end(Buffer.from(rows[0].data_b64, 'base64'));
+    }
+    if (action === 'bookings') {
+      const rows = await q(`SELECT id, stay_option, guest_name, email, phone, check_in::text AS check_in, check_out::text AS check_out, guests, amount, status, pay_ref, paid_at, notes
+        FROM bookings WHERE channel = 'website' AND status IN ('paid','pending_payment') ORDER BY check_in DESC LIMIT 100`);
+      const host = String(req.headers['x-forwarded-host'] || req.headers.host || 'tojaydlagos.com');
+      return S.send(res, 200, { bookings: rows, calendar: 'https://' + host + '/api/availability/?ics=' + require('./_lib/booking').calKey() });
     }
     return S.fail(res, 400, 'bad_action');
   }

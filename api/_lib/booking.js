@@ -1,0 +1,153 @@
+// Direct bookings: availability, holds, Paystack checkout and confirmation.
+// The house is listed as one unit on Airbnb, Booking.com and Vrbo, so any booking blocks every stay option.
+'use strict';
+const crypto = require('crypto');
+const P = require('../../pricing.js');
+const S = require('./server');
+
+const HOLD_MIN = 30;                 // minutes a checkout holds the dates
+const BLOCKING = `(status IN ('paid','confirmed','registered') OR (status = 'pending_payment' AND hold_until > now()))`;
+const DAY = 864e5;
+const iso = d => d.toISOString().slice(0, 10);
+const addDays = (s, n) => iso(new Date(Date.parse(s + 'T00:00:00Z') + n * DAY));
+
+// ---- iCal feeds from the platforms (ICAL_FEEDS: comma-separated URLs, set in Vercel) ----
+let feedCache = { at: 0, nights: new Set(), ok: true };
+function parseIcs(text) {
+  const out = [], lines = String(text).replace(/\r?\n[ \t]/g, '').split(/\r?\n/);
+  let ev = null;
+  for (const l of lines) {
+    if (l === 'BEGIN:VEVENT') ev = {};
+    else if (l === 'END:VEVENT') { if (ev && ev.s && ev.e) out.push(ev); ev = null; }
+    else if (ev) {
+      const m = /^(DTSTART|DTEND)[^:]*:(\d{4})(\d{2})(\d{2})/.exec(l);
+      if (m) ev[m[1] === 'DTSTART' ? 's' : 'e'] = `${m[2]}-${m[3]}-${m[4]}`;
+    }
+  }
+  return out;
+}
+function nightsOf(s, e) { const r = []; for (let d = s; d < e && r.length < 400; d = addDays(d, 1)) r.push(d); return r; }
+
+async function feedNights() {
+  if (Date.now() - feedCache.at < 5 * 60e3) return feedCache;
+  const urls = String(process.env.ICAL_FEEDS || '').split(',').map(s => s.trim()).filter(Boolean);
+  const nights = new Set(); let ok = true;
+  await Promise.all(urls.map(async u => {
+    try {
+      const r = await fetch(u, { headers: { 'User-Agent': 'Mozilla/5.0 (Tojayd calendar sync)' }, signal: AbortSignal.timeout(6000) });
+      if (!r.ok) throw new Error('http ' + r.status);
+      parseIcs(await r.text()).forEach(ev => nightsOf(ev.s, ev.e).forEach(n => nights.add(n)));
+    } catch (e) { ok = false; console.error('feed', e.message); }
+  }));
+  // If a feed fails, keep the last good nights as well, so a blip never opens booked dates.
+  if (!ok) feedCache.nights.forEach(n => nights.add(n));
+  feedCache = { at: Date.now(), nights, ok };
+  return feedCache;
+}
+
+async function blockedNights(q, excludeId) {
+  const f = await feedNights(), set = new Set(f.nights);
+  const rows = await q(`SELECT check_in::text AS a, check_out::text AS b FROM bookings WHERE ${BLOCKING} AND check_out >= current_date AND id <> $1`, [excludeId || 0]);
+  rows.forEach(r => nightsOf(r.a, r.b).forEach(n => set.add(n)));
+  return { set, feedsOk: f.ok };
+}
+const clash = (set, a, b) => nightsOf(a, b).some(n => set.has(n));
+
+// ---- Paystack ----
+const payOn = () => /^sk_(test|live)_/.test(process.env.PAYSTACK_SECRET_KEY || '');
+const testMode = () => /^sk_test_/.test(process.env.PAYSTACK_SECRET_KEY || '');
+async function paystack(path, init) {
+  const r = await fetch('https://api.paystack.co' + path, Object.assign({}, init, {
+    headers: { Authorization: 'Bearer ' + process.env.PAYSTACK_SECRET_KEY, 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(10000) }));
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || !j.status) throw new Error('paystack ' + r.status + ' ' + (j.message || ''));
+  return j.data;
+}
+function signatureOk(raw, sig) {
+  const want = crypto.createHmac('sha512', process.env.PAYSTACK_SECRET_KEY || '').update(raw).digest('hex');
+  const a = Buffer.from(want), b = Buffer.from(String(sig || ''));
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
+// Start a checkout: price on the server, check the dates, hold them, open a Paystack payment.
+async function start(q, b, origin) {
+  const stay = S.str(b.stay, 10), checkIn = S.str(b.checkIn, 10), checkOut = S.str(b.checkOut, 10), guests = parseInt(b.guests, 10) || 1;
+  const name = S.str(b.name, 120), email = S.str(b.email, 160).toLowerCase(), phone = S.str(b.phone, 40);
+  if (!P.STAYS[stay] || !S.isDate(checkIn) || !S.isDate(checkOut)) return { status: 400, error: 'missing_stay' };
+  if (checkIn < iso(new Date())) return { status: 400, error: 'past_date' };
+  if (name.length < 3 || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) || phone.replace(/\D/g, '').length < 8) return { status: 400, error: 'missing_details' };
+  if (!b.agree) return { status: 400, error: 'not_agreed' };
+  const quote = P.quote(stay, checkIn, checkOut, guests);
+  if (!quote.ok) return { status: 400, error: 'bad_quote', message: quote.error };
+  if (quote.nights > 90) return { status: 400, error: 'too_long' };
+  const recent = await q(`SELECT count(*)::int AS n FROM bookings WHERE channel = 'website' AND created_at > now() - interval '1 hour'`);
+  if (recent[0].n >= 20) return { status: 429, error: 'busy' };
+
+  const { set } = await blockedNights(q);
+  if (clash(set, checkIn, checkOut)) return { status: 409, error: 'taken' };
+  const ref = 'TJW-' + crypto.randomBytes(6).toString('hex').toUpperCase();
+  const ins = await q(`INSERT INTO bookings (channel, stay_option, guest_name, check_in, check_out, guests, amount, currency, deposit, status, notes, email, phone, pay_ref, hold_until)
+    VALUES ('website',$1,$2,$3,$4,$5,$6,'NGN',$7,'pending_payment',$8,$9,$10,$11, now() + interval '${HOLD_MIN} minutes') RETURNING id`,
+    [stay, name, checkIn, checkOut, guests, quote.totalNgn, quote.depositNgn, `Website booking, ${quote.nights} nights`, email, phone, ref]);
+  const id = ins[0].id;
+  // Two people may reach this point together: the earlier hold wins.
+  const earlier = await q(`SELECT 1 FROM bookings WHERE id < $1 AND ${BLOCKING} AND check_in < $3 AND check_out > $2 LIMIT 1`, [id, checkIn, checkOut]);
+  if (earlier.length) {
+    await q(`UPDATE bookings SET status = 'released' WHERE id = $1`, [id]); return { status: 409, error: 'taken' };
+  }
+  try {
+    const d = await paystack('/transaction/initialize', { method: 'POST', body: JSON.stringify({
+      email, amount: String(quote.totalNgn * 100), currency: 'NGN', reference: ref,
+      callback_url: origin + '/book/confirmed/', channels: ['card', 'bank', 'ussd', 'bank_transfer'],
+      metadata: { booking_id: id, cancel_action: origin + '/book/?stay=' + stay + '&checkin=' + checkIn + '&checkout=' + checkOut,
+        custom_fields: [{ display_name: 'Stay', variable_name: 'stay', value: quote.stayName + ', ' + checkIn + ' to ' + checkOut }] } }) });
+    return { status: 200, body: { url: d.authorization_url, ref, holdMinutes: HOLD_MIN } };
+  } catch (e) {
+    console.error(e.message); await q(`UPDATE bookings SET status = 'released' WHERE id = $1`, [id]);
+    return { status: 502, error: 'payment_unavailable' };
+  }
+}
+
+// Confirm a payment by asking Paystack directly (never trust the browser). Safe to run more than once.
+async function confirm(q, ref) {
+  if (!/^TJW-[0-9A-F]{12}$/.test(ref || '')) return { status: 400, error: 'bad_ref' };
+  const rows = await q(`SELECT * FROM bookings WHERE pay_ref = $1`, [ref]);
+  const bk = rows[0]; if (!bk) return { status: 404, error: 'not_found' };
+  if (bk.status !== 'paid') {
+    const d = await paystack('/transaction/verify/' + encodeURIComponent(ref));
+    if (d.status !== 'success') return { status: 200, body: { paid: false, state: d.status } };
+    if (d.currency !== 'NGN' || Number(d.amount) !== Number(bk.amount) * 100) {
+      await q(`UPDATE bookings SET notes = coalesce(notes,'') || $2 WHERE id = $1`, [bk.id, ` | Paystack amount mismatch: ${d.amount} ${d.currency}`]);
+      return { status: 409, error: 'amount_mismatch' };
+    }
+    const { set } = await blockedNights(q, bk.id);
+    const late = clash(set, String(bk.check_in).slice(0, 10), String(bk.check_out).slice(0, 10));
+    await q(`UPDATE bookings SET status = 'paid', paid_at = now(), notes = coalesce(notes,'') || $2 WHERE id = $1 AND status <> 'paid'`,
+      [bk.id, late ? ' | CHECK: paid after the hold expired and the dates clash with another booking. Refund or move.' : '']);
+    bk.status = 'paid';
+  }
+  // Guest registration link, made once per paid booking.
+  let inv = (await q(`SELECT token FROM guest_invites WHERE booking_id = $1 LIMIT 1`, [bk.id]))[0];
+  if (!inv) {
+    const t = S.newToken(), ngn = '₦' + Number(bk.amount).toLocaleString('en-GB');
+    await q(`INSERT INTO guest_invites (token, booking_id, stay_option, channel, check_in, check_out, guest_name_hint, guest_phone_hint, fee_text, deposit_text, payment_text, created_by)
+      VALUES ($1,$2,$3,'direct',$4,$5,$6,$7,$8,$9,$10,'owner')`,
+      [t, bk.id, bk.stay_option, bk.check_in, bk.check_out, bk.guest_name, bk.phone, ngn + ' for the stay, paid online',
+        bk.deposit ? '₦' + Number(bk.deposit).toLocaleString('en-GB') + ', refundable, paid separately' : null, 'Paid online by Paystack, ref ' + bk.pay_ref]);
+    inv = { token: t };
+  }
+  return { status: 200, body: { paid: true, ref: bk.pay_ref, stay: P.STAYS[bk.stay_option].name, checkIn: String(bk.check_in).slice(0, 10),
+    checkOut: String(bk.check_out).slice(0, 10), amountNgn: Number(bk.amount), name: bk.guest_name, register: '/guest-details/?b=' + inv.token } };
+}
+
+// The calendar other platforms import: website bookings only.
+const calKey = () => crypto.createHmac('sha256', process.env.CRON_SECRET || process.env.ADMIN_PASSWORD || 'x').update('tojayd-calendar').digest('hex').slice(0, 32);
+async function ics(q) {
+  const rows = await q(`SELECT id, check_in::text AS a, check_out::text AS b FROM bookings WHERE channel = 'website' AND ${BLOCKING} AND check_out >= current_date - 30`);
+  const d = s => s.replace(/-/g, ''), now = new Date().toISOString().replace(/[-:]/g, '').slice(0, 15) + 'Z';
+  return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Tojayd Stays//Direct bookings//EN', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH']
+    .concat(...rows.map(r => ['BEGIN:VEVENT', `UID:tojayd-${r.id}@tojaydlagos.com`, `DTSTAMP:${now}`, `DTSTART;VALUE=DATE:${d(r.a)}`, `DTEND;VALUE=DATE:${d(r.b)}`, 'SUMMARY:Tojayd direct booking', 'END:VEVENT']))
+    .concat('END:VCALENDAR').join('\r\n') + '\r\n';
+}
+
+module.exports = { parseIcs, nightsOf, blockedNights, clash, payOn, testMode, signatureOk, start, confirm, calKey, ics, HOLD_MIN, addDays, iso };

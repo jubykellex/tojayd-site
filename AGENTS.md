@@ -38,6 +38,13 @@ Full business context lives in the ops repo `jubykellex/tojayd-hq`: read `docs/C
 - Never log, print or copy guest details, ID images, `DATABASE_URL`, `ADMIN_PASSWORD` or `CRON_SECRET`. They live only in Vercel (Production, Sensitive).
 - Test only with obviously fake data, then delete the test rows.
 
+## Direct booking and payment (`/book`, `book.js`, `/api/availability`, `/api/pay`, `/api/paystack`)
+- Availability = Booking.com, Vrbo and Airbnb iCal exports (`ICAL_FEEDS` in Vercel) plus website bookings in Neon `bookings`. The house is one unit: any booking blocks every stay option.
+- The server prices every stay with `pricing.js` and charges naira through Paystack (`PAYSTACK_SECRET_KEY` in Vercel; `sk_test_` = test mode). Never trust a price from the browser.
+- A checkout holds the dates for 30 minutes. A payment is only confirmed by asking Paystack (`/transaction/verify`), on return or by the signed webhook.
+- Website bookings are published at `/api/availability/?ics=KEY` (link shown in /admin/, "Website bookings") for the platforms to import.
+- Without a Paystack key the site falls back to the WhatsApp request. Never remove that fallback.
+
 ## Privacy and safety
 - Never store or repeat passwords, bank details, ID numbers or sign-in codes.
 - No personal data in URLs. Decline non-essential cookies on third-party sites.
