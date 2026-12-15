@@ -9,6 +9,8 @@ const HOLD_MIN = 30;                 // minutes a checkout holds the dates
 const BLOCKING = `(status IN ('paid','confirmed','registered') OR (status = 'pending_payment' AND hold_until > now()))`;
 const DAY = 864e5;
 const iso = d => d.toISOString().slice(0, 10);
+// The database driver returns DATE columns as Date objects; turn either form into YYYY-MM-DD.
+const ds = v => v instanceof Date ? iso(v) : String(v).slice(0, 10);
 const addDays = (s, n) => iso(new Date(Date.parse(s + 'T00:00:00Z') + n * DAY));
 
 // ---- iCal feeds from the platforms (ICAL_FEEDS: comma-separated URLs, set in Vercel) ----
@@ -123,7 +125,7 @@ async function linkView(q, token) {
   if (!S.validToken(token)) return { status: 400, error: 'bad_token' };
   const bk = (await q(`SELECT * FROM bookings WHERE link_token = $1`, [token]))[0];
   if (!bk || bk.status === 'released') return { status: 404, error: 'not_found' };
-  return { status: 200, body: { stay: P.STAYS[bk.stay_option].name, checkIn: String(bk.check_in).slice(0, 10), checkOut: String(bk.check_out).slice(0, 10),
+  return { status: 200, body: { stay: P.STAYS[bk.stay_option].name, checkIn: ds(bk.check_in), checkOut: ds(bk.check_out),
     amountNgn: Number(bk.amount), name: bk.guest_name || '', paid: bk.status === 'paid', ref: bk.status === 'paid' ? bk.pay_ref : null, note: (bk.notes || '').replace(/^Payment link:? ?/, '').split(' | ')[0] } };
 }
 async function startLink(q, b, origin) {
@@ -159,7 +161,7 @@ async function confirm(q, ref) {
       return { status: 409, error: 'amount_mismatch' };
     }
     const { set } = await blockedNights(q, bk.id);
-    const late = clash(set, String(bk.check_in).slice(0, 10), String(bk.check_out).slice(0, 10));
+    const late = clash(set, ds(bk.check_in), ds(bk.check_out));
     await q(`UPDATE bookings SET status = 'paid', paid_at = now(), notes = coalesce(notes,'') || $2 WHERE id = $1 AND status <> 'paid'`,
       [bk.id, late ? ' | CHECK: paid after the hold expired and the dates clash with another booking. Refund or move.' : '']);
     bk.status = 'paid';
@@ -174,8 +176,8 @@ async function confirm(q, ref) {
         bk.deposit ? '₦' + Number(bk.deposit).toLocaleString('en-GB') + ', refundable, paid separately' : null, 'Paid online by Paystack, ref ' + bk.pay_ref]);
     inv = { token: t };
   }
-  return { status: 200, body: { paid: true, ref: bk.pay_ref, stay: P.STAYS[bk.stay_option].name, checkIn: String(bk.check_in).slice(0, 10),
-    checkOut: String(bk.check_out).slice(0, 10), amountNgn: Number(bk.amount), name: bk.guest_name, register: '/guest-details/?b=' + inv.token } };
+  return { status: 200, body: { paid: true, ref: bk.pay_ref, stay: P.STAYS[bk.stay_option].name, checkIn: ds(bk.check_in),
+    checkOut: ds(bk.check_out), amountNgn: Number(bk.amount), name: bk.guest_name, register: '/guest-details/?b=' + inv.token } };
 }
 
 // The calendar other platforms import: website bookings only.
