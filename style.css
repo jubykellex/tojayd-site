@@ -698,3 +698,27 @@ footer .cols{border-color:var(--line-plum)}
 .done-card dt{color:var(--ink-3)}.done-card dd{margin:0}
 @media (prefers-reduced-motion:reduce){.cal .d,.cal-nav{transition:none}}
 .bw .actions .btn,.pay .btn{max-width:100%;white-space:normal;text-align:center;justify-content:center}
+
+/* Booking polish. Patterns adapted from 21st.dev's date range picker (stretching range band, hover preview,
+   today marker, range summary) and checkout summary (card, discount tone, emphasised total), rebuilt in plain CSS. */
+.cal-g{gap:2px 0}
+.cal .d{position:relative}
+.cal .d.t::after{content:"";position:absolute;left:50%;bottom:5px;width:4px;height:4px;margin-left:-2px;border-radius:50%;background:var(--gold-text)}
+.cal .d.s.t::after,.cal .d.e.t::after{background:var(--gold-l)}
+.cal .d.in,.cal .d.pv{background:var(--ivory-2);border-radius:0}
+.cal .d.pv{background:color-mix(in srgb,var(--plum) 9%,var(--ivory))}
+.cal .d.pe{background:var(--plum-3);color:var(--on-ink);text-decoration:none;opacity:1}
+.cal.has-range .d.s,.cal.has-pv .d.s{border-radius:var(--r2) 0 0 var(--r2)}
+.cal.has-range .d.e,.cal.has-pv .d.pe{border-radius:0 var(--r2) var(--r2) 0}
+.cal .d.in:hover:not(:disabled),.cal .d.pv:hover:not(:disabled){background:var(--stone)}
+.cal-sum{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2) var(--s3);margin:var(--s4) 0 0;padding:var(--s3) var(--s4);border:1px solid var(--line);border-radius:var(--r2);background:var(--white);font-size:var(--fs-ui);font-variant-numeric:tabular-nums}
+.cal-sum[hidden]{display:none}
+.cal-sum b{margin-left:auto;font-weight:600;font-size:var(--fs-meta);color:var(--plum);background:var(--ivory-2);border-radius:999px;padding:2px var(--s3)}
+.quote:has(table){background:var(--white);border:1px solid var(--line);border-radius:var(--r2);padding:var(--s4) var(--s5)}
+.quote:has(table) .msg{font-size:var(--fs-meta);color:var(--ink-3);margin:0 0 var(--s2)}
+.quote:has(table) tr:nth-last-child(3) td{border-bottom-color:var(--line)}
+.quote tr.disc td{color:var(--plum);font-weight:500}
+.quote tr.tot td{border-top:1px solid var(--ink);padding-top:var(--s3);padding-bottom:var(--s2)}
+.quote tr.dep td{padding-top:var(--s3);color:var(--ink-3);border-top:1px dashed var(--line)}
+@media (prefers-reduced-motion:reduce){.cal .d{transition:none}}
+.cal .d.s:hover:not(:disabled),.cal .d.e:hover:not(:disabled){background:var(--plum)}

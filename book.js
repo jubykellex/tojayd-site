@@ -28,9 +28,10 @@ function setup(w,A,blocked){
   var cal=document.createElement('div'); cal.className='cal'; cal.setAttribute('aria-label','Availability calendar');
   cal.innerHTML='<div class="cal-top"><button type="button" class="cal-nav" data-d="-1" aria-label="Previous month"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></button>'+
     '<p class="cal-hint" aria-live="polite"></p><button type="button" class="cal-nav" data-d="1" aria-label="Next month"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></button></div>'+
-    '<div class="cal-months"></div><p class="cal-key"><span class="k-free"></span>Available <span class="k-off"></span>Booked <span class="k-sel"></span>Your stay</p>';
+    '<div class="cal-months"></div><p class="cal-sum" aria-live="polite" hidden></p><p class="cal-key"><span class="k-free"></span>Available <span class="k-off"></span>Booked <span class="k-sel"></span>Your stay</p>';
   f.parentNode.insertBefore(cal,f.nextSibling);
-  var months=$('.cal-months',cal), hint=$('.cal-hint',cal);
+  var months=$('.cal-months',cal), hint=$('.cal-hint',cal), sum=$('.cal-sum',cal);
+  function dl(s){var d=new Date(s+'T00:00:00Z');return ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][d.getUTCDay()]+' '+d.getUTCDate()+' '+MON[d.getUTCMonth()].slice(0,3);}
   function month(start){
     var y=+start.slice(0,4), m=+start.slice(5,7)-1, d0=new Date(Date.UTC(y,m,1)), pad=(d0.getUTCDay()+6)%7, len=new Date(Date.UTC(y,m+1,0)).getUTCDate(), t=todayIso();
     var h='<div class="cal-m"><h3>'+MON[m]+' '+y+'</h3><div class="cal-g" role="grid"><span>Mo</span><span>Tu</span><span>We</span><span>Th</span><span>Fr</span><span>Sa</span><span>Su</span>';
@@ -38,14 +39,16 @@ function setup(w,A,blocked){
     for(var d=1;d<=len;d++){var s=iso(new Date(Date.UTC(y,m,d))), past=s<t, off=!!blocked[s], c='';
       // a booked night can still be a check-out morning
       var canOut=picking&&ci.value&&s>ci.value&&!nights(ci.value,s).some(function(n){return blocked[n]});
-      if(ci.value&&s===ci.value) c+=' s'; if(co.value&&s===co.value) c+=' e'; if(ci.value&&co.value&&s>ci.value&&s<co.value) c+=' in';
+      if(s===t) c+=' t'; if(ci.value&&s===ci.value) c+=' s'; if(co.value&&s===co.value) c+=' e'; if(ci.value&&co.value&&s>ci.value&&s<co.value) c+=' in';
       var dis=past||(off&&!canOut);
       h+='<button type="button" class="d'+(off?' off':'')+c+'" data-day="'+s+'"'+(dis?' disabled':'')+' aria-label="'+d+' '+MON[m]+(off?', booked':'')+'">'+d+'</button>';}
     return h+'</div></div>';
   }
   function draw(){ var nx=add(view,32).slice(0,7)+'-01'; months.innerHTML=month(view)+month(nx);
     $('[data-d="-1"]',cal).disabled=view<=first;
-    hint.textContent=!ci.value||co.value&&!picking?'Choose your check-in date':'Now choose your check-out date'; if(ci.value&&co.value&&!picking) hint.textContent='Your dates are set. Tap a date to start again.'; }
+    hint.textContent=!ci.value||co.value&&!picking?'Choose your check-in date':'Now choose your check-out date'; if(ci.value&&co.value&&!picking) hint.textContent='Your dates are set. Tap a date to start again.';
+    var n=ci.value&&co.value&&!picking?nights(ci.value,co.value).length:0; sum.hidden=!n; cal.classList.toggle('has-range',!!n);
+    if(n) sum.innerHTML=dl(ci.value)+' <span aria-hidden="true">&rarr;</span><span class="vh"> to </span> '+dl(co.value)+' <b>'+n+(n===1?' night':' nights')+'</b>'; }
   cal.addEventListener('click',function(e){
     var n=e.target.closest('.cal-nav'); if(n){ view=add(view,(+n.getAttribute('data-d'))*31).slice(0,7)+'-01'; if(view<first)view=first; return draw(); }
     var b=e.target.closest('[data-day]'); if(!b||b.disabled) return; var s=b.getAttribute('data-day');
@@ -54,6 +57,17 @@ function setup(w,A,blocked){
     ci.dispatchEvent(new Event('change')); if(!picking) co.dispatchEvent(new Event('change'));
     draw(); check();
   });
+  /* hover preview while choosing check-out (pattern from 21st's date range picker) */
+  function preview(s){ cal.classList.toggle('has-pv',!!s); $$('.d',months).forEach(function(b){ var v=b.getAttribute('data-day'); b.classList.toggle('pv',!!s&&v>ci.value&&v<s); b.classList.toggle('pe',!!s&&v===s); }); }
+  months.addEventListener('mouseover',function(e){ var b=e.target.closest('[data-day]'); if(!picking||!ci.value||!b||b.disabled||b.getAttribute('data-day')<=ci.value) return preview(''); preview(b.getAttribute('data-day')); });
+  months.addEventListener('mouseleave',function(){ preview(''); });
+  /* keyboard: arrows move by day or week, Page Up and Page Down by month */
+  months.addEventListener('keydown',function(e){ var b=e.target.closest('[data-day]'); if(!b) return; var s=b.getAttribute('data-day'), k=e.key, d={ArrowLeft:-1,ArrowRight:1,ArrowUp:-7,ArrowDown:7}[k], t;
+    if(d) t=add(s,d); else if(k==='PageDown') t=add(s,31).slice(0,8)+s.slice(8); else if(k==='PageUp') t=add(s,-31).slice(0,8)+s.slice(8); else return;
+    e.preventDefault(); if(t<todayIso()) return;
+    var shownMonths=[view.slice(0,7),add(view,32).slice(0,7)];
+    if(shownMonths.indexOf(t.slice(0,7))<0){ view=t.slice(0,7)+'-01'; if(view<first) view=first; draw(); }
+    var nb=$('[data-day="'+t+'"]',months); if(nb&&!nb.disabled) nb.focus(); });
   // main.js fills check-out automatically when check-in changes; respect it unless the guest is mid-pick
   ci.addEventListener('change',function(){ if(picking&&co.value&&document.activeElement===ci) picking=false; setTimeout(function(){draw();check();},0); });
   co.addEventListener('change',function(){ setTimeout(function(){draw();check();},0); }); gu.addEventListener('change',check);
