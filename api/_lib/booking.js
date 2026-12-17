@@ -5,7 +5,9 @@ const crypto = require('crypto');
 const P = require('../../pricing.js');
 const S = require('./server');
 
-const HOLD_MIN = 30;                 // minutes a checkout holds the dates
+const FLOOR_NGN_PER_NIGHT = 105000;  // lowest nightly average a discounted website checkout may reach (env FLOOR_NGN_PER_NIGHT overrides)
+const floorNgn = () => Number(process.env.FLOOR_NGN_PER_NIGHT) > 0 ? Number(process.env.FLOOR_NGN_PER_NIGHT) : FLOOR_NGN_PER_NIGHT;
+const HOLD_MIN = 30;                // minutes a checkout holds the dates
 const BLOCKING = `(status IN ('paid','confirmed','registered') OR (status = 'pending_payment' AND hold_until > now()))`;
 const DAY = 864e5;
 const iso = d => d.toISOString().slice(0, 10);
@@ -102,6 +104,8 @@ async function start(q, b, origin) {
   const quote = P.quote(stay, checkIn, checkOut, guests);
   if (!quote.ok) return { status: 400, error: 'bad_quote', message: quote.error };
   if (quote.nights > 90) return { status: 400, error: 'too_long' };
+  // The floor guards discounts, not list rates: a stay whose list rate is already under it (master suite) is left alone.
+  if (P.STAYS[stay].ngn >= floorNgn() && quote.totalNgn < floorNgn() * quote.nights) return { status: 409, error: 'below_floor' };
   const recent = await q(`SELECT count(*)::int AS n FROM bookings WHERE channel = 'website' AND created_at > now() - interval '1 hour'`);
   if (recent[0].n >= 20) return { status: 429, error: 'busy' };
 
@@ -258,4 +262,4 @@ async function ics(q) {
     .concat('END:VCALENDAR').join('\r\n') + '\r\n';
 }
 
-module.exports = { _resetFeeds, feedMaxAgeMin, BLOCKING, createLink, linkView, startLink, parseIcs, nightsOf, blockedNights, clash, payOn, testMode, signatureOk, start, confirm, calKey, ics, HOLD_MIN, addDays, iso };
+module.exports = { FLOOR_NGN_PER_NIGHT, _resetFeeds, feedMaxAgeMin, BLOCKING, createLink, linkView, startLink, parseIcs, nightsOf, blockedNights, clash, payOn, testMode, signatureOk, start, confirm, calKey, ics, HOLD_MIN, addDays, iso };
