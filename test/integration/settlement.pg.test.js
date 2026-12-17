@@ -7,6 +7,12 @@
 //   * TEST_DB_BRANCH_OK=1 must ALSO be set, to confirm the URL points at a throwaway branch and not production. Without it the run is refused.
 //   * Everything happens inside a private schema (tojayd_it_<random>) that is dropped at the end, so no existing table or row is touched.
 //     The one thing created outside it is the btree_gist extension (in "public"), which the constraint needs and which is harmless.
+//   * Isolation does NOT rely on session state. Neon's pooled (pgbouncer, transaction mode) endpoint hands each statement to any server
+//     connection and resets session settings, and pg does not wait for an async 'connect' listener. So EVERY statement, from the
+//     application and from the test, runs through run(): BEGIN; SET LOCAL search_path TO <private schema>, pg_catalog; check current_schema();
+//     the statement; COMMIT. "public" is not on the path, so a statement that would have reached a public table fails with 42P01 instead.
+//   * Tripwire: before the first statement a fingerprint (row count + md5) of public.bookings and public.guest_invites is taken; after the
+//     run it must be identical, otherwise the suite fails loudly. Leftover tojayd_it_<8 hex> schemas from earlier runs are dropped at the start.
 const { test, before, after, beforeEach } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs'), path = require('path'), crypto = require('crypto');
@@ -20,7 +26,33 @@ const RUN = !SKIP && OK;
 const { fakeFetch } = require('../helpers');
 const ROOT = path.join(__dirname, '..', '..');
 const SCHEMA = 'tojayd_it_' + crypto.randomBytes(4).toString('hex');
-let pool, B, q;
+let raw, pool, B, q;   // raw = the real pg Pool (only schema-qualified or catalog statements); pool = isolated wrapper; q = application adapter
+let fingerprintBefore = null;
+
+// Every statement runs in its own transaction on ONE checked-out client, with the search_path set (awaited) inside that transaction.
+async function run(text, params) {
+  const c = await raw.connect();
+  try {
+    const head = await c.query(`BEGIN; SET LOCAL search_path TO ${SCHEMA}, pg_catalog; SELECT current_schema() AS s`);
+    const cs = head[head.length - 1].rows[0].s;
+    if (cs !== SCHEMA) throw new Error('ISOLATION FAILURE: current_schema is ' + cs + ', expected ' + SCHEMA);
+    const res = await c.query(text, params || []);
+    await c.query('COMMIT');
+    return res;
+  } catch (e) {
+    await c.query('ROLLBACK').catch(() => {});
+    throw e;
+  } finally { c.release(); }
+}
+// Fingerprint (row count + md5 of every row) of the two public tables the application owns; null where the table does not exist.
+async function fingerprint() {
+  const out = {};
+  for (const t of ['bookings', 'guest_invites']) {
+    const ex = await raw.query(`SELECT to_regclass('public.${t}') AS r`);
+    out[t] = ex.rows[0].r === null ? null : (await raw.query(`SELECT count(*)::int AS n, coalesce(md5(string_agg(x::text, '|' ORDER BY x::text)), '') AS h FROM public.${t} x`)).rows[0];
+  }
+  return JSON.stringify(out);
+}
 
 // A promise-based gate: pause a query just before it runs, so tests can force an interleaving.
 function gate(base, re) {
@@ -54,14 +86,14 @@ before(async () => {
   if (!RUN) return;
   const { Pool, types } = require('pg');
   types.setTypeParser(1082, v => v);   // DATE as 'YYYY-MM-DD' (the application expects text or UTC dates, not local-midnight Date objects)
-  const admin = new Pool({ connectionString: URL_ENV, max: 1 });
-  await admin.query('CREATE EXTENSION IF NOT EXISTS btree_gist SCHEMA public');
-  await admin.query(`CREATE SCHEMA ${SCHEMA}`);
-  await admin.end();
-  // Not via startup options ("-c search_path=..."): Neon's pooled (pgbouncer) endpoint rejects that startup parameter.
-  // Instead every new connection runs SET search_path first; pg queues later queries behind it on the same client.
-  pool = new Pool({ connectionString: URL_ENV, max: 12 });
-  pool.on('connect', c => { c.query(`SET search_path TO ${SCHEMA}, public`).catch(e => console.error('set search_path', e.message)); });
+  raw = new Pool({ connectionString: URL_ENV, max: 12 });
+  fingerprintBefore = await fingerprint();
+  // Clear schemas left behind by earlier runs that died before cleanup.
+  const old = await raw.query(`SELECT nspname FROM pg_namespace WHERE nspname ~ '^tojayd_it_[0-9a-f]{8}$'`);
+  for (const r of old.rows) await raw.query(`DROP SCHEMA "${r.nspname}" CASCADE`);
+  await raw.query('CREATE EXTENSION IF NOT EXISTS btree_gist SCHEMA public');
+  await raw.query(`CREATE SCHEMA ${SCHEMA}`);
+  pool = { query: run };
   // The bookings table is created outside this repo; stand in for it with the columns the application uses.
   await pool.query(`CREATE TABLE bookings (id bigserial PRIMARY KEY, channel text, stay_option text, guest_name text, check_in date, check_out date, guests int,
     amount numeric, currency text, deposit numeric, status text, notes text, link_token text, created_at timestamptz NOT NULL DEFAULT now())`);
@@ -77,7 +109,13 @@ before(async () => {
 });
 after(async () => {
   delete global.__TOJAYD_DB; delete global.fetch;
-  if (pool) { await pool.query(`DROP SCHEMA ${SCHEMA} CASCADE`).catch(() => {}); await pool.end(); }
+  if (!raw) return;
+  let leaked = null;
+  try {
+    await raw.query(`DROP SCHEMA IF EXISTS ${SCHEMA} CASCADE`);   // also runs when before() failed half way
+    if (fingerprintBefore !== null && await fingerprint() !== fingerprintBefore) leaked = 'ISOLATION FAILURE: public.bookings or public.guest_invites changed during the run';
+  } finally { await raw.end(); }
+  if (leaked) { process.exitCode = 1; throw new Error(leaked); }
 });
 beforeEach(async () => {
   if (!RUN) return;
