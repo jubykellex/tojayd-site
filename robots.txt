@@ -2,5 +2,6 @@
 # tojayd-site.vercel.app is noindex via a host-scoped X-Robots-Tag in vercel.json.
 User-agent: *
 Allow: /
+Disallow: /email/
 
 Sitemap: https://tojaydlagos.com/sitemap.xml
