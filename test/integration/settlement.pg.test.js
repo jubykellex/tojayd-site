@@ -1,0 +1,207 @@
+'use strict';
+// Real-Postgres integration test for settlement: the exclusion constraint, concurrent confirmations, H1 and the H2 reference lookup.
+// NOT part of "npm test". Run with: TEST_DATABASE_URL=... TEST_DB_BRANCH_OK=1 npm run test:integration
+//
+// Safety:
+//   * TEST_DATABASE_URL is read from the environment only and never printed. Without it the whole file is skipped.
+//   * TEST_DB_BRANCH_OK=1 must ALSO be set, to confirm the URL points at a throwaway branch and not production. Without it the run is refused.
+//   * Everything happens inside a private schema (tojayd_it_<random>) that is dropped at the end, so no existing table or row is touched.
+//     The one thing created outside it is the btree_gist extension (in "public"), which the constraint needs and which is harmless.
+const { test, before, after, beforeEach } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs'), path = require('path'), crypto = require('crypto');
+
+const URL_ENV = process.env.TEST_DATABASE_URL, OK = process.env.TEST_DB_BRANCH_OK === '1';
+const SKIP = !URL_ENV ? 'TEST_DATABASE_URL is not set: skipping the Postgres integration test (set it, plus TEST_DB_BRANCH_OK=1, to a throwaway Neon branch).' : false;
+if (SKIP) console.log('# ' + SKIP);
+if (URL_ENV && !OK) { console.error('REFUSING to run: set TEST_DB_BRANCH_OK=1 to confirm TEST_DATABASE_URL is a throwaway branch, not production.'); process.exitCode = 1; }
+const RUN = !SKIP && OK;
+
+const { fakeFetch } = require('../helpers');
+const ROOT = path.join(__dirname, '..', '..');
+const SCHEMA = 'tojayd_it_' + crypto.randomBytes(4).toString('hex');
+let pool, B, q;
+
+// A promise-based gate: pause a query just before it runs, so tests can force an interleaving.
+function gate(base, re) {
+  const g = {}; g.reached = new Promise(r => { g.reach = r; }); g.open = new Promise(r => { g.release = r; });
+  const wrapped = async (text, p) => { if (re.test(text)) { g.reach(); await g.open; } return base(text, p); };
+  wrapped.gate = g; return wrapped;
+}
+const PAID = /UPDATE bookings SET status = 'paid'/;
+const day = n => new Date(Date.UTC(2040, 0, 1) + n * 864e5).toISOString().slice(0, 10);
+const shift = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10);
+const REF = () => 'TJW-' + crypto.randomBytes(6).toString('hex').toUpperCase();
+let nextWindow = 0;
+const window = (len = 3) => { const a = nextWindow; nextWindow += len + 5; return [day(a), day(a + len)]; };
+
+async function insert(over) {
+  const [ci, co] = window();
+  const b = Object.assign({ stay_option: 'entire', check_in: ci, check_out: co, status: 'pending_payment', amount: 525000, pay_ref: REF(), expired: true, name: 'Test Guest' }, over);
+  const r = await pool.query(`INSERT INTO bookings (channel, stay_option, guest_name, check_in, check_out, guests, amount, currency, deposit, status, notes, email, phone, pay_ref, hold_until)
+    VALUES ('website',$1,$2,$3,$4,2,$5,'NGN',100000,$6,'it',$7,'08000000000',$8, now() + ($9 || ' minutes')::interval) RETURNING id`,
+    [b.stay_option, b.name, b.check_in, b.check_out, b.amount, b.status, b.email || 'it@example.com', b.pay_ref, b.expired ? '-5' : '30']);
+  return Object.assign(b, { id: Number(r.rows[0].id) });
+}
+const status = async id => (await pool.query('SELECT status FROM bookings WHERE id = $1', [id])).rows[0].status;
+const settledCount = async ids => (await pool.query(`SELECT count(*)::int AS n FROM bookings WHERE id = ANY($1) AND status = 'paid'`, [ids])).rows[0].n;
+const invites = async ids => (await pool.query('SELECT booking_id FROM guest_invites WHERE booking_id = ANY($1)', [ids])).rows.map(r => Number(r.booking_id));
+const emails = () => global.fetch.calls.emails;
+const refundMails = () => emails().filter(e => /refund/i.test(e.subject));
+async function code(promise) { try { await promise; return null; } catch (e) { return e.code || e.message; } }
+
+before(async () => {
+  if (!RUN) return;
+  const { Pool, types } = require('pg');
+  types.setTypeParser(1082, v => v);   // DATE as 'YYYY-MM-DD' (the application expects text or UTC dates, not local-midnight Date objects)
+  const admin = new Pool({ connectionString: URL_ENV, max: 1 });
+  await admin.query('CREATE EXTENSION IF NOT EXISTS btree_gist SCHEMA public');
+  await admin.query(`CREATE SCHEMA ${SCHEMA}`);
+  await admin.end();
+  pool = new Pool({ connectionString: URL_ENV, max: 12, options: `-c search_path=${SCHEMA},public` });
+  // The bookings table is created outside this repo; stand in for it with the columns the application uses.
+  await pool.query(`CREATE TABLE bookings (id bigserial PRIMARY KEY, channel text, stay_option text, guest_name text, check_in date, check_out date, guests int,
+    amount numeric, currency text, deposit numeric, status text, notes text, link_token text, created_at timestamptz NOT NULL DEFAULT now())`);
+  await pool.query(fs.readFileSync(path.join(ROOT, 'api', '_lib', 'schema.sql'), 'utf8'));
+  const dir = path.join(ROOT, 'db', 'migrations');
+  for (const f of fs.readdirSync(dir).filter(f => f.endsWith('.sql')).sort()) {
+    const sql = fs.readFileSync(path.join(dir, f), 'utf8');
+    await pool.query(sql); await pool.query(sql);   // every migration must be re-runnable
+  }
+  q = async (text, params) => (await pool.query(text, params || [])).rows;
+  global.__TOJAYD_DB = q;
+  B = require('../../api/_lib/booking');
+});
+after(async () => {
+  delete global.__TOJAYD_DB; delete global.fetch;
+  if (pool) { await pool.query(`DROP SCHEMA ${SCHEMA} CASCADE`).catch(() => {}); await pool.end(); }
+});
+beforeEach(async () => {
+  if (!RUN) return;
+  process.env.RESEND_API_KEY = 're_test'; process.env.NOTIFY_TO = 'owner@example.com'; process.env.PAYSTACK_SECRET_KEY = 'sk_test_x';
+  delete process.env.ICAL_FEEDS; delete process.env.VERCEL_ENV; B._resetFeeds();
+  global.fetch = fakeFetch({ verify: { status: 'success', currency: 'NGN', amount: 525000 * 100 } });
+  await pool.query('TRUNCATE guest_invites, booking_pay_refs, bookings RESTART IDENTITY CASCADE');
+  nextWindow = 0;
+});
+
+const opts = { skip: SKIP || (!OK && 'refused: TEST_DB_BRANCH_OK=1 is not set') };
+
+// ---- the constraint itself ----
+test('migrations created the constraint and it is house-wide', opts, async () => {
+  const r = await pool.query(`SELECT pg_get_constraintdef(oid) AS d FROM pg_constraint WHERE conname = 'bookings_no_overlap'`);
+  assert.equal(r.rows.length, 1);
+  assert.ok(!/stay_option/.test(r.rows[0].d), 'stay_option must not be part of the constraint');
+});
+test('constraint: overlapping paid rows are refused across different stay options', opts, async () => {
+  const a = await insert({ status: 'paid', stay_option: 'master' });
+  const clash = await insert({ stay_option: 'entire', check_in: a.check_in, check_out: a.check_out });
+  assert.equal(await code(pool.query(`UPDATE bookings SET status = 'paid' WHERE id = $1`, [clash.id])), '23P01');
+  assert.equal(await status(clash.id), 'pending_payment');
+  const inside = await insert({ stay_option: 'two', check_in: shift(a.check_in, 1), check_out: a.check_out });   // overlaps the tail of the first stay
+  assert.equal(await code(pool.query(`UPDATE bookings SET status = 'confirmed' WHERE id = $1`, [inside.id])), '23P01');
+});
+test('constraint: registered and confirmed rows block too, adjacent stays are allowed', opts, async () => {
+  const a = await insert({ status: 'registered' });
+  const next = await insert({ check_in: a.check_out, check_out: day(40) });                    // starts the day the first leaves
+  assert.equal(await code(pool.query(`UPDATE bookings SET status = 'paid' WHERE id = $1`, [next.id])), null);
+  const before = await insert({ check_in: day(30), check_out: a.check_in });                   // ends the day the first arrives
+  assert.equal(await code(pool.query(`UPDATE bookings SET status = 'confirmed' WHERE id = $1`, [before.id])), null);
+  const over = await insert({ check_in: a.check_in, check_out: a.check_out });
+  assert.equal(await code(pool.query(`UPDATE bookings SET status = 'paid' WHERE id = $1`, [over.id])), '23P01');
+});
+test('constraint: refund_due, released, cancelled, pending and payment_link rows never clash with a paid row', opts, async () => {
+  const a = await insert({ status: 'paid' });
+  for (const s of ['refund_due', 'released', 'cancelled', 'pending_payment', 'payment_link']) {
+    const r = await insert({ status: s, check_in: a.check_in, check_out: a.check_out });
+    assert.equal(await status(r.id), s);
+  }
+  assert.equal(await settledCount([a.id]), 1);
+});
+
+// ---- concurrent confirmations through the real confirm() ----
+test('two overlapping settlements in parallel, several rounds: exactly one paid, one refund_due, one invite, one refund alert', opts, async () => {
+  for (let round = 0; round < 8; round++) {
+    await pool.query('TRUNCATE guest_invites, bookings RESTART IDENTITY CASCADE');
+    global.fetch = fakeFetch({ verify: { status: 'success', currency: 'NGN', amount: 525000 * 100 } });
+    const a = await insert({ stay_option: 'entire' });
+    const b = await insert({ stay_option: 'master', email: 'b@example.com', check_in: shift(a.check_in, 1), check_out: shift(a.check_out, 1) });
+    const [ra, rb] = await Promise.all([B.confirm(q, a.pay_ref), B.confirm(q, b.pay_ref)]);
+    const paidCount = [ra, rb].filter(r => r.body && r.body.paid === true).length, refunded = [ra, rb].filter(r => r.body && r.body.refundDue).length;
+    assert.equal(paidCount, 1, 'round ' + round); assert.equal(refunded, 1, 'round ' + round);
+    assert.equal(await settledCount([a.id, b.id]), 1);
+    assert.equal((await invites([a.id, b.id])).length, 1);
+    assert.equal(refundMails().length, 1);
+  }
+});
+test('B1 ordering: the higher id settles first and the lower id second; the second is refund_due', opts, async () => {
+  const lo = await insert({ email: 'lo@example.com' });
+  const hi = await insert({ check_in: lo.check_in, check_out: lo.check_out });
+  const qHi = gate(q, PAID), qLo = gate(q, PAID);
+  const pHi = B.confirm(qHi, hi.pay_ref), pLo = B.confirm(qLo, lo.pay_ref);
+  await Promise.all([qHi.gate.reached, qLo.gate.reached]);
+  qHi.gate.release(); const rHi = await pHi;
+  qLo.gate.release(); const rLo = await pLo;
+  assert.equal(rHi.body.paid, true); assert.equal(rLo.body.refundDue, true);
+  assert.equal(await status(hi.id), 'paid'); assert.equal(await status(lo.id), 'refund_due');
+  assert.deepEqual(await invites([lo.id, hi.id]), [hi.id]);
+  assert.equal(emails().filter(e => e.to === 'lo@example.com').length, 0);
+  await B.confirm(q, lo.pay_ref);   // repeat delivery
+  assert.equal(refundMails().length, 1);
+});
+test('simultaneous release of both gates: still exactly one paid', opts, async () => {
+  const a = await insert(), b = await insert({ check_in: a.check_in, check_out: a.check_out });
+  const qa = gate(q, PAID), qb = gate(q, PAID);
+  const pa = B.confirm(qa, a.pay_ref), pb = B.confirm(qb, b.pay_ref);
+  await Promise.all([qa.gate.reached, qb.gate.reached]);
+  qa.gate.release(); qb.gate.release();
+  await Promise.all([pa, pb]);
+  assert.equal(await settledCount([a.id, b.id]), 1);
+});
+test('B2: a crash after the UPDATE (invite step) then a retry: the retry settles the same booking, the rival stays refunded', opts, async () => {
+  const a = await insert(), b = await insert({ check_in: a.check_in, check_out: a.check_out });
+  let boom = true;
+  const flaky = async (t, p) => { if (boom && /INSERT INTO guest_invites/.test(t)) { boom = false; throw new Error('function timed out'); } return q(t, p); };
+  await assert.rejects(B.confirm(flaky, a.pay_ref), /timed out/);
+  assert.equal(await status(a.id), 'paid');
+  assert.equal((await B.confirm(flaky, b.pay_ref)).body.refundDue, true);
+  assert.equal((await B.confirm(flaky, a.pay_ref)).body.paid, true);
+  assert.equal(await settledCount([a.id, b.id]), 1);
+  assert.deepEqual(await invites([a.id, b.id]), [a.id]);
+});
+test('H1: released between the read and the UPDATE: refund_due, never paid:true', opts, async () => {
+  const a = await insert({ expired: false });
+  const g = gate(q, PAID), p = B.confirm(g, a.pay_ref); await g.gate.reached;
+  await pool.query(`UPDATE bookings SET status = 'released' WHERE id = $1`, [a.id]);
+  g.gate.release();
+  const r = await p;
+  assert.deepEqual(r.body, { paid: false, refundDue: true, state: 'refund_due', ref: a.pay_ref });
+  assert.equal(await status(a.id), 'refund_due');
+  assert.equal((await invites([a.id])).length, 0);
+  assert.equal(refundMails().length, 1);
+});
+
+// ---- H2 against the real table ----
+test('H2: pay on the first payment-link reference after a second attempt; an extra payment on the second is flagged once', opts, async () => {
+  const token = 'L'.repeat(24);
+  const [ci, co] = window();
+  const r0 = await pool.query(`INSERT INTO bookings (channel, stay_option, check_in, check_out, amount, currency, status, notes, link_token)
+    VALUES ('website','entire',$1,$2,525000,'NGN','payment_link','Payment link',$3) RETURNING id`, [ci, co, token]);
+  const id = Number(r0.rows[0].id);
+  const go = async () => { const r = await B.startLink(q, { link: token, name: 'Link Guest', email: 'g@example.com', phone: '08000000000', agree: true }, 'https://x.test'); assert.equal(r.status, 200); return r.body.ref; };
+  const ref1 = await go(), ref2 = await go();
+  assert.equal((await pool.query('SELECT count(*)::int AS n FROM booking_pay_refs WHERE booking_id = $1', [id])).rows[0].n, 2);
+  assert.equal((await B.confirm(q, ref1)).body.paid, true);
+  assert.equal(await status(id), 'paid');
+  assert.equal((await B.confirm(q, ref2)).body.paid, true);
+  await B.confirm(q, ref2);
+  assert.equal(await status(id), 'paid');
+  assert.equal(refundMails().length, 1);
+  assert.equal((await invites([id])).length, 1);
+});
+test('L5: the refund alert is claimed once in the database', opts, async () => {
+  const a = await insert({ status: 'released' });
+  await Promise.all([B.confirm(q, a.pay_ref), B.confirm(q, a.pay_ref), B.confirm(q, a.pay_ref)]);
+  assert.equal(refundMails().length, 1);
+  assert.ok((await pool.query('SELECT refund_alert_sent_at FROM bookings WHERE id = $1', [a.id])).rows[0].refund_alert_sent_at);
+});

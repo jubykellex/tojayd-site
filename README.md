@@ -17,6 +17,15 @@ Licensed under the Unsplash License (free for commercial use, no permission need
 
 Add real reviews to `REVIEWS` in `config.js`, word for word and with the guest's permission. The "What guests say" block on the home page and every stay page stays hidden while the list is empty.
 
+## Database migrations and the Postgres integration test
+
+`db/migrations/*.sql` are applied by hand by the owner (Neon console), preview branch first, production only with J's approval. They are all safe to re-run.
+Run `db/precheck_bookings_overlap.sql` (read-only) before `2026-12-17_bookings_no_overlap.sql`, which needs the `btree_gist` extension. The code copes with the
+pay-refs and refund-alert migrations being absent, but without the overlap constraint the double-payment race is not closed.
+
+`npm run test:integration` runs real concurrency tests against Postgres. It is not part of `npm test`. Point it at a throwaway Neon branch, never production:
+`TEST_DATABASE_URL="..." TEST_DB_BRANCH_OK=1 npm run test:integration`. It works in its own temporary schema and drops it afterwards. Without the URL it skips.
+
 ## End-to-end tests (Playwright)
 
 Browser tests of the booking page on a phone-sized viewport (Pixel 7, Chromium). They cover the quote, the fail-closed checkout, the nightly-floor refusal, the Paystack redirect and the "not confirmed" page. **Paystack is always mocked**: every `/api/**` call and every Paystack host is intercepted, and a test fails if any request escapes the mocks. Nothing here touches a database or takes a payment.
