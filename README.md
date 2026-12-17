@@ -16,3 +16,32 @@ Licensed under the Unsplash License (free for commercial use, no permission need
 ## Guest reviews
 
 Add real reviews to `REVIEWS` in `config.js`, word for word and with the guest's permission. The "What guests say" block on the home page and every stay page stays hidden while the list is empty.
+
+## End-to-end tests (Playwright)
+
+Browser tests of the booking page on a phone-sized viewport (Pixel 7, Chromium). They cover the quote, the fail-closed checkout, the nightly-floor refusal, the Paystack redirect and the "not confirmed" page. **Paystack is always mocked**: every `/api/**` call and every Paystack host is intercepted, and a test fails if any request escapes the mocks. Nothing here touches a database or takes a payment.
+
+Locally:
+
+```sh
+npm install
+npx playwright install chromium
+npm run test:e2e
+```
+
+This starts a small static server (`e2e/static-server.js`) on port 4173 and runs the specs in `e2e/`. `npm test` (the unit tests) is separate and does not run these.
+
+Against the pull request preview, set `BASE_URL` to the preview host (no trailing path):
+
+```sh
+BASE_URL=https://<preview-host> npm run test:e2e
+```
+
+If the preview is protected by Vercel, there are two ways in:
+
+1. A Vercel share link, opened once in a browser. That sets a cookie in your own browser, so it is for the manual test plan; the Playwright browser does not share it. Do not commit the link or paste it into chat.
+2. The automation bypass secret, which is what the Playwright run needs. Read it from your shell and never commit it:
+   `VERCEL_AUTOMATION_BYPASS_SECRET="..." BASE_URL=https://<preview-host> npm run test:e2e`
+   The tests send it as the `x-vercel-protection-bypass` header to the preview host only.
+
+Previews use a preview database, and the tests never reach it or Paystack. The manual ₦1,000 test booking is in `docs/test-plan-booking.md`.
