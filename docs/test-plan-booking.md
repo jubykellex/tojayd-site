@@ -19,6 +19,7 @@ A plan only. Nothing in this file has been run. Every step has an expected resul
    - Important: the existing Neon preview branch `preview-direct-booking-2026-12-15` does **not** fit this code. Its `bookings` table has the PR #12 columns (`reference`, `guest_email`, `guest_phone`, `amount_ngn`, `amount_kobo`, `quote`, `promo_code`, `offer_id`, `paystack_reference`, `paystack_status`, `hold_expires_at`). It lacks the columns this code uses (`email`, `phone`, `pay_ref`, `hold_until`, `link_token`) and has no `site_settings` table.
    - So either create a **new branch from production `main`** (for example `preview-booking-safety-test`) or reset the existing branch from `main`. Creating or resetting it, and pointing Preview `DATABASE_URL` at it, is J's call.
    - Check before testing: on the preview branch, `bookings` has `email`, `phone`, `pay_ref`, `hold_until`, `link_token`, and `site_settings` exists.
+   - **Apply this branch's migrations to the preview branch first**, in the order in `docs/deploy-runbook-booking-safety.md` section 2 (read-only prechecks first). Without `bookings_no_overlap` the "two payments at once" race is not closed. Check: `SELECT conname FROM pg_constraint WHERE conname = 'bookings_no_overlap';` returns one row, table `booking_pay_refs` exists, and `bookings` has the `refund_alert_*` columns. Applying migrations to the preview branch is a tech-team step; production is not.
 4. **`VERCEL_ENV`** is `preview` automatically on preview deployments. Set **`TEST_PRICE_OVERRIDE=1` on Preview only** (never Production). **Redeploy** after changing any env var.
 5. **Paystack dashboard, TEST mode:** set the webhook URL to `https://<preview-host>/api/paystack/`. Not `/api/paystack-webhook`, which exists only on PR #12.
    - **Risk to check:** the preview is protected, and a Vercel share link or bypass does not apply to Paystack's servers. Paystack may not be able to reach the webhook. If it cannot, confirmation still happens when the guest returns to `/book/confirmed/?reference=...`, which calls `GET /api/pay/?ref=` and verifies with Paystack. Test both: step 11 (webhook) tells you which path confirmed the payment.
@@ -64,11 +65,20 @@ Each case uses fresh dates, and J's email.
 3. Pay on the still-open Paystack tab with the test card.
 4. *Expect:* `status = 'refund_due'`, `notes` ending with a `REFUND:` note, **one** email to J "REFUND NEEDED: ...", **no** guest confirmation, **no** guest invite (`SELECT * FROM guest_invites WHERE booking_id = <id>` returns nothing), and `/book/confirmed/` says "Payment received, but your booking is not confirmed".
 
-### 4.2 Clash
+### 4.2 Clash (a late payment on dates another guest has since paid for)
 
-1. Checkout A for dates D (do not pay). Checkout B for the same dates D from another browser or after A's hold expires.
-2. Let A's 30-minute hold expire (or set A's `hold_until` into the past on the preview branch), then pay B. *Expect:* B is `paid`.
-3. Now pay A late. *Expect:* A becomes `refund_due` (dates clash with B), one REFUND NEEDED email, no guest confirmation.
+Checkout B cannot start while A's 30-minute hold is active: `start()` answers 409 `taken`. So A's hold has to lapse first.
+
+1. Start checkout A for dates D (steps 1 to 4 of section 3). **Do not pay.** Leave A's Paystack page open. Note A's `pay_ref`.
+2. Make A's hold lapse, on the **preview branch only**: wait 30 minutes, or run
+   ```sql
+   UPDATE bookings SET hold_until = now() - interval '1 minute'
+   WHERE pay_ref = 'TJW-AAAAAAAAAAAA' AND status = 'pending_payment' RETURNING id, status, hold_until;
+   ```
+   *Expect:* A stays `pending_payment` (it is not released), but no longer blocks dates.
+3. Start checkout B for the **same dates D** (another browser is fine). *Expect:* it goes to Paystack (an expired hold does not block). Pay B with the test card. *Expect:* B is `paid`, with B's guest confirmation and owner alert.
+4. Go back to A's still-open Paystack page and pay with the test card. *Expect:* A becomes `refund_due`, with a note saying the hold ran out and the dates now clash with another booking. Exactly **one** "REFUND NEEDED" email to J, **no** guest confirmation, **no** invite for A. B is untouched.
+5. *Not a manual step:* two payments for overlapping dates confirmed at the very same moment (the real race). The `bookings_no_overlap` database constraint decides it, and it cannot be timed reliably by hand. It is covered by `npm run test:integration` ("two overlapping settlements in parallel", "B1 ordering", "simultaneous release of both gates"), run against a throwaway Neon branch.
 
 ### 4.3 Repeat webhook delivery
 
@@ -80,10 +90,10 @@ In the Paystack TEST dashboard, resend the webhook event for a `refund_due` book
 
 ## 5. Exercise fail closed (preview only, with J's approval)
 
-1. **Feed down.** With J's approval, set a Preview-only `ICAL_FEEDS` that includes an unreachable URL (for example `https://example.invalid/feed.ics`), or temporarily remove one feed. Redeploy. Start a checkout. *Expect:* HTTP 503 `availability_unconfirmed`, the page shows "We can't confirm availability for those dates right now...", the button is usable again, and **no new row** in `bookings` (compare `SELECT count(*) FROM bookings` before and after).
-2. **Feed stale.** Staleness is measured per warm server instance, in memory: the last successful read is older than `FEED_MAX_AGE_MINUTES` (default 30). It cannot be forced reliably from outside, so the practical check is the unit test `test/feeds.test.js` (run `npm test`). If J agrees, temporarily set `FEED_MAX_AGE_MINUTES` very small on Preview (for example `1`), redeploy, wait past it with no traffic, and start a checkout. *Expect:* the same 503. Remove the variable afterwards.
-3. **Payment confirmed while feeds are down.** Start a checkout while feeds are healthy, then break the feed as in 5.1, then pay. *Expect:* `status = 'refund_due'` with the note `REFUND/CHECK: availability could not be confirmed (calendar feed unavailable)`, one REFUND NEEDED email, no guest confirmation.
-4. Restore the real Preview `ICAL_FEEDS`, remove any `FEED_MAX_AGE_MINUTES` change, redeploy.
+1. **Feed down.** Removing a feed does **not** trigger fail-closed: the remaining feeds still read fine, and an empty `ICAL_FEEDS` only fails closed when `VERCEL_ENV=production`. What fails closed is a feed that is **listed but cannot be read**. With J's approval, set a **Preview-only** `ICAL_FEEDS` that keeps the real feed URLs and **adds** one that fails (for example `https://example.invalid/feed.ics`, or a URL that returns HTTP 500), or replace one real entry with such a URL. Redeploy (env changes need a redeploy). Start a checkout. *Expect:* HTTP 503 `availability_unconfirmed`, the page shows "We can't confirm availability for those dates right now...", the button is usable again, and **no new row** in `bookings` (compare `SELECT count(*) FROM bookings` before and after). `GET /api/availability/` shows `feedsOk: false`.
+2. **Feed stale.** There is no separate manual step. A feed counts as stale when its last good read is older than `FEED_MAX_AGE_MINUTES` (default 30; values are clamped to 5 to 240, so `1` becomes 5). But every run re-reads each feed, and a feed that cannot be read already fails 5.1, so a healthy feed is never stale. Lowering the variable and waiting does **not** produce a 503. Staleness is covered by `test/feeds.test.js` ("stale feed", "FEED_MAX_AGE_MINUTES is read from the environment"): run `npm test`.
+3. **Payment confirmed while feeds are down.** Start a checkout while feeds are healthy, then break the feed as in 5.1 (add the failing URL and redeploy), then pay within the 30-minute hold. *Expect:* `status = 'refund_due'` with the note `REFUND/CHECK: availability could not be confirmed (calendar feed unavailable)`, one REFUND NEEDED email, no guest confirmation.
+4. Restore the real Preview `ICAL_FEEDS` (take out the failing URL), remove any `FEED_MAX_AGE_MINUTES` change, redeploy.
 
 ## 6. Floor check (preview WITHOUT the override)
 
