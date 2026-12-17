@@ -14,7 +14,6 @@ const ds = v => v instanceof Date ? iso(v) : String(v).slice(0, 10);
 const addDays = (s, n) => iso(new Date(Date.parse(s + 'T00:00:00Z') + n * DAY));
 
 // ---- iCal feeds from the platforms (ICAL_FEEDS: comma-separated URLs, set in Vercel) ----
-let feedCache = { at: 0, nights: new Set(), ok: true };
 function parseIcs(text) {
   const out = [], lines = String(text).replace(/\r?\n[ \t]/g, '').split(/\r?\n/);
   let ev = null;
@@ -30,21 +29,38 @@ function parseIcs(text) {
 }
 function nightsOf(s, e) { const r = []; for (let d = s; d < e && r.length < 400; d = addDays(d, 1)) r.push(d); return r; }
 
+// Each feed is tracked on its own: when it last read fine, and the nights it gave then.
+// Availability counts as confirmed only when EVERY feed read fine in the latest run and within FEED_MAX_AGE_MINUTES.
+// With ICAL_FEEDS unset there is nothing to check, so it is confirmed (the old behaviour).
+const feedState = new Map();   // url -> { lastOk: ms, nights: Set }
+let feedRun = { at: 0, ok: true };
+const feedMaxAgeMin = () => { const n = Number(process.env.FEED_MAX_AGE_MINUTES); return n > 0 ? n : 30; };
+const isIcs = t => { const s = String(t).trim(); return s.startsWith('BEGIN:VCALENDAR') && s.includes('END:VCALENDAR'); };
+function _resetFeeds() { feedState.clear(); feedRun = { at: 0, ok: true }; }
+
+function feedView(urls) {
+  const nights = new Set();   // last good nights of every feed stay in, so a blip never opens booked dates
+  urls.forEach(u => { const f = feedState.get(u); if (f) f.nights.forEach(n => nights.add(n)); });
+  return { nights, ok: feedRun.ok };
+}
 async function feedNights() {
-  if (Date.now() - feedCache.at < 5 * 60e3) return feedCache;
   const urls = String(process.env.ICAL_FEEDS || '').split(',').map(s => s.trim()).filter(Boolean);
-  const nights = new Set(); let ok = true;
-  await Promise.all(urls.map(async u => {
+  // Reuse the last run for up to 5 minutes (less if the max age is shorter), but only if it was clean: a failure is retried at once.
+  if (feedRun.at && feedRun.ok && Date.now() - feedRun.at < Math.min(5, feedMaxAgeMin()) * 60e3) return feedView(urls);
+  const okNow = new Set();
+  await Promise.all(urls.map(async (u, i) => {
     try {
       const r = await fetch(u, { headers: { 'User-Agent': 'Mozilla/5.0 (Tojayd calendar sync)' }, signal: AbortSignal.timeout(6000) });
       if (!r.ok) throw new Error('http ' + r.status);
-      parseIcs(await r.text()).forEach(ev => nightsOf(ev.s, ev.e).forEach(n => nights.add(n)));
-    } catch (e) { ok = false; console.error('feed', e.message); }
+      const text = await r.text();
+      if (!isIcs(text)) throw new Error('not an iCalendar file');
+      const nights = new Set(); parseIcs(text).forEach(ev => nightsOf(ev.s, ev.e).forEach(n => nights.add(n)));
+      feedState.set(u, { lastOk: Date.now(), nights }); okNow.add(u);
+    } catch (e) { console.error('feed #' + (i + 1), e.message); }   // never log the URL: it is a secret
   }));
-  // If a feed fails, keep the last good nights as well, so a blip never opens booked dates.
-  if (!ok) feedCache.nights.forEach(n => nights.add(n));
-  feedCache = { at: Date.now(), nights, ok };
-  return feedCache;
+  const now = Date.now();
+  feedRun = { at: now, ok: urls.every(u => okNow.has(u) && now - feedState.get(u).lastOk <= feedMaxAgeMin() * 60e3) };
+  return feedView(urls);
 }
 
 async function blockedNights(q, excludeId) {
@@ -54,6 +70,10 @@ async function blockedNights(q, excludeId) {
   return { set, feedsOk: f.ok };
 }
 const clash = (set, a, b) => nightsOf(a, b).some(n => set.has(n));
+
+// A failed or stale platform calendar means we cannot tell if the dates are free: refuse, never guess.
+const UNCONFIRMED = () => ({ status: 503, error: 'availability_unconfirmed',
+  message: "We can't confirm availability for those dates right now. Please try again in a few minutes, or book on WhatsApp." });
 
 // ---- Paystack ----
 const payOn = () => /^sk_(test|live)_/.test(process.env.PAYSTACK_SECRET_KEY || '');
@@ -85,7 +105,8 @@ async function start(q, b, origin) {
   const recent = await q(`SELECT count(*)::int AS n FROM bookings WHERE channel = 'website' AND created_at > now() - interval '1 hour'`);
   if (recent[0].n >= 20) return { status: 429, error: 'busy' };
 
-  const { set } = await blockedNights(q);
+  const { set, feedsOk } = await blockedNights(q);
+  if (!feedsOk) return UNCONFIRMED();
   if (clash(set, checkIn, checkOut)) return { status: 409, error: 'taken' };
   const ref = 'TJW-' + crypto.randomBytes(6).toString('hex').toUpperCase();
   const ins = await q(`INSERT INTO bookings (channel, stay_option, guest_name, check_in, check_out, guests, amount, currency, deposit, status, notes, email, phone, pay_ref, hold_until)
@@ -135,7 +156,8 @@ async function startLink(q, b, origin) {
   if (name.length < 3 || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) || phone.replace(/\D/g, '').length < 8) return { status: 400, error: 'missing_details' };
   if (!b.agree) return { status: 400, error: 'not_agreed' };
   const bk = (await q(`SELECT * FROM bookings WHERE link_token = $1`, [b.link]))[0];
-  const { set } = await blockedNights(q, bk.id);
+  const { set, feedsOk } = await blockedNights(q, bk.id);
+  if (!feedsOk) return UNCONFIRMED();
   if (clash(set, v.body.checkIn, v.body.checkOut)) return { status: 409, error: 'taken' };
   const ref = 'TJW-' + crypto.randomBytes(6).toString('hex').toUpperCase();   // a fresh Paystack reference per attempt
   await q(`UPDATE bookings SET pay_ref = $2, email = $3, phone = $4, guest_name = $5 WHERE id = $1`, [bk.id, ref, email, phone, name]);
@@ -236,4 +258,4 @@ async function ics(q) {
     .concat('END:VCALENDAR').join('\r\n') + '\r\n';
 }
 
-module.exports = { BLOCKING, createLink, linkView, startLink, parseIcs, nightsOf, blockedNights, clash, payOn, testMode, signatureOk, start, confirm, calKey, ics, HOLD_MIN, addDays, iso };
+module.exports = { _resetFeeds, feedMaxAgeMin, BLOCKING, createLink, linkView, startLink, parseIcs, nightsOf, blockedNights, clash, payOn, testMode, signatureOk, start, confirm, calKey, ics, HOLD_MIN, addDays, iso };
