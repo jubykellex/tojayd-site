@@ -7,7 +7,10 @@ const S = require('./server');
 
 const FLOOR_NGN_PER_NIGHT = 105000;  // lowest nightly average a discounted website checkout may reach (env FLOOR_NGN_PER_NIGHT overrides)
 const floorNgn = () => Number(process.env.FLOOR_NGN_PER_NIGHT) > 0 ? Number(process.env.FLOOR_NGN_PER_NIGHT) : FLOOR_NGN_PER_NIGHT;
-const HOLD_MIN = 30;                // minutes a checkout holds the dates
+const TEST_PRICE_NGN = 1000;
+// Exactly VERCEL_ENV=preview and TEST_PRICE_OVERRIDE='1'. Any other value (production, development, unset, 'true') is off.
+const testPriceOn = () => process.env.VERCEL_ENV === 'preview' && process.env.TEST_PRICE_OVERRIDE === '1';
+const HOLD_MIN = 30;               // minutes a checkout holds the dates
 const BLOCKING = `(status IN ('paid','confirmed','registered') OR (status = 'pending_payment' AND hold_until > now()))`;
 const DAY = 864e5;
 const iso = d => d.toISOString().slice(0, 10);
@@ -105,7 +108,9 @@ async function start(q, b, origin) {
   if (!quote.ok) return { status: 400, error: 'bad_quote', message: quote.error };
   if (quote.nights > 90) return { status: 400, error: 'too_long' };
   // The floor guards discounts, not list rates: a stay whose list rate is already under it (master suite) is left alone.
-  if (P.STAYS[stay].ngn >= floorNgn() && quote.totalNgn < floorNgn() * quote.nights) return { status: 409, error: 'below_floor' };
+  // Preview deployments only: charge N1,000 so the whole Paystack flow can be tried cheaply. Never active in production.
+  const testPrice = testPriceOn(), totalNgn = testPrice ? TEST_PRICE_NGN : quote.totalNgn;
+  if (!testPrice && P.STAYS[stay].ngn >= floorNgn() && quote.totalNgn < floorNgn() * quote.nights) return { status: 409, error: 'below_floor' };
   const recent = await q(`SELECT count(*)::int AS n FROM bookings WHERE channel = 'website' AND created_at > now() - interval '1 hour'`);
   if (recent[0].n >= 20) return { status: 429, error: 'busy' };
 
@@ -115,7 +120,7 @@ async function start(q, b, origin) {
   const ref = 'TJW-' + crypto.randomBytes(6).toString('hex').toUpperCase();
   const ins = await q(`INSERT INTO bookings (channel, stay_option, guest_name, check_in, check_out, guests, amount, currency, deposit, status, notes, email, phone, pay_ref, hold_until)
     VALUES ('website',$1,$2,$3,$4,$5,$6,'NGN',$7,'pending_payment',$8,$9,$10,$11, now() + interval '${HOLD_MIN} minutes') RETURNING id`,
-    [stay, name, checkIn, checkOut, guests, quote.totalNgn, quote.depositNgn, `Website booking, ${quote.nights} nights`, email, phone, ref]);
+    [stay, name, checkIn, checkOut, guests, totalNgn, quote.depositNgn, `Website booking, ${quote.nights} nights` + (testPrice ? ' | TEST PRICE (preview override)' : ''), email, phone, ref]);
   const id = ins[0].id;
   // Two people may reach this point together: the earlier hold wins.
   const earlier = await q(`SELECT 1 FROM bookings WHERE id < $1 AND ${BLOCKING} AND check_in < $3 AND check_out > $2 LIMIT 1`, [id, checkIn, checkOut]);
@@ -124,7 +129,7 @@ async function start(q, b, origin) {
   }
   try {
     const d = await paystack('/transaction/initialize', { method: 'POST', body: JSON.stringify({
-      email, amount: String(quote.totalNgn * 100), currency: 'NGN', reference: ref,
+      email, amount: String(totalNgn * 100), currency: 'NGN', reference: ref,
       callback_url: origin + '/book/confirmed/', channels: ['card', 'bank', 'ussd', 'bank_transfer'],
       metadata: { booking_id: id, cancel_action: origin + '/book/?stay=' + stay + '&checkin=' + checkIn + '&checkout=' + checkOut,
         custom_fields: [{ display_name: 'Stay', variable_name: 'stay', value: quote.stayName + ', ' + checkIn + ' to ' + checkOut }] } }) });
