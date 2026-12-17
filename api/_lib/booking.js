@@ -181,6 +181,24 @@ async function startLink(q, b, origin) {
 
 const refundReply = ref => ({ status: 200, body: { paid: false, refundDue: true, state: 'refund_due', ref } });
 
+const CHECK_NOTE = 'REFUND/CHECK: availability could not be confirmed (calendar feed unavailable)';
+
+// Money arrived but the booking cannot stand: record it, alert J once, tell the guest nothing and make no invite.
+// demote=true moves a booking this same call just marked paid; otherwise the guarded update only runs for unsettled bookings, so repeats do nothing.
+async function refundDue(q, bk, note, why, action, demote) {
+  const upr = demote
+    ? await q(`UPDATE bookings SET status = 'refund_due', notes = coalesce(notes,'') || $2 WHERE id = $1 AND status = 'paid' RETURNING id`, [bk.id, note])
+    : await q(`UPDATE bookings SET status = 'refund_due', paid_at = now(), notes = coalesce(notes,'') || $2 WHERE id = $1 AND status NOT IN ('paid','refund_due') RETURNING id`, [bk.id, note]);
+  if (upr.length) {
+    const N = require('./notify'), ngn = '₦' + Number(bk.amount).toLocaleString('en-GB'), a = ds(bk.check_in), b = ds(bk.check_out);
+    await N.send(N.OWNER_TO(), `REFUND NEEDED: ${bk.guest_name || 'a guest'} paid ${ngn} but the booking is not confirmed`, { label: 'Refund needed', heading: `Refund ${ngn} to ${bk.guest_name || 'a guest'}`,
+      lines: ['A payment arrived that we could not turn into a booking: ' + why + ' The guest has NOT been sent a confirmation or registration link.',
+        N.details([['Stay', P.STAYS[bk.stay_option].name], ['Dates', a + ' to ' + b], ['Paid', ngn], ['Reference', bk.pay_ref], ['Guest', bk.guest_name], ['Email', bk.email], ['WhatsApp', bk.phone]]),
+        action, N.button(N.SITE + '/admin/', 'Open admin')], sign: false });
+  }
+  return refundReply(bk.pay_ref);
+}
+
 // Confirm a payment by asking Paystack directly (never trust the browser). Safe to run more than once.
 async function confirm(q, ref) {
   if (!/^TJW-[0-9A-F]{12}$/.test(ref || '')) return { status: 400, error: 'bad_ref' };
@@ -195,28 +213,35 @@ async function confirm(q, ref) {
       await q(`UPDATE bookings SET notes = coalesce(notes,'') || $2 WHERE id = $1`, [bk.id, ` | Paystack amount mismatch: ${d.amount} ${d.currency}`]);
       return { status: 409, error: 'amount_mismatch' };
     }
-    const { set } = await blockedNights(q, bk.id);
+    const { set, feedsOk } = await blockedNights(q, bk.id);
     const dead = bk.status === 'released' || bk.status === 'cancelled';
     const late = clash(set, ds(bk.check_in), ds(bk.check_out));
     if (dead || late) {
       // Money has arrived for dates we cannot give this guest: never confirm, tell J to refund.
       const why = dead ? `the booking was already ${bk.status}` : 'the 30-minute hold ran out and the dates now clash with another booking';
-      const upr = await q(`UPDATE bookings SET status = 'refund_due', paid_at = now(), notes = coalesce(notes,'') || $2 WHERE id = $1 AND status NOT IN ('paid','refund_due') RETURNING id`,
-        [bk.id, ` | REFUND: payment received but ${why}. Not confirmed; refund the guest.`]);
-      if (upr.length) {
-        const N = require('./notify'), ngn = '₦' + Number(bk.amount).toLocaleString('en-GB'), a = ds(bk.check_in), b = ds(bk.check_out);
-        await N.send(N.OWNER_TO(), `REFUND NEEDED: ${bk.guest_name || 'a guest'} paid ${ngn} but the booking is not confirmed`, { label: 'Refund needed', heading: `Refund ${ngn} to ${bk.guest_name || 'a guest'}`,
-          lines: ['A payment arrived that we could not turn into a booking: ' + why + '. The guest has NOT been sent a confirmation or registration link.',
-            N.details([['Stay', P.STAYS[bk.stay_option].name], ['Dates', a + ' to ' + b], ['Paid', ngn], ['Reference', bk.pay_ref], ['Guest', bk.guest_name], ['Email', bk.email], ['WhatsApp', bk.phone]]),
-            'Please refund the guest in Paystack and message them.', N.button(N.SITE + '/admin/', 'Open admin')], sign: false });
-      }
-      return refundReply(ref);
+      return refundDue(q, bk, ` | REFUND: payment received but ${why}. Not confirmed; refund the guest.`, why + '.', 'Please refund the guest in Paystack and message them.');
     }
-    const up = await q(`UPDATE bookings SET status = 'paid', paid_at = now() WHERE id = $1 AND status NOT IN ('paid','refund_due','released','cancelled') RETURNING id`, [bk.id]);
+    if (!feedsOk) {
+      // A platform calendar failed, timed out or is stale: we cannot tell the dates are free, so never confirm on a guess.
+      return refundDue(q, bk, ' | ' + CHECK_NOTE, 'availability could not be confirmed because a calendar feed was unavailable.',
+        'Please check the Booking.com, Vrbo and Airbnb calendars for these dates. If they are free, confirm the booking manually; if not, refund the guest in Paystack and message them.');
+    }
+    const up = await q(`UPDATE bookings SET status = 'paid', paid_at = now() WHERE id = $1 AND status NOT IN ('paid','refund_due','released','cancelled') RETURNING id, paid_at`, [bk.id]);
     justPaid = up.length > 0;
     if (!justPaid) {   // another delivery changed it first
       const cur = (await q(`SELECT status FROM bookings WHERE id = $1`, [bk.id]))[0];
       if (cur && cur.status === 'refund_due') return refundReply(ref);
+    } else {
+      // Two overlapping expired holds can pass the clash check above together and both mark themselves paid.
+      // Look again now that we are paid: whichever settled later (paid_at, then id) gives way. Both sides run this same rule, so exactly one loses.
+      const rivals = await q(`SELECT id, paid_at FROM bookings WHERE id <> $1 AND status IN ('paid','confirmed','registered') AND check_in < $3 AND check_out > $2`,
+        [bk.id, ds(bk.check_in), ds(bk.check_out)]);
+      const mine = new Date(up[0].paid_at).getTime();
+      const earlier = rivals.some(r => { const t = r.paid_at ? new Date(r.paid_at).getTime() : -Infinity; return t < mine || (t === mine && r.id < bk.id); });
+      if (earlier) {
+        const why = 'another booking for the same dates was confirmed at the same moment';
+        return refundDue(q, bk, ` | REFUND: payment received but ${why}. Not confirmed; refund the guest.`, why + '.', 'Please refund the guest in Paystack and message them.', true);
+      }
     }
     bk.status = 'paid';
   }
@@ -237,8 +262,9 @@ async function confirm(q, ref) {
     const kv = [['Stay', stayName], ['Check-in', nice(a) + ', from 2pm'], ['Check-out', nice(b) + ', by 11am'], ['Paid', ngn], ['Reference', bk.pay_ref]];
     await N.send(N.OWNER_TO(), `New paid booking: ${stayName}, ${a} to ${b} (${ngn})`, { label: 'New website booking', heading: `${bk.guest_name || 'A guest'} has paid ${ngn}`,
       lines: [N.details(kv.concat([['Guest', bk.guest_name], ['Email', bk.email], ['WhatsApp', bk.phone]])),
-        'The dates are now blocked on the website calendar. The guest has been sent their registration link.',
-        N.button(N.SITE + '/admin/', 'Open admin')], sign: false }, bk.email);
+        'The dates are now blocked on the website calendar. The guest has been sent their registration link.']
+        .concat(/TEST PRICE/.test(bk.notes || '') ? ['TEST PRICE: this was a preview test payment, so the amount above is the ₦1,000 test charge, not the real price.'] : [])
+        .concat([N.button(N.SITE + '/admin/', 'Open admin')]), sign: false }, bk.email);
     if (bk.email) await N.send(bk.email, `Your Tojayd stay is confirmed: ${nice(a)}`, { label: 'Booking confirmed', photo: 'living-1-960.jpg',
       heading: `Thank you, ${(bk.guest_name || '').split(' ')[0] || 'and welcome'}. Your stay is booked.`,
       lines: ['Your payment has reached us. Here are your booking details:', N.details(kv),

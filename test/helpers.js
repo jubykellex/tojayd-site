@@ -25,13 +25,19 @@ function fakeDb(state) {
         deposit: p[6], status: 'pending_payment', notes: p[7], email: p[8], phone: p[9], pay_ref: p[10], hold_until: Date.now() + 30 * 60e3 };
       state.bookings.push(row); return [{ id: row.id }];
     }
+    if (/SELECT id, paid_at FROM bookings/.test(text))   // paid-type bookings overlapping [p[1], p[2]), excluding p[0]
+      return state.bookings.filter(b => b.id !== p[0] && ['paid', 'confirmed', 'registered'].includes(b.status) && ds(b.check_in) < p[2] && ds(b.check_out) > p[1]).map(b => ({ id: b.id, paid_at: b.paid_at || null }));
+    if (/UPDATE bookings SET status = 'refund_due'.*AND status = 'paid'/s.test(text)) {   // demote a just-settled booking
+      const b = find(p[0]); if (!b || b.status !== 'paid') return [];
+      b.status = 'refund_due'; b.notes = (b.notes || '') + p[1]; return [{ id: b.id }];
+    }
     if (/UPDATE bookings SET status = 'refund_due'/.test(text)) {
       const b = find(p[0]); if (!b || ['paid', 'refund_due'].includes(b.status)) return [];
       b.status = 'refund_due'; b.paid_at = new Date(); b.notes = (b.notes || '') + p[1]; return [{ id: b.id }];
     }
     if (/UPDATE bookings SET status = 'paid'/.test(text)) {
       const b = find(p[0]); if (!b || ['paid', 'refund_due', 'released', 'cancelled'].includes(b.status)) return [];
-      b.status = 'paid'; b.paid_at = new Date(); return [{ id: b.id }];
+      b.status = 'paid'; b.paid_at = new Date(); return [{ id: b.id, paid_at: b.paid_at }];
     }
     if (/UPDATE bookings SET status = 'released'/.test(text)) { const b = find(p[0]); if (b) b.status = 'released'; return []; }
     if (/UPDATE bookings SET notes = coalesce/.test(text)) { const b = find(p[0]); b.notes = (b.notes || '') + p[1]; return []; }

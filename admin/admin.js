@@ -47,7 +47,7 @@ function web(){ api('GET','?action=bookings').then(function(j){
   var tb=$('[data-web]');
   if(!j.bookings.length){ tb.innerHTML='<tr><td colspan="6">No website bookings yet.</td></tr>'; return; }
   tb.innerHTML=j.bookings.map(function(b){ return '<tr><td>'+esc(b.pay_ref||'(link)')+(b.link_token&&b.status!=='paid'?'<br><span class="small" style="word-break:break-all">'+esc(location.origin+'/pay/?b='+b.link_token)+'</span>':'')+'</td><td>'+esc(b.guest_name)+'<br><span class="small">'+esc(b.email)+'<br>'+esc(b.phone)+'</span></td><td>'+esc(STAY[b.stay_option])+'</td>'+
-    '<td class="hide-sm">'+day(b.check_in)+' to '+day(b.check_out)+'</td><td>'+esc(WST[b.status]||b.status)+(/CHECK/.test(b.notes||'')?'<br><span class="small">Dates clash: check</span>':'')+'</td>'+
+    '<td class="hide-sm">'+day(b.check_in)+' to '+day(b.check_out)+'</td><td>'+esc(WST[b.status]||b.status)+(/TEST PRICE/.test(b.notes||'')?'<br><span class="small">TEST PRICE (preview)</span>':'')+(b.status==='refund_due'&&/CHECK:/.test(b.notes||'')?'<br><span class="small">Calendar feed down: check calendars, then confirm or refund</span>':'')+'</td>'+
     '<td class="hide-sm">₦'+Number(b.amount).toLocaleString('en-GB')+(b.paid_at?'<br><span class="small">'+when(b.paid_at)+'</span>':'')+'</td></tr>'; }).join('');
 }); }
 
