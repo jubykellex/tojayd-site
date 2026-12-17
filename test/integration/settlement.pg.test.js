@@ -58,7 +58,10 @@ before(async () => {
   await admin.query('CREATE EXTENSION IF NOT EXISTS btree_gist SCHEMA public');
   await admin.query(`CREATE SCHEMA ${SCHEMA}`);
   await admin.end();
-  pool = new Pool({ connectionString: URL_ENV, max: 12, options: `-c search_path=${SCHEMA},public` });
+  // Not via startup options ("-c search_path=..."): Neon's pooled (pgbouncer) endpoint rejects that startup parameter.
+  // Instead every new connection runs SET search_path first; pg queues later queries behind it on the same client.
+  pool = new Pool({ connectionString: URL_ENV, max: 12 });
+  pool.on('connect', c => { c.query(`SET search_path TO ${SCHEMA}, public`).catch(e => console.error('set search_path', e.message)); });
   // The bookings table is created outside this repo; stand in for it with the columns the application uses.
   await pool.query(`CREATE TABLE bookings (id bigserial PRIMARY KEY, channel text, stay_option text, guest_name text, check_in date, check_out date, guests int,
     amount numeric, currency text, deposit numeric, status text, notes text, link_token text, created_at timestamptz NOT NULL DEFAULT now())`);
@@ -103,9 +106,10 @@ test('constraint: overlapping paid rows are refused across different stay option
 });
 test('constraint: registered and confirmed rows block too, adjacent stays are allowed', opts, async () => {
   const a = await insert({ status: 'registered' });
-  const next = await insert({ check_in: a.check_out, check_out: day(40) });                    // starts the day the first leaves
+  // Neighbours are built from the inserted row's own dates, never from fixed days (those can fall inside the moving window).
+  const next = await insert({ check_in: a.check_out, check_out: shift(a.check_out, 3) });      // starts the day the first leaves
   assert.equal(await code(pool.query(`UPDATE bookings SET status = 'paid' WHERE id = $1`, [next.id])), null);
-  const before = await insert({ check_in: day(30), check_out: a.check_in });                   // ends the day the first arrives
+  const before = await insert({ check_in: shift(a.check_in, -3), check_out: a.check_in });     // ends the day the first arrives
   assert.equal(await code(pool.query(`UPDATE bookings SET status = 'confirmed' WHERE id = $1`, [before.id])), null);
   const over = await insert({ check_in: a.check_in, check_out: a.check_out });
   assert.equal(await code(pool.query(`UPDATE bookings SET status = 'paid' WHERE id = $1`, [over.id])), '23P01');
@@ -198,6 +202,50 @@ test('H2: pay on the first payment-link reference after a second attempt; an ext
   assert.equal(await status(id), 'paid');
   assert.equal(refundMails().length, 1);
   assert.equal((await invites([id])).length, 1);
+});
+// ---- one invite per booking (unique index guest_invites_booking_unique) ----
+test('the unique index on guest_invites(booking_id) exists and refuses a second invite for a booking', opts, async () => {
+  const a = await insert({ status: 'paid' });
+  const ins = () => pool.query(`INSERT INTO guest_invites (token, booking_id, stay_option, check_in, check_out) VALUES ($1,$2,'entire',$3,$4)`, [crypto.randomBytes(12).toString('hex'), a.id, a.check_in, a.check_out]);
+  assert.equal(await code(ins()), null);
+  assert.equal(await code(ins()), '23505');
+  const free = () => pool.query(`INSERT INTO guest_invites (token, stay_option, check_in, check_out) VALUES ($1,'entire',$2,$3)`, [crypto.randomBytes(12).toString('hex'), a.check_in, a.check_out]);
+  assert.equal(await code(free()), null); assert.equal(await code(free()), null);   // invites with no booking are not limited
+});
+test('two deliveries of the same paid reference, both paused after reading "no invite": exactly one invite, the same link, one guest email', opts, async () => {
+  const a = await insert({ expired: false, email: 'guest@example.com' });
+  const INV = /INSERT INTO guest_invites/;
+  const g1 = gate(q, INV), g2 = gate(q, INV);
+  const p1 = B.confirm(g1, a.pay_ref), p2 = B.confirm(g2, a.pay_ref);
+  await Promise.all([g1.gate.reached, g2.gate.reached]);   // both have read "no invite yet"
+  g1.gate.release(); g2.gate.release();
+  const [r1, r2] = await Promise.all([p1, p2]);
+  assert.equal(r1.body.paid, true); assert.equal(r2.body.paid, true);
+  assert.deepEqual(await invites([a.id]), [a.id]);
+  assert.equal(r1.body.register, r2.body.register);
+  assert.equal(emails().filter(e => e.to === 'guest@example.com').length, 1);
+});
+test('five parallel deliveries of the same paid reference: exactly one invite', opts, async () => {
+  const a = await insert({ expired: false });
+  const rs = await Promise.all([1, 2, 3, 4, 5].map(() => B.confirm(q, a.pay_ref)));
+  assert.ok(rs.every(r => r.body.paid === true));
+  assert.deepEqual(await invites([a.id]), [a.id]);
+  assert.equal(new Set(rs.map(r => r.body.register)).size, 1);
+});
+
+// ---- alert leases ----
+test('refund alert lease: a claim that never finished is re-claimed after 10 minutes and sent once; a done alert is never repeated', opts, async () => {
+  const a = await insert({ status: 'refund_due' });
+  await pool.query(`UPDATE bookings SET refund_alert_sent_at = now() WHERE id = $1`, [a.id]);            // claimed just now, process "died" before sending
+  await B.confirm(q, a.pay_ref);
+  assert.equal(refundMails().length, 0, 'inside the lease');
+  await pool.query(`UPDATE bookings SET refund_alert_sent_at = now() - interval '11 minutes' WHERE id = $1`, [a.id]);
+  await Promise.all([B.confirm(q, a.pay_ref), B.confirm(q, a.pay_ref), B.confirm(q, a.pay_ref)]);
+  assert.equal(refundMails().length, 1, 'taken again after the lease, by one caller only');
+  assert.ok((await pool.query('SELECT refund_alert_done_at FROM bookings WHERE id = $1', [a.id])).rows[0].refund_alert_done_at);
+  await pool.query(`UPDATE bookings SET refund_alert_sent_at = now() - interval '2 hours' WHERE id = $1`, [a.id]);
+  await B.confirm(q, a.pay_ref);
+  assert.equal(refundMails().length, 1, 'a successful send is never repeated');
 });
 test('L5: the refund alert is claimed once in the database', opts, async () => {
   const a = await insert({ status: 'released' });

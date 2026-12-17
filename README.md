@@ -21,7 +21,9 @@ Add real reviews to `REVIEWS` in `config.js`, word for word and with the guest's
 
 `db/migrations/*.sql` are applied by hand by the owner (Neon console), preview branch first, production only with J's approval. They are all safe to re-run.
 Run `db/precheck_bookings_overlap.sql` (read-only) before `2026-12-17_bookings_no_overlap.sql`, which needs the `btree_gist` extension. The code copes with the
-pay-refs and refund-alert migrations being absent, but without the overlap constraint the double-payment race is not closed.
+pay-refs, refund-alert, alert-lease and guest-invite-index migrations being absent, but without the overlap constraint the double-payment race is not closed.
+Apply in file-name order (`2026-12-17b_*` last). `2026-12-17b_guest_invites_unique_booking.sql` has a read-only duplicate check in its header; `2026-12-17b_alert_leases.sql` documents the 10-minute alert lease.
+With a Neon pooled connection string the integration test sets `search_path` per connection (the pooler rejects it as a startup option).
 
 `npm run test:integration` runs real concurrency tests against Postgres. It is not part of `npm test`. Point it at a throwaway Neon branch, never production:
 `TEST_DATABASE_URL="..." TEST_DB_BRANCH_OK=1 npm run test:integration`. It works in its own temporary schema and drops it afterwards. Without the URL it skips.

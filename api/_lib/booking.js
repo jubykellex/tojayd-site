@@ -209,17 +209,42 @@ async function findByRef(q, ref) {
   catch (e) { if (missing(e, '42P01')) return null; throw e; }
 }
 
-// Send an owner alert at most once. claim() returns true for the one caller that may send; if the send fails the claim is released so a retry can send.
-async function alertOnce(claim, release, send) {
-  if (!await claim()) return;
+// Owner alerts (refund needed, extra payment) are sent once, using a LEASE so a crash can never lose one:
+//   claimed col = when a worker took the right to send. Set before sending.
+//   done col    = set after the send succeeded. A row with done set is never claimed again, so a successful send is never repeated.
+//   A claim with no done mark is re-claimable once it is older than LEASE_MIN minutes (the process died between claim and send).
+//   A send that fails (or returns false) releases the claim at once, so the next delivery retries without waiting for the lease.
+// Deploy safety, newest to oldest schema: lease (claimed + done columns) -> claim-once (claimed column only: a crashed claim is not retried)
+// -> none (no columns: the call that changed the booking sends, when t.fallbackSend). Migration: 2026-12-17b_alert_leases.sql.
+// Returns true only when THIS call sent the alert.
+const LEASE_MIN = 10;
+async function alertOnce(q, t, send) {
+  const claimLease = `UPDATE ${t.table} SET ${t.claimed} = now() WHERE ${t.keyCol} = $1${t.where} AND ${t.done} IS NULL AND (${t.claimed} IS NULL OR ${t.claimed} < now() - interval '${LEASE_MIN} minutes') RETURNING ${t.keyCol}`;
+  const claimOnce = `UPDATE ${t.table} SET ${t.claimed} = now() WHERE ${t.keyCol} = $1${t.where} AND ${t.claimed} IS NULL RETURNING ${t.keyCol}`;
+  let mode = 'lease', got;
+  try { got = (await q(claimLease, [t.key])).length > 0; }
+  catch (e) {
+    if (!missing(e, '42703')) throw e;
+    mode = 'once';
+    try { got = (await q(claimOnce, [t.key])).length > 0; }
+    catch (e2) {
+      if (!missing(e2, '42703') || !t.fallbackSend) throw e2;
+      return t.changedNow ? !!(await send()) : false;   // no columns at all: the old behaviour, one alert from the call that made the change
+    }
+  }
+  if (!got) return false;
   let ok = false;
-  try { ok = await send(); } finally { if (!ok) await release(); }
+  try { ok = await send(); } finally { if (!ok) await q(`UPDATE ${t.table} SET ${t.claimed} = NULL WHERE ${t.keyCol} = $1`, [t.key]); }
+  if (ok && mode === 'lease') {
+    // The email is out. If this mark fails, do not fail the delivery or release the claim: the worst case is a repeat after the lease.
+    try { await q(`UPDATE ${t.table} SET ${t.done} = now() WHERE ${t.keyCol} = $1`, [t.key]); } catch (e) { console.error('alert done mark', e.message); }
+  }
+  return !!ok;
 }
 
 // Money arrived but the booking cannot stand: record it, alert J once, tell the guest nothing and make no invite.
 // Only unsettled bookings move to refund_due, so repeats do nothing. pay_ref is set to the reference that was paid, so a retry of
-// the same reference is recognised. refund_alert_sent_at (migration 2026-12-17_refund_alert_sent.sql) makes the alert retry-safe:
-// claimed before sending and released if the send fails. Without that column the alert is sent only by the call that made the change.
+// the same reference is recognised. The alert is a lease on refund_alert_sent_at / refund_alert_done_at (see alertOnce).
 async function refundDue(q, bk, note, why, action, ref) {
   const upr = await q(`UPDATE bookings SET status = 'refund_due', paid_at = now(), notes = coalesce(notes,'') || $2, pay_ref = coalesce($3, pay_ref)
     WHERE id = $1 AND status NOT IN ('paid','confirmed','registered','refund_due') RETURNING id`, [bk.id, note, ref || null]);
@@ -234,30 +259,22 @@ async function sendRefundAlert(q, bk, why, action, changedNow, ref) {
         N.details([['Stay', P.STAYS[bk.stay_option].name], ['Dates', a + ' to ' + b], ['Paid', ngn], ['Reference', ref || bk.pay_ref], ['Guest', bk.guest_name], ['Email', bk.email], ['WhatsApp', bk.phone]]),
         action, N.button(N.SITE + '/admin/', 'Open admin')], sign: false });
   };
-  try {
-    await alertOnce(async () => (await q(`UPDATE bookings SET refund_alert_sent_at = now() WHERE id = $1 AND status = 'refund_due' AND refund_alert_sent_at IS NULL RETURNING id`, [bk.id])).length > 0,
-      () => q(`UPDATE bookings SET refund_alert_sent_at = NULL WHERE id = $1`, [bk.id]), send);
-  } catch (e) {
-    if (!missing(e, '42703')) throw e;
-    if (changedNow) await send();   // column not created yet: the old behaviour, one alert from the call that made the change
-  }
+  await alertOnce(q, { table: 'bookings', keyCol: 'id', key: bk.id, where: " AND status = 'refund_due'", claimed: 'refund_alert_sent_at', done: 'refund_alert_done_at', fallbackSend: true, changedNow }, send);
 }
 
 // A second payment on a different reference for a booking that is already settled (or already refund_due): never un-confirm it, tell J once to refund the extra payment.
 async function extraPayment(q, bk, ref) {
   const why = `a second payment (reference ${ref}) arrived for a booking that was already paid or refunded under reference ${bk.pay_ref}.`;
   const note = ` | EXTRA PAYMENT ${ref}: second payment for this booking; refund it.`;
-  await alertOnce(async () => (await q(`UPDATE booking_pay_refs SET duplicate_flagged_at = now() WHERE ref = $1 AND duplicate_flagged_at IS NULL RETURNING ref`, [ref])).length > 0,
-    () => q(`UPDATE booking_pay_refs SET duplicate_flagged_at = NULL WHERE ref = $1`, [ref]),
+  const sent = await alertOnce(q, { table: 'booking_pay_refs', keyCol: 'ref', key: ref, where: '', claimed: 'duplicate_flagged_at', done: 'duplicate_alert_done_at' },
     async () => {
       const N = require('./notify'), ngn = '₦' + Number(bk.amount).toLocaleString('en-GB');
-      const ok = await N.send(N.OWNER_TO(), `REFUND NEEDED: second payment of ${ngn} from ${bk.guest_name || 'a guest'}`, { label: 'Refund needed', heading: `Refund a second payment of ${ngn}`,
+      return N.send(N.OWNER_TO(), `REFUND NEEDED: second payment of ${ngn} from ${bk.guest_name || 'a guest'}`, { label: 'Refund needed', heading: `Refund a second payment of ${ngn}`,
         lines: ['The same booking was paid twice, on two different Paystack references: ' + why + ' The booking itself stays confirmed.',
           N.details([['Stay', P.STAYS[bk.stay_option].name], ['Dates', ds(bk.check_in) + ' to ' + ds(bk.check_out)], ['Extra payment', ngn], ['Extra reference', ref], ['Booking reference', bk.pay_ref], ['Guest', bk.guest_name], ['Email', bk.email], ['WhatsApp', bk.phone]]),
           'Please refund the extra payment in Paystack.', N.button(N.SITE + '/admin/', 'Open admin')], sign: false });
-      if (ok) await q(`UPDATE bookings SET notes = coalesce(notes,'') || $2 WHERE id = $1`, [bk.id, note]);
-      return ok;
     });
+  if (sent) await q(`UPDATE bookings SET notes = coalesce(notes,'') || $2 WHERE id = $1`, [bk.id, note]);
 }
 
 // Confirm a payment by asking Paystack directly (never trust the browser). Safe to run more than once.
@@ -269,7 +286,7 @@ async function confirm(q, ref) {
   let justPaid = false;
   const settled = SETTLED.includes(bk.status);
   if (bk.status === 'refund_due' && bk.pay_ref === ref) {
-    if (bk.refund_alert_sent_at === null) await sendRefundAlert(q, bk, 'the booking could not be confirmed (see the booking notes).', 'Please refund the guest in Paystack and message them.', false, ref);
+    if (!bk.refund_alert_done_at) await sendRefundAlert(q, bk, 'the booking could not be confirmed (see the booking notes).', 'Please refund the guest in Paystack and message them.', false, ref);
     return refundReply(ref);
   }
   if (!(settled && bk.pay_ref === ref)) {
@@ -327,14 +344,18 @@ async function extraPaymentReply(q, bk, ref) {
 
 // The booking is paid: make the guest's registration link (once) and, for the call that settled it, send the confirmation emails.
 async function settledReply(q, bk, justPaid) {
-  let inv = (await q(`SELECT token FROM guest_invites WHERE booking_id = $1 LIMIT 1`, [bk.id]))[0];
+  // One invite per booking, even when two deliveries get here together. Migration 2026-12-17b_guest_invites_unique_booking.sql adds a unique index on
+  // guest_invites(booking_id): the losing INSERT does nothing (ON CONFLICT DO NOTHING) and both calls read back the same surviving token.
+  // Before that migration is applied the code still works; only a truly simultaneous pair could then leave a second row.
+  const pick = async () => (await q(`SELECT token FROM guest_invites WHERE booking_id = $1 ORDER BY id LIMIT 1`, [bk.id]))[0];
+  let inv = await pick();
   if (!inv) {
     const t = S.newToken(), ngn = '₦' + Number(bk.amount).toLocaleString('en-GB');
     await q(`INSERT INTO guest_invites (token, booking_id, stay_option, channel, check_in, check_out, guest_name_hint, guest_phone_hint, fee_text, deposit_text, payment_text, created_by)
-      VALUES ($1,$2,$3,'direct',$4,$5,$6,$7,$8,$9,$10,'owner')`,
+      VALUES ($1,$2,$3,'direct',$4,$5,$6,$7,$8,$9,$10,'owner') ON CONFLICT DO NOTHING`,
       [t, bk.id, bk.stay_option, bk.check_in, bk.check_out, bk.guest_name, bk.phone, ngn + ' for the stay, paid online',
         bk.deposit ? '₦' + Number(bk.deposit).toLocaleString('en-GB') + ', refundable, paid separately' : null, 'Paid online by Paystack, ref ' + bk.pay_ref]);
-    inv = { token: t };
+    inv = await pick() || { token: t };
   }
   if (justPaid) {
     const N = require('./notify'), ngn = '₦' + Number(bk.amount).toLocaleString('en-GB');

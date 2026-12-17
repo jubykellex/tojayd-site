@@ -39,12 +39,21 @@ function fakeDb(state) {
       }
       b.status = 'paid'; b.paid_at = new Date(); if (p[1]) b.pay_ref = p[1]; return [{ id: b.id }];
     }
+    // Alert claims are leases: state.skewMs moves the fake database clock forward (a crashed claim becomes re-claimable after 10 minutes).
+    const nowMs = () => Date.now() + (state.skewMs || 0);
+    const noDone = col => { if (state.noDoneColumn) { const e = new Error(`column "${col}" does not exist`); e.code = '42703'; throw e; } };
+    const leaseFree = (claimed, done) => !done && (!claimed || claimed < nowMs() - 10 * 60e3);
     if (/UPDATE bookings SET refund_alert_sent_at = now\(\)/.test(text)) {
       if (state.noAlertColumn) { const e = new Error('column "refund_alert_sent_at" does not exist'); e.code = '42703'; throw e; }
-      const b = find(p[0]); if (!b || b.status !== 'refund_due' || b.refund_alert_sent_at) return [];
-      b.refund_alert_sent_at = new Date(); return [{ id: b.id }];
+      const b = find(p[0]);
+      if (/refund_alert_done_at/.test(text)) {
+        noDone('refund_alert_done_at');
+        if (!b || b.status !== 'refund_due' || !leaseFree(b.refund_alert_sent_at, b.refund_alert_done_at)) return [];
+      } else if (!b || b.status !== 'refund_due' || b.refund_alert_sent_at) return [];
+      b.refund_alert_sent_at = nowMs(); return [{ id: b.id }];
     }
     if (/UPDATE bookings SET refund_alert_sent_at = NULL/.test(text)) { const b = find(p[0]); if (b) b.refund_alert_sent_at = null; return []; }
+    if (/UPDATE bookings SET refund_alert_done_at = now\(\)/.test(text)) { noDone('refund_alert_done_at'); const b = find(p[0]); if (b) b.refund_alert_done_at = nowMs(); return []; }
     if (/UPDATE bookings SET status = 'released'/.test(text)) { const b = find(p[0]); if (b) b.status = 'released'; return []; }
     if (/UPDATE bookings SET notes = coalesce/.test(text)) { const b = find(p[0]); b.notes = (b.notes || '') + p[1]; return []; }
     if (/SELECT status, pay_ref FROM bookings WHERE id = \$1/.test(text)) { if (state.beforeReread) state.beforeReread(find(p[0])); const b = find(p[0]); return [{ status: b.status, pay_ref: b.pay_ref }]; }
@@ -58,12 +67,24 @@ function fakeDb(state) {
       const r = (state.payRefs || []).find(x => x.ref === p[0]); const b = r && find(r.booking_id); return b ? [{ ...b }] : [];
     }
     if (/UPDATE booking_pay_refs SET duplicate_flagged_at = now\(\)/.test(text)) {
-      const r = (state.payRefs || []).find(x => x.ref === p[0]); if (!r || r.duplicate_flagged_at) return []; r.duplicate_flagged_at = new Date(); return [{ ref: r.ref }];
+      const r = (state.payRefs || []).find(x => x.ref === p[0]);
+      if (/duplicate_alert_done_at/.test(text)) { noDone('duplicate_alert_done_at'); if (!r || !leaseFree(r.duplicate_flagged_at, r.duplicate_alert_done_at)) return []; }
+      else if (!r || r.duplicate_flagged_at) return [];
+      r.duplicate_flagged_at = nowMs(); return [{ ref: r.ref }];
     }
     if (/UPDATE booking_pay_refs SET duplicate_flagged_at = NULL/.test(text)) { const r = (state.payRefs || []).find(x => x.ref === p[0]); if (r) r.duplicate_flagged_at = null; return []; }
+    if (/UPDATE booking_pay_refs SET duplicate_alert_done_at = now\(\)/.test(text)) { noDone('duplicate_alert_done_at'); const r = (state.payRefs || []).find(x => x.ref === p[0]); if (r) r.duplicate_alert_done_at = nowMs(); return []; }
     if (/UPDATE bookings SET pay_ref/.test(text)) { const b = find(p[0]); Object.assign(b, { pay_ref: p[1], email: p[2], phone: p[3], guest_name: p[4] }); return []; }
     if (/SELECT token FROM guest_invites/.test(text)) return state.invites.filter(i => i.booking_id === p[0]).map(i => ({ token: i.token }));
-    if (/INSERT INTO guest_invites/.test(text)) { state.invites.push({ token: p[0], booking_id: p[1] }); return []; }
+    if (/INSERT INTO guest_invites/.test(text)) {
+      // Unique index guest_invites(booking_id) WHERE booking_id IS NOT NULL (migration 2026-12-17b_guest_invites_unique_booking.sql).
+      // With ON CONFLICT DO NOTHING the second insert does nothing; a plain INSERT would raise 23505. state.noInviteIndex = migration not applied yet.
+      if (!state.noInviteIndex && state.invites.some(i => i.booking_id === p[1])) {
+        if (/ON CONFLICT DO NOTHING/.test(text)) return [];
+        const e = new Error('duplicate key value violates unique constraint'); e.code = '23505'; throw e;
+      }
+      state.invites.push({ token: p[0], booking_id: p[1] }); return [];
+    }
     throw new Error('fakeDb: unexpected SQL: ' + text.slice(0, 80));
   };
 }
