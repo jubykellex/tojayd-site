@@ -3,6 +3,7 @@
   "private": true,
   "description": "tojaydlagos.com: static site plus /api functions for guest registration",
   "engines": { "node": ">=20" },
+  "scripts": { "test": "node --test test/*.test.js" },
   "dependencies": {
     "@neondatabase/serverless": "^1.2.2",
     "pdf-lib": "^1.17.1"

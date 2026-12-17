@@ -33,7 +33,7 @@ $$('[data-tab]').forEach(function(b){ b.addEventListener('click',function(){
   if(b.getAttribute('data-tab')==='list') refresh(); if(b.getAttribute('data-tab')==='web') web(); }); });
 
 /* ---- website bookings ---- */
-var WST={paid:'Paid',pending_payment:'Waiting to pay',payment_link:'Link sent'};
+var WST={paid:'Paid',pending_payment:'Waiting to pay',payment_link:'Link sent',refund_due:'Refund due (not confirmed)'};
 $('[data-testmail]').addEventListener('submit',function(e){ e.preventDefault(); var o=$('[data-testmail-out]'); o.hidden=false; o.textContent='Sending…';
   api('POST','',{action:'test_email',to:this.elements.to.value}).then(function(j){ o.textContent=j.ok?'Sent to '+j.to+' from '+j.from+'. Check the inbox (and spam).':'Not sent: '+j.error; },function(err){ if(err!=='auth') o.textContent='Not sent: '+err; }); });
 $('[data-paylink]').addEventListener('submit',function(e){ e.preventDefault(); var f=this, o=$('[data-paylink-out]');

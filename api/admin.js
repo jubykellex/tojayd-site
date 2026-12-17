@@ -43,7 +43,7 @@ module.exports = S.handler(async (req, res, q) => {
     }
     if (action === 'bookings') {
       const rows = await q(`SELECT id, link_token, stay_option, guest_name, email, phone, check_in::text AS check_in, check_out::text AS check_out, guests, amount, status, pay_ref, paid_at, notes
-        FROM bookings WHERE channel = 'website' AND status IN ('paid','pending_payment','payment_link') ORDER BY check_in DESC LIMIT 100`);
+        FROM bookings WHERE channel = 'website' AND status IN ('paid','pending_payment','payment_link','refund_due') ORDER BY check_in DESC LIMIT 100`);
       const host = String(req.headers['x-forwarded-host'] || req.headers.host || 'tojaydlagos.com');
       return S.send(res, 200, { bookings: rows, calendar: 'https://' + host + '/api/availability/?ics=' + await require('./_lib/booking').calKey(q) });
     }
