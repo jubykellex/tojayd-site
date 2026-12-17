@@ -104,11 +104,11 @@ test('stale feed: each feed is tracked separately, a good one does not refresh a
   assert.equal((await B.blockedNights(q)).feedsOk, false);
 });
 test('FEED_MAX_AGE_MINUTES is read from the environment', async () => {
-  const q = setup({ [A]: cal() }, { FEED_MAX_AGE_MINUTES: '1' });
+  const q = setup({ [A]: cal() }, { FEED_MAX_AGE_MINUTES: '10' });
   assert.equal((await B.blockedNights(q)).feedsOk, true);
   global.fetch = fakeFetch({ feeds: { [A]: new Error('down') } });
-  Date.now = () => realNow() + 2 * 60e3;
+  Date.now = () => realNow() + 11 * 60e3;
   const r = await B.blockedNights(q);
   assert.equal(r.feedsOk, false);
-  assert.equal(B.feedMaxAgeMin(), 1);
+  assert.equal(B.feedMaxAgeMin(), 10);
 });

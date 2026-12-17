@@ -8,6 +8,7 @@ function fakeDb(state) {
   state.bookings = state.bookings || []; state.invites = state.invites || []; state.sql = [];
   const find = id => state.bookings.find(b => b.id === id);
   const blocking = b => ['paid', 'confirmed', 'registered'].includes(b.status) || (b.status === 'pending_payment' && b.hold_until > Date.now());
+  const SETTLED = ['paid', 'confirmed', 'registered'];
   let nextId = 100;
   return async function q(text, p = []) {
     state.sql.push(text);
@@ -25,23 +26,41 @@ function fakeDb(state) {
         deposit: p[6], status: 'pending_payment', notes: p[7], email: p[8], phone: p[9], pay_ref: p[10], hold_until: Date.now() + 30 * 60e3 };
       state.bookings.push(row); return [{ id: row.id }];
     }
-    if (/SELECT id, paid_at FROM bookings/.test(text))   // paid-type bookings overlapping [p[1], p[2]), excluding p[0]
-      return state.bookings.filter(b => b.id !== p[0] && ['paid', 'confirmed', 'registered'].includes(b.status) && ds(b.check_in) < p[2] && ds(b.check_out) > p[1]).map(b => ({ id: b.id, paid_at: b.paid_at || null }));
-    if (/UPDATE bookings SET status = 'refund_due'.*AND status = 'paid'/s.test(text)) {   // demote a just-settled booking
-      const b = find(p[0]); if (!b || b.status !== 'paid') return [];
-      b.status = 'refund_due'; b.notes = (b.notes || '') + p[1]; return [{ id: b.id }];
-    }
     if (/UPDATE bookings SET status = 'refund_due'/.test(text)) {
-      const b = find(p[0]); if (!b || ['paid', 'refund_due'].includes(b.status)) return [];
-      b.status = 'refund_due'; b.paid_at = new Date(); b.notes = (b.notes || '') + p[1]; return [{ id: b.id }];
+      const b = find(p[0]); if (!b || SETTLED.concat('refund_due').includes(b.status)) return [];
+      b.status = 'refund_due'; b.paid_at = new Date(); b.notes = (b.notes || '') + p[1]; if (p[2]) b.pay_ref = p[2]; return [{ id: b.id }];
     }
     if (/UPDATE bookings SET status = 'paid'/.test(text)) {
-      const b = find(p[0]); if (!b || ['paid', 'refund_due', 'released', 'cancelled'].includes(b.status)) return [];
-      b.status = 'paid'; b.paid_at = new Date(); return [{ id: b.id, paid_at: b.paid_at }];
+      const b = find(p[0]); if (!b || SETTLED.concat('refund_due', 'released', 'cancelled').includes(b.status)) return [];
+      if (state.beforePaid) state.beforePaid(b);
+      // The database exclusion constraint bookings_no_overlap: house-wide (any stay option), paid/confirmed/registered only, [check_in, check_out).
+      if (!state.noConstraint && state.bookings.some(o => o.id !== b.id && SETTLED.includes(o.status) && ds(o.check_in) < ds(b.check_out) && ds(o.check_out) > ds(b.check_in))) {
+        const e = new Error('conflicting key value violates exclusion constraint "bookings_no_overlap"'); e.code = '23P01'; e.constraint = 'bookings_no_overlap'; throw e;
+      }
+      b.status = 'paid'; b.paid_at = new Date(); if (p[1]) b.pay_ref = p[1]; return [{ id: b.id }];
     }
+    if (/UPDATE bookings SET refund_alert_sent_at = now\(\)/.test(text)) {
+      if (state.noAlertColumn) { const e = new Error('column "refund_alert_sent_at" does not exist'); e.code = '42703'; throw e; }
+      const b = find(p[0]); if (!b || b.status !== 'refund_due' || b.refund_alert_sent_at) return [];
+      b.refund_alert_sent_at = new Date(); return [{ id: b.id }];
+    }
+    if (/UPDATE bookings SET refund_alert_sent_at = NULL/.test(text)) { const b = find(p[0]); if (b) b.refund_alert_sent_at = null; return []; }
     if (/UPDATE bookings SET status = 'released'/.test(text)) { const b = find(p[0]); if (b) b.status = 'released'; return []; }
     if (/UPDATE bookings SET notes = coalesce/.test(text)) { const b = find(p[0]); b.notes = (b.notes || '') + p[1]; return []; }
-    if (/SELECT status FROM bookings WHERE id = \$1/.test(text)) return [{ status: find(p[0]).status }];
+    if (/SELECT status, pay_ref FROM bookings WHERE id = \$1/.test(text)) { if (state.beforeReread) state.beforeReread(find(p[0])); const b = find(p[0]); return [{ status: b.status, pay_ref: b.pay_ref }]; }
+    const noTable = () => { const e = new Error('relation "booking_pay_refs" does not exist'); e.code = '42P01'; return e; };
+    if (/INSERT INTO booking_pay_refs/.test(text)) {
+      if (state.noPayRefsTable) throw noTable();
+      state.payRefs = state.payRefs || []; if (!state.payRefs.some(r => r.ref === p[0])) state.payRefs.push({ ref: p[0], booking_id: p[1], duplicate_flagged_at: null }); return [];
+    }
+    if (/FROM booking_pay_refs/.test(text) && /JOIN bookings/.test(text)) {
+      if (state.noPayRefsTable) throw noTable();
+      const r = (state.payRefs || []).find(x => x.ref === p[0]); const b = r && find(r.booking_id); return b ? [{ ...b }] : [];
+    }
+    if (/UPDATE booking_pay_refs SET duplicate_flagged_at = now\(\)/.test(text)) {
+      const r = (state.payRefs || []).find(x => x.ref === p[0]); if (!r || r.duplicate_flagged_at) return []; r.duplicate_flagged_at = new Date(); return [{ ref: r.ref }];
+    }
+    if (/UPDATE booking_pay_refs SET duplicate_flagged_at = NULL/.test(text)) { const r = (state.payRefs || []).find(x => x.ref === p[0]); if (r) r.duplicate_flagged_at = null; return []; }
     if (/UPDATE bookings SET pay_ref/.test(text)) { const b = find(p[0]); Object.assign(b, { pay_ref: p[1], email: p[2], phone: p[3], guest_name: p[4] }); return []; }
     if (/SELECT token FROM guest_invites/.test(text)) return state.invites.filter(i => i.booking_id === p[0]).map(i => ({ token: i.token }));
     if (/INSERT INTO guest_invites/.test(text)) { state.invites.push({ token: p[0], booking_id: p[1] }); return []; }

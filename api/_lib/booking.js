@@ -8,12 +8,14 @@ const S = require('./server');
 const FLOOR_NGN_PER_NIGHT = 105000;  // lowest nightly average a discounted website checkout may reach (env FLOOR_NGN_PER_NIGHT overrides)
 const floorNgn = () => Number(process.env.FLOOR_NGN_PER_NIGHT) > 0 ? Number(process.env.FLOOR_NGN_PER_NIGHT) : FLOOR_NGN_PER_NIGHT;
 const TEST_PRICE_NGN = 1000;
-// Exactly VERCEL_ENV=preview and TEST_PRICE_OVERRIDE='1'. Any other value (production, development, unset, 'true') is off.
-const testPriceOn = () => process.env.VERCEL_ENV === 'preview' && process.env.TEST_PRICE_OVERRIDE === '1';
+// Exactly VERCEL_ENV=preview, TEST_PRICE_OVERRIDE='1' and a Paystack TEST key. Any other value (production, development, unset, 'true', a live key) is off.
+const testPriceOn = () => process.env.VERCEL_ENV === 'preview' && process.env.TEST_PRICE_OVERRIDE === '1' && /^sk_test_/.test(process.env.PAYSTACK_SECRET_KEY || '');
 const HOLD_MIN = 30;               // minutes a checkout holds the dates
 const BLOCKING = `(status IN ('paid','confirmed','registered') OR (status = 'pending_payment' AND hold_until > now()))`;
 const DAY = 864e5;
 const iso = d => d.toISOString().slice(0, 10);
+// Today's date in Lagos (UTC+1, no daylight saving), so "past date" is judged the way a guest in Lagos sees it.
+const todayLagos = () => iso(new Date(Date.now() + 36e5));
 // The database driver returns DATE columns as Date objects; turn either form into YYYY-MM-DD.
 const ds = v => v instanceof Date ? iso(v) : String(v).slice(0, 10);
 const addDays = (s, n) => iso(new Date(Date.parse(s + 'T00:00:00Z') + n * DAY));
@@ -36,10 +38,12 @@ function nightsOf(s, e) { const r = []; for (let d = s; d < e && r.length < 400;
 
 // Each feed is tracked on its own: when it last read fine, and the nights it gave then.
 // Availability counts as confirmed only when EVERY feed read fine in the latest run and within FEED_MAX_AGE_MINUTES.
-// With ICAL_FEEDS unset there is nothing to check, so it is confirmed (the old behaviour).
+// With ICAL_FEEDS unset there is nothing to check, so it is confirmed (the old behaviour), EXCEPT in production (VERCEL_ENV=production),
+// where a missing or empty list is a misconfiguration and fails closed: we cannot tell the dates are free.
 const feedState = new Map();   // url -> { lastOk: ms, nights: Set }
 let feedRun = { at: 0, ok: true };
-const feedMaxAgeMin = () => { const n = Number(process.env.FEED_MAX_AGE_MINUTES); return n > 0 ? n : 30; };
+// FEED_MAX_AGE_MINUTES: default 30; non-numeric, non-finite or non-positive gives 30; anything else is clamped to 5..240.
+const feedMaxAgeMin = () => { const n = Number(process.env.FEED_MAX_AGE_MINUTES); return Number.isFinite(n) && n > 0 ? Math.min(240, Math.max(5, n)) : 30; };
 const isIcs = t => { const s = String(t).trim(); return s.startsWith('BEGIN:VCALENDAR') && s.includes('END:VCALENDAR'); };
 function _resetFeeds() { feedState.clear(); feedRun = { at: 0, ok: true }; }
 
@@ -64,7 +68,8 @@ async function feedNights() {
     } catch (e) { console.error('feed #' + (i + 1), e.message); }   // never log the URL: it is a secret
   }));
   const now = Date.now();
-  feedRun = { at: now, ok: urls.every(u => okNow.has(u) && now - feedState.get(u).lastOk <= feedMaxAgeMin() * 60e3) };
+  const unset = !urls.length && process.env.VERCEL_ENV === 'production';
+  feedRun = { at: now, ok: !unset && urls.every(u => okNow.has(u) && now - feedState.get(u).lastOk <= feedMaxAgeMin() * 60e3) };
   return feedView(urls);
 }
 
@@ -101,7 +106,7 @@ async function start(q, b, origin) {
   const stay = S.str(b.stay, 10), checkIn = S.str(b.checkIn, 10), checkOut = S.str(b.checkOut, 10), guests = parseInt(b.guests, 10) || 1;
   const name = S.str(b.name, 120), email = S.str(b.email, 160).toLowerCase(), phone = S.str(b.phone, 40);
   if (!P.STAYS[stay] || !S.isDate(checkIn) || !S.isDate(checkOut)) return { status: 400, error: 'missing_stay' };
-  if (checkIn < iso(new Date())) return { status: 400, error: 'past_date' };
+  if (checkIn < todayLagos()) return { status: 400, error: 'past_date' };
   if (name.length < 3 || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) || phone.replace(/\D/g, '').length < 8) return { status: 400, error: 'missing_details' };
   if (!b.agree) return { status: 400, error: 'not_agreed' };
   const quote = P.quote(stay, checkIn, checkOut, guests);
@@ -169,6 +174,9 @@ async function startLink(q, b, origin) {
   if (!feedsOk) return UNCONFIRMED();
   if (clash(set, v.body.checkIn, v.body.checkOut)) return { status: 409, error: 'taken' };
   const ref = 'TJW-' + crypto.randomBytes(6).toString('hex').toUpperCase();   // a fresh Paystack reference per attempt
+  // Keep EVERY reference: a guest may pay on an earlier Paystack page after opening the link again (H2). bookings.pay_ref holds the latest one.
+  // Deploy safety: until db/migrations/2026-12-17_booking_pay_refs.sql is applied the table is missing (42P01); checkout then works as before.
+  await recordPayRef(q, ref, bk.id);
   await q(`UPDATE bookings SET pay_ref = $2, email = $3, phone = $4, guest_name = $5 WHERE id = $1`, [bk.id, ref, email, phone, name]);
   try {
     const d = await paystack('/transaction/initialize', { method: 'POST', body: JSON.stringify({
@@ -182,70 +190,143 @@ async function startLink(q, b, origin) {
 const refundReply = ref => ({ status: 200, body: { paid: false, refundDue: true, state: 'refund_due', ref } });
 
 const CHECK_NOTE = 'REFUND/CHECK: availability could not be confirmed (calendar feed unavailable)';
+const SETTLED = ['paid', 'confirmed', 'registered'];   // the statuses covered by the bookings_no_overlap exclusion constraint
+
+// Postgres raises SQLSTATE 23P01 (exclusion_violation) when the guarded UPDATE to 'paid' would overlap another settled stay.
+// Only that constraint counts as a clash; any other database error is a real failure and must not be mistaken for one.
+const isOverlapViolation = e => !!e && (e.code === '23P01' || e.constraint === 'bookings_no_overlap' || /bookings_no_overlap/.test(String(e.message || '')));
+const missing = (e, code) => !!e && e.code === code;   // 42P01 undefined_table, 42703 undefined_column: a migration is not applied yet
+
+// Payment-link references (H2): every reference is recorded, so a payment on an earlier attempt still finds its booking.
+async function recordPayRef(q, ref, bookingId) {
+  try { await q(`INSERT INTO booking_pay_refs (ref, booking_id) VALUES ($1, $2) ON CONFLICT (ref) DO NOTHING`, [ref, bookingId]); }
+  catch (e) { if (!missing(e, '42P01')) throw e; }   // table not created yet: bookings.pay_ref alone, as before
+}
+async function findByRef(q, ref) {
+  const rows = await q(`SELECT * FROM bookings WHERE pay_ref = $1`, [ref]);
+  if (rows[0]) return rows[0];
+  try { return (await q(`SELECT b.* FROM booking_pay_refs r JOIN bookings b ON b.id = r.booking_id WHERE r.ref = $1`, [ref]))[0] || null; }
+  catch (e) { if (missing(e, '42P01')) return null; throw e; }
+}
+
+// Send an owner alert at most once. claim() returns true for the one caller that may send; if the send fails the claim is released so a retry can send.
+async function alertOnce(claim, release, send) {
+  if (!await claim()) return;
+  let ok = false;
+  try { ok = await send(); } finally { if (!ok) await release(); }
+}
 
 // Money arrived but the booking cannot stand: record it, alert J once, tell the guest nothing and make no invite.
-// demote=true moves a booking this same call just marked paid; otherwise the guarded update only runs for unsettled bookings, so repeats do nothing.
-async function refundDue(q, bk, note, why, action, demote) {
-  const upr = demote
-    ? await q(`UPDATE bookings SET status = 'refund_due', notes = coalesce(notes,'') || $2 WHERE id = $1 AND status = 'paid' RETURNING id`, [bk.id, note])
-    : await q(`UPDATE bookings SET status = 'refund_due', paid_at = now(), notes = coalesce(notes,'') || $2 WHERE id = $1 AND status NOT IN ('paid','refund_due') RETURNING id`, [bk.id, note]);
-  if (upr.length) {
+// Only unsettled bookings move to refund_due, so repeats do nothing. pay_ref is set to the reference that was paid, so a retry of
+// the same reference is recognised. refund_alert_sent_at (migration 2026-12-17_refund_alert_sent.sql) makes the alert retry-safe:
+// claimed before sending and released if the send fails. Without that column the alert is sent only by the call that made the change.
+async function refundDue(q, bk, note, why, action, ref) {
+  const upr = await q(`UPDATE bookings SET status = 'refund_due', paid_at = now(), notes = coalesce(notes,'') || $2, pay_ref = coalesce($3, pay_ref)
+    WHERE id = $1 AND status NOT IN ('paid','confirmed','registered','refund_due') RETURNING id`, [bk.id, note, ref || null]);
+  await sendRefundAlert(q, bk, why, action, upr.length > 0, ref);
+  return refundReply(ref || bk.pay_ref);
+}
+async function sendRefundAlert(q, bk, why, action, changedNow, ref) {
+  const send = async () => {
     const N = require('./notify'), ngn = '₦' + Number(bk.amount).toLocaleString('en-GB'), a = ds(bk.check_in), b = ds(bk.check_out);
-    await N.send(N.OWNER_TO(), `REFUND NEEDED: ${bk.guest_name || 'a guest'} paid ${ngn} but the booking is not confirmed`, { label: 'Refund needed', heading: `Refund ${ngn} to ${bk.guest_name || 'a guest'}`,
+    return N.send(N.OWNER_TO(), `REFUND NEEDED: ${bk.guest_name || 'a guest'} paid ${ngn} but the booking is not confirmed`, { label: 'Refund needed', heading: `Refund ${ngn} to ${bk.guest_name || 'a guest'}`,
       lines: ['A payment arrived that we could not turn into a booking: ' + why + ' The guest has NOT been sent a confirmation or registration link.',
-        N.details([['Stay', P.STAYS[bk.stay_option].name], ['Dates', a + ' to ' + b], ['Paid', ngn], ['Reference', bk.pay_ref], ['Guest', bk.guest_name], ['Email', bk.email], ['WhatsApp', bk.phone]]),
+        N.details([['Stay', P.STAYS[bk.stay_option].name], ['Dates', a + ' to ' + b], ['Paid', ngn], ['Reference', ref || bk.pay_ref], ['Guest', bk.guest_name], ['Email', bk.email], ['WhatsApp', bk.phone]]),
         action, N.button(N.SITE + '/admin/', 'Open admin')], sign: false });
+  };
+  try {
+    await alertOnce(async () => (await q(`UPDATE bookings SET refund_alert_sent_at = now() WHERE id = $1 AND status = 'refund_due' AND refund_alert_sent_at IS NULL RETURNING id`, [bk.id])).length > 0,
+      () => q(`UPDATE bookings SET refund_alert_sent_at = NULL WHERE id = $1`, [bk.id]), send);
+  } catch (e) {
+    if (!missing(e, '42703')) throw e;
+    if (changedNow) await send();   // column not created yet: the old behaviour, one alert from the call that made the change
   }
-  return refundReply(bk.pay_ref);
+}
+
+// A second payment on a different reference for a booking that is already settled (or already refund_due): never un-confirm it, tell J once to refund the extra payment.
+async function extraPayment(q, bk, ref) {
+  const why = `a second payment (reference ${ref}) arrived for a booking that was already paid or refunded under reference ${bk.pay_ref}.`;
+  const note = ` | EXTRA PAYMENT ${ref}: second payment for this booking; refund it.`;
+  await alertOnce(async () => (await q(`UPDATE booking_pay_refs SET duplicate_flagged_at = now() WHERE ref = $1 AND duplicate_flagged_at IS NULL RETURNING ref`, [ref])).length > 0,
+    () => q(`UPDATE booking_pay_refs SET duplicate_flagged_at = NULL WHERE ref = $1`, [ref]),
+    async () => {
+      const N = require('./notify'), ngn = '₦' + Number(bk.amount).toLocaleString('en-GB');
+      const ok = await N.send(N.OWNER_TO(), `REFUND NEEDED: second payment of ${ngn} from ${bk.guest_name || 'a guest'}`, { label: 'Refund needed', heading: `Refund a second payment of ${ngn}`,
+        lines: ['The same booking was paid twice, on two different Paystack references: ' + why + ' The booking itself stays confirmed.',
+          N.details([['Stay', P.STAYS[bk.stay_option].name], ['Dates', ds(bk.check_in) + ' to ' + ds(bk.check_out)], ['Extra payment', ngn], ['Extra reference', ref], ['Booking reference', bk.pay_ref], ['Guest', bk.guest_name], ['Email', bk.email], ['WhatsApp', bk.phone]]),
+          'Please refund the extra payment in Paystack.', N.button(N.SITE + '/admin/', 'Open admin')], sign: false });
+      if (ok) await q(`UPDATE bookings SET notes = coalesce(notes,'') || $2 WHERE id = $1`, [bk.id, note]);
+      return ok;
+    });
 }
 
 // Confirm a payment by asking Paystack directly (never trust the browser). Safe to run more than once.
+// The database enforces "no two settled stays overlap" (bookings_no_overlap), so the UPDATE to 'paid' is the single point of decision:
+// there is no separate re-check that a crash or an ordering tie could skip.
 async function confirm(q, ref) {
   if (!/^TJW-[0-9A-F]{12}$/.test(ref || '')) return { status: 400, error: 'bad_ref' };
-  const rows = await q(`SELECT * FROM bookings WHERE pay_ref = $1`, [ref]);
-  const bk = rows[0]; if (!bk) return { status: 404, error: 'not_found' };
+  const bk = await findByRef(q, ref); if (!bk) return { status: 404, error: 'not_found' };
   let justPaid = false;
-  if (bk.status === 'refund_due') return refundReply(ref);
-  if (bk.status !== 'paid') {
+  const settled = SETTLED.includes(bk.status);
+  if (bk.status === 'refund_due' && bk.pay_ref === ref) {
+    if (bk.refund_alert_sent_at === null) await sendRefundAlert(q, bk, 'the booking could not be confirmed (see the booking notes).', 'Please refund the guest in Paystack and message them.', false, ref);
+    return refundReply(ref);
+  }
+  if (!(settled && bk.pay_ref === ref)) {
     const d = await paystack('/transaction/verify/' + encodeURIComponent(ref));
     if (d.status !== 'success') return { status: 200, body: { paid: false, state: d.status } };
     if (d.currency !== 'NGN' || Number(d.amount) !== Number(bk.amount) * 100) {
       await q(`UPDATE bookings SET notes = coalesce(notes,'') || $2 WHERE id = $1`, [bk.id, ` | Paystack amount mismatch: ${d.amount} ${d.currency}`]);
       return { status: 409, error: 'amount_mismatch' };
     }
+    // Another reference already settled (or refunded) this booking: this is a second payment.
+    if (bk.pay_ref !== ref && (settled || bk.status === 'refund_due')) return extraPaymentReply(q, bk, ref);
     const { set, feedsOk } = await blockedNights(q, bk.id);
     const dead = bk.status === 'released' || bk.status === 'cancelled';
     const late = clash(set, ds(bk.check_in), ds(bk.check_out));
     if (dead || late) {
       // Money has arrived for dates we cannot give this guest: never confirm, tell J to refund.
       const why = dead ? `the booking was already ${bk.status}` : 'the 30-minute hold ran out and the dates now clash with another booking';
-      return refundDue(q, bk, ` | REFUND: payment received but ${why}. Not confirmed; refund the guest.`, why + '.', 'Please refund the guest in Paystack and message them.');
+      return refundDue(q, bk, ` | REFUND: payment received but ${why}. Not confirmed; refund the guest.`, why + '.', 'Please refund the guest in Paystack and message them.', ref);
     }
     if (!feedsOk) {
       // A platform calendar failed, timed out or is stale: we cannot tell the dates are free, so never confirm on a guess.
       return refundDue(q, bk, ' | ' + CHECK_NOTE, 'availability could not be confirmed because a calendar feed was unavailable.',
-        'Please check the Booking.com, Vrbo and Airbnb calendars for these dates. If they are free, confirm the booking manually; if not, refund the guest in Paystack and message them.');
+        'Please check the Booking.com, Vrbo and Airbnb calendars for these dates. If they are free, confirm the booking manually; if not, refund the guest in Paystack and message them.', ref);
     }
-    const up = await q(`UPDATE bookings SET status = 'paid', paid_at = now() WHERE id = $1 AND status NOT IN ('paid','refund_due','released','cancelled') RETURNING id, paid_at`, [bk.id]);
+    let up;
+    try {
+      up = await q(`UPDATE bookings SET status = 'paid', paid_at = now(), pay_ref = $2 WHERE id = $1 AND status NOT IN ('paid','confirmed','registered','refund_due','released','cancelled') RETURNING id`, [bk.id, ref]);
+    } catch (e) {
+      if (!isOverlapViolation(e)) throw e;
+      // Another settled stay got these nights first (the database refused ours): refund, never confirm.
+      const why = 'another booking for the same dates was confirmed at the same moment';
+      return refundDue(q, bk, ` | REFUND: payment received but ${why}. Not confirmed; refund the guest.`, why + '.', 'Please refund the guest in Paystack and message them.', ref);
+    }
     justPaid = up.length > 0;
-    if (!justPaid) {   // another delivery changed it first
-      const cur = (await q(`SELECT status FROM bookings WHERE id = $1`, [bk.id]))[0];
-      if (cur && cur.status === 'refund_due') return refundReply(ref);
-    } else {
-      // Two overlapping expired holds can pass the clash check above together and both mark themselves paid.
-      // Look again now that we are paid: whichever settled later (paid_at, then id) gives way. Both sides run this same rule, so exactly one loses.
-      const rivals = await q(`SELECT id, paid_at FROM bookings WHERE id <> $1 AND status IN ('paid','confirmed','registered') AND check_in < $3 AND check_out > $2`,
-        [bk.id, ds(bk.check_in), ds(bk.check_out)]);
-      const mine = new Date(up[0].paid_at).getTime();
-      const earlier = rivals.some(r => { const t = r.paid_at ? new Date(r.paid_at).getTime() : -Infinity; return t < mine || (t === mine && r.id < bk.id); });
-      if (earlier) {
-        const why = 'another booking for the same dates was confirmed at the same moment';
-        return refundDue(q, bk, ` | REFUND: payment received but ${why}. Not confirmed; refund the guest.`, why + '.', 'Please refund the guest in Paystack and message them.', true);
+    if (!justPaid) {   // the row changed between our read and the UPDATE: look again, and only report paid if it really is
+      const cur = (await q(`SELECT status, pay_ref FROM bookings WHERE id = $1`, [bk.id]))[0] || {};
+      if (cur.status === 'refund_due') return cur.pay_ref === ref ? (await sendRefundAlert(q, bk, 'the booking could not be confirmed (see the booking notes).', 'Please refund the guest in Paystack and message them.', false, ref), refundReply(ref)) : extraPaymentReply(q, Object.assign({}, bk, { pay_ref: cur.pay_ref }), ref);
+      if (cur.status === 'released' || cur.status === 'cancelled') {
+        const why = `the booking was already ${cur.status}`;
+        return refundDue(q, bk, ` | REFUND: payment received but ${why}. Not confirmed; refund the guest.`, why + '.', 'Please refund the guest in Paystack and message them.', ref);
       }
+      if (SETTLED.includes(cur.status)) { if (cur.pay_ref !== ref) return extraPaymentReply(q, Object.assign({}, bk, { pay_ref: cur.pay_ref }), ref); }
+      else return { status: 503, error: 'settlement_pending' };   // cannot tell what state it is in: never report paid, let Paystack retry
     }
-    bk.status = 'paid';
+    bk.status = 'paid'; bk.pay_ref = ref;
   }
-  // Guest registration link, made once per paid booking.
+  return settledReply(q, bk, justPaid);
+}
+async function extraPaymentReply(q, bk, ref) {
+  await extraPayment(q, bk, ref);
+  const settled = SETTLED.includes(bk.status);
+  if (!settled) return refundReply(ref);
+  return settledReply(q, bk, false);
+}
+
+// The booking is paid: make the guest's registration link (once) and, for the call that settled it, send the confirmation emails.
+async function settledReply(q, bk, justPaid) {
   let inv = (await q(`SELECT token FROM guest_invites WHERE booking_id = $1 LIMIT 1`, [bk.id]))[0];
   if (!inv) {
     const t = S.newToken(), ngn = '₦' + Number(bk.amount).toLocaleString('en-GB');

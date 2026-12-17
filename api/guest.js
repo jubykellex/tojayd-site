@@ -74,7 +74,11 @@ module.exports = S.handler(async (req, res, q) => {
           [inv.channel, inv.stay_option, c.details.name, G.iso(inv.check_in), G.iso(inv.check_out), guests, 'Guest registration TJ-' + inv.id]);
         await q('UPDATE guest_invites SET booking_id=$2 WHERE id=$1', [inv.id, r[0].id]);
       }
-    } catch (e) { console.error('bookings sync', e.message); }
+    } catch (e) {
+      // 23P01 = the bookings_no_overlap constraint: these nights are already held by a paid, confirmed or registered stay (for example a platform
+      // guest registering for dates a website guest has paid for). The registration itself is saved; the business row is skipped, and J sees the double booking in admin.
+      console.error('bookings sync', e && e.code === '23P01' ? 'skipped: dates overlap a settled booking (bookings_no_overlap)' : e.message);
+    }
     return S.send(res, 200, { ok: true, ref: 'TJ-' + inv.id, document: '/api/document/?b=' + token });
   }
 

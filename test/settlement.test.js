@@ -18,41 +18,8 @@ function env(feeds) {
 beforeEach(() => { delete global.fetch; });
 afterEach(() => { delete global.fetch; delete process.env.ICAL_FEEDS; B._resetFeeds(); });
 
-// Pause a database function just before it runs a statement matching each regex, so tests can interleave two settlements.
-function gate(q, res) {
-  const gates = res.map(re => { const g = { re }; g.reached = new Promise(r => { g.reach = r; }); g.open = new Promise(r => { g.release = r; }); return g; });
-  const wrapped = async (text, p) => { const g = gates.find(x => x.re.test(text)); if (g) { g.reach(); await g.open; } return q(text, p); };
-  wrapped.gates = gates; return wrapped;
-}
 
-// ---- 1. two overlapping expired holds paid at the same moment ----
-test('simultaneous confirmations of two overlapping expired holds: the earlier stays paid, the later becomes refund_due', async () => {
-  env();
-  const a = freshBooking({ id: 1, pay_ref: REF_A, hold_until: Date.now() - 1000, check_in: plus(30), check_out: plus(33) });
-  const b = freshBooking({ id: 2, pay_ref: REF_B, hold_until: Date.now() - 1000, check_in: plus(31), check_out: plus(34), guest_name: 'Second Guest', email: 'b@example.com' });
-  state = { bookings: [a, b] };
-  const db = fakeDb(state);
-  const PAID = /UPDATE bookings SET status = 'paid'/, RECHECK = /SELECT id, paid_at FROM bookings/;
-  const qa = gate(db, [PAID, RECHECK]), qb = gate(db, [PAID, RECHECK]);
-  const [ua, ra] = qa.gates, [ub, rb] = qb.gates;
-  const pa = B.confirm(qa, REF_A), pb = B.confirm(qb, REF_B);
-  await Promise.all([ua.reached, ub.reached]);       // both passed the clash check seeing nothing
-  ua.release(); await ra.reached;                    // A marks itself paid, pauses before re-checking
-  await new Promise(r => setTimeout(r, 5));          // make B's paid_at strictly later
-  ub.release(); await rb.reached;                    // B marks itself paid too: both are now 'paid'
-  assert.deepEqual(state.bookings.map(x => x.status), ['paid', 'paid']);
-  ra.release(); rb.release();
-  const [resA, resB] = await Promise.all([pa, pb]);
-  assert.equal(resA.body.paid, true);
-  assert.equal(resB.body.refundDue, true);
-  assert.deepEqual(state.bookings.map(x => x.status), ['paid', 'refund_due']);
-  assert.match(state.bookings[1].notes, /REFUND: payment received but .*Not confirmed; refund the guest\./);
-  assert.deepEqual(state.invites.map(i => i.booking_id), [1]);
-  const to = f => global.fetch.calls.emails.filter(e => e.to === f);
-  assert.equal(to('b@example.com').length, 0, 'later guest gets no confirmation');
-  assert.equal(to('g@example.com').length, 1, 'earlier guest is confirmed once');
-  assert.equal(global.fetch.calls.emails.filter(e => /refund/i.test(e.subject)).length, 1, 'one owner refund alert');
-});
+// (Simultaneous settlement of overlapping holds is covered against the exclusion constraint in constraint.test.js.)
 
 // ---- 2. availability cannot be confirmed at settlement time ----
 const feedCases = [

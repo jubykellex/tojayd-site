@@ -56,7 +56,8 @@ for (const [name, env] of [
   });
 }
 test('override off: the booking carries the real price and no test note', async () => {
-  const q = setup({ VERCEL_ENV: 'production', TEST_PRICE_OVERRIDE: '1' });
+  const q = setup({ VERCEL_ENV: 'production', TEST_PRICE_OVERRIDE: '1', ICAL_FEEDS: 'https://feed.test/ok.ics' });   // production needs a configured feed
+  global.fetch = fakeFetch({ feeds: { 'https://feed.test/ok.ics': 'BEGIN:VCALENDAR\r\nEND:VCALENDAR' } });
   await B.start(q, Object.assign(body(), { stay: 'entire' }), 'https://x.test');
   assert.ok(state.bookings[0].amount > 1000);
   assert.ok(!/TEST PRICE/.test(state.bookings[0].notes));
