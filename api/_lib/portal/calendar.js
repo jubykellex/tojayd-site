@@ -3,6 +3,7 @@
 // no active booking or block overlaps the half-open range [check_in, check_out). Back-to-back stays (out on the day another checks in) are fine.
 'use strict';
 const A = require('./audit');
+const B = require('../booking');
 const { HttpError, bad, isDate, nightsBetween, ds, str, num } = require('./util');
 
 const LOCK_KEY = 84797465;
@@ -28,11 +29,40 @@ async function whoOverlaps(q, checkIn, checkOut) {
   return rows.length ? 'overlap_with_block' : null;
 }
 
-// Read-only availability for a quote: { available, conflicts, summary } where summary lists paid_booking, booking (held or other) and block.
+// Airbnb, Booking.com and Vrbo calendars (ICAL_FEEDS), read through the same code the public checkout uses.
+// 'overlap' = a platform stay covers a night; 'unconfirmed' = a feed failed, is stale or invalid, or went suddenly empty, so the dates cannot be called free;
+// 'free' = every feed was read cleanly and none covers the stay. The check-out day is never a night, so back-to-back stays are free.
+async function otaStatus(q, checkIn, checkOut) {
+  let f;
+  try { f = await B.feedNights(q); } catch (e) { return 'unconfirmed'; }
+  if (B.clash(f.nights, checkIn, checkOut)) return 'overlap';
+  if (!f.ok || B.clash(f.suspect, checkIn, checkOut)) return 'unconfirmed';
+  return 'free';
+}
+
+// Read-only availability for a quote: { available: true | false | null, state, conflicts, summary }.
+// null / 'unconfirmed' means the platform calendars could not be read: never treat it as free. summary lists paid_booking, booking (held or other), block and ota.
 async function availability(q, checkIn, checkOut) {
   const rows = await overlapRows(q, checkIn, checkOut);
+  const ota = await otaStatus(q, checkIn, checkOut);
   const summary = [...new Set(rows.map(r => (r.kind === 'block' ? 'block' : r.status === 'paid' ? 'paid_booking' : 'booking')))];
-  return { available: rows.length === 0, conflicts: rows.length, summary };
+  if (ota === 'overlap') summary.push('ota');
+  const taken = rows.length > 0 || ota === 'overlap';
+  const state = taken ? 'conflict' : ota === 'unconfirmed' ? 'unconfirmed' : 'free';
+  return { available: state === 'free' ? true : state === 'conflict' ? false : null, state, conflicts: rows.length + (ota === 'overlap' ? 1 : 0), summary };
+}
+
+// Gate for creating anything that holds dates. Database overlaps are refused first, then platform overlaps (never overridable).
+// An unreadable platform calendar fails closed with 503 availability_unconfirmed, unless the owner gives a written reason; that reason is returned for logging.
+async function guardDates(q, checkIn, checkOut, overrideReason) {
+  const mine = await whoOverlaps(q, checkIn, checkOut);
+  if (mine) throw new HttpError(409, mine);
+  const ota = await otaStatus(q, checkIn, checkOut);
+  if (ota === 'overlap') throw new HttpError(409, 'overlap_with_ota');
+  if (ota === 'free') return null;
+  const reason = str(overrideReason, 300);
+  if (reason.length < 5) throw new HttpError(503, 'availability_unconfirmed', { overrideAllowed: true });
+  return reason;
 }
 
 function validRange(checkIn, checkOut) {
@@ -45,9 +75,11 @@ async function createBlock(q, actor, input) {
   const checkIn = str(input.checkIn, 10), checkOut = str(input.checkOut, 10), type = str(input.blockType, 20) || 'owner_stay';
   validRange(checkIn, checkOut);
   if (!BLOCK_TYPES.includes(type)) throw bad('bad_block_type');
-  const notes = str(input.notes, 300) || null;
+  const override = await guardDates(q, checkIn, checkOut, input.availabilityOverrideReason);
+  const notes = [str(input.notes, 300), override ? 'Availability override: ' + override : ''].filter(Boolean).join(' | ') || null;
   const nights = nightsBetween(checkIn, checkOut);
-  const aud = A.cteInsert({ actor, action: 'calendar_block_create', entityType: 'calendar_block', reasonCode: 'create', metadata: { nights } }, 5, 'ins', 'ins.id::text');
+  const aud = A.cteInsert({ actor, action: 'calendar_block_create', entityType: 'calendar_block', reasonCode: override ? 'availability_override' : 'create',
+    metadata: { nights, availability_override: !!override, reason_length: override ? override.length : 0 } }, 5, 'ins', 'ins.id::text');
   const [, ins] = await q.tx([
     [`SELECT pg_advisory_xact_lock(${LOCK_KEY})`, []],
     [`WITH ins AS (INSERT INTO public.calendar_blocks (check_in, check_out, block_type, notes)
@@ -84,4 +116,4 @@ async function feed(q, from, to, otaNights) {
   };
 }
 
-module.exports = { createBlock, releaseBlock, feed, whoOverlaps, availability, overlapExists, validRange, LOCK_KEY, BLOCK_TYPES, ACTIVE_BOOKING };
+module.exports = { guardDates, otaStatus, createBlock, releaseBlock, feed, whoOverlaps, availability, overlapExists, validRange, LOCK_KEY, BLOCK_TYPES, ACTIVE_BOOKING };
