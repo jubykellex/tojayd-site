@@ -147,7 +147,7 @@ function Board({ cols, leadsBy, onMove, stages }: { cols: Stage[]; leadsBy: (cod
           {cols.map(c => <li key={c.code}><button type="button" onClick={() => jump(c.code)} className="btn min-h-7 gap-1.5 px-2 text-[12px]">{c.label}<span className="num text-ink-3">{leadsBy(c.code).length}</span></button></li>)}
         </ul>
         <div className="flex items-center gap-2">
-          <p className="meta" aria-live="polite">{hidden ? <>{edge.from === edge.to ? <>Stage <span className="num">{edge.from}</span></> : <>Stages <span className="num">{edge.from}</span> to <span className="num">{edge.to}</span></>} of <span className="num">{cols.length}</span>. Scroll sideways for the rest.</> : <>All <span className="num">{cols.length}</span> stages shown.</>}</p>
+          <p className="meta" aria-live="polite">{hidden ? <>{edge.from === edge.to ? <>Stage <span className="num">{edge.from}</span></> : <>Stages <span className="num">{edge.from}</span> to <span className="num">{edge.to}</span></>} of <span className="num">{cols.length}</span>. {edge.right ? 'Scroll sideways for the rest.' : 'Scroll back for earlier stages.'}</> : <>All <span className="num">{cols.length}</span> stages shown.</>}</p>
           <button type="button" className="btn btn-icon" aria-label="Scroll stages left" disabled={!edge.left} onClick={() => by(-552)}><ChevronLeft size={16} strokeWidth={1.5} /></button>
           <button type="button" className="btn btn-icon" aria-label="Scroll stages right" disabled={!edge.right} onClick={() => by(552)}><ChevronRight size={16} strokeWidth={1.5} /></button>
         </div>
