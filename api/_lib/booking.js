@@ -571,7 +571,7 @@ async function sendConfirmation(q, bk, inv, justPaid) {
       lines: ['Your payment has reached us. Here are your booking details:', N.details(kv),
         N.sub('One more step'), 'Please register your guests before you arrive. It takes about 5 minutes: your details, a photo of your passport or ID, and a signature on the house rules. We send the address and door code once it is done.',
         N.button(N.SITE + '/guest-details/?b=' + inv.token, 'Register your guests'),
-        'Your ID is only used to confirm who is staying and is deleted 30 days after check-out. Questions? Reply to this email or message us on WhatsApp.'] }, 'tojaydlagos@gmail.com');
+        'Your ID is only used to confirm who is staying and is deleted 30 days after check-out, unless it is needed for a damage or deposit claim. Questions? Reply to this email or message us on WhatsApp.'] }, 'tojaydlagos@gmail.com');
   });
 }
 
