@@ -57,7 +57,7 @@ export const TextField = ({ label, hint, ...p }: { label: string; hint?: ReactNo
 const STAGE_TONE: Record<string, string> = { new: '', drafted: '', sent: 'pill-info', replied: 'pill-info', qualified: 'pill-ok', hold: 'pill-warn', bounced: 'pill-bad', won: 'pill-ok', lost: 'pill-bad', do_not_contact: 'pill-bad' }
 export const StagePill = ({ stage }: { stage: string }) => <span className={'pill ' + (STAGE_TONE[stage] || '')}>{stageLabel(stage)}</span>
 export const PriorityPill = ({ p }: { p: string }) => <span className={'pill num ' + (p === 'A' ? 'pill-warn' : '')} title={'Priority ' + p}>{p}</span>
-const BOOKING_TONE: Record<string, [string, string]> = { paid: ['pill-ok', 'Paid'], confirmed: ['pill-ok', 'Confirmed'], registered: ['pill-ok', 'Registered'], pending_payment: ['pill-warn', 'Waiting to pay'], payment_link: ['pill-warn', 'Link sent'], hold: ['pill-warn', 'Hold'] }
+const BOOKING_TONE: Record<string, [string, string]> = { paid: ['pill-ok', 'Paid'], confirmed: ['pill-ok', 'Confirmed'], registered: ['pill-ok', 'Registered'], pending_payment: ['pill-warn', 'Waiting to pay'], payment_link: ['pill-warn', 'Link sent'], hold: ['pill-warn', 'Hold'], refund_due: ['pill-bad', 'Refund due (not confirmed)'] }
 export const BookingPill = ({ status }: { status: string }) => { const [c, l] = BOOKING_TONE[status] || ['', status]; return <span className={'pill ' + c}>{l}</span> }
 
 // ---- drawer ----

@@ -23,6 +23,6 @@ export type Availability = { available: boolean; conflicts: number; summary: ('p
 export type Check = { code: string; label: string; ok: boolean }
 export type Invite = {
   id: number; token: string; stay_option: string; channel: string; check_in: string; check_out: string; status: 'sent' | 'submitted' | 'verified' | 'cancelled'
-  guest_name: string | null; guest_name_hint: string | null; signed_at: string | null; owner_signed_at: string | null; ids_deleted_at: string | null; files: number; long: boolean
+  guest_name: string | null; guest_name_hint: string | null; signed_at: string | null; owner_signed_at: string | null; ids_deleted_at: string | null; files: number; long: boolean; overlap_flag?: boolean
 }
 export type WebBooking = { id: number; link_token: string | null; stay_option: string; guest_name: string | null; email: string | null; phone: string | null; check_in: string; check_out: string; amount: number; status: string; pay_ref: string | null; paid_at: string | null; notes: string | null }

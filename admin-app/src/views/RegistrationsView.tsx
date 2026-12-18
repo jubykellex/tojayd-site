@@ -46,7 +46,7 @@ function List() {
             <thead><tr><th className="th">Ref</th><th className="th">Guest</th><th className="th">Stay</th><th className="th">Dates</th><th className="th">Status</th><th className="th">ID</th></tr></thead>
             <tbody>{list.data.invites.map(i => (
               <tr key={i.id} tabIndex={0} className={'row-hover h-12 cursor-pointer ' + (sel === i.id ? 'bg-stone' : '')} onClick={() => setSel(i.id)} onKeyDown={e => e.key === 'Enter' && setSel(i.id)}>
-                <td className="td num">TJ-{i.id}</td><td className="td">{i.guest_name || i.guest_name_hint || '(not filled in)'}{i.long && <span className="meta block">Long stay</span>}</td><td className="td">{STAY[i.stay_option]}</td>
+                <td className="td num">TJ-{i.id}</td><td className="td">{i.guest_name || i.guest_name_hint || '(not filled in)'}{i.long && <span className="meta block">Long stay</span>}{i.overlap_flag && <span className="meta block font-semibold text-gold-text">Overlap: check</span>}</td><td className="td">{STAY[i.stay_option]}</td>
                 <td className="td num">{day(i.check_in)} to {day(i.check_out)}</td><td className="td"><span className={'pill ' + STATUS[i.status][0]}>{STATUS[i.status][1]}</span></td><td className="td">{i.ids_deleted_at ? 'Deleted' : i.files + (i.files === 1 ? ' file' : ' files')}</td></tr>))}</tbody>
           </table></div>)}
       </Panel>
@@ -83,6 +83,12 @@ function Detail({ id, onChanged }: { id: number; onChanged: () => void }) {
   return (
     <div className="mt-4 space-y-4">
       <h2 className="section-title flex flex-wrap items-center gap-2">TJ-{i.id}: {det.name || i.guest_name_hint || 'Guest'} <span className={'pill ' + st[0]}>{st[1]}</span></h2>
+      {det.overlap_flag && (
+        <Panel className="space-y-1 border-l-2 border-l-gold p-4">
+          <h3 className="section-title" role="status">Check for a double booking</h3>
+          <p>{det.overlap_note || 'These dates overlap a booking that is already paid or confirmed.'}</p>
+          <p className="meta">Compare the dates with the website bookings tab and the platform calendars, then decide which stay stands.</p>
+        </Panel>)}
       <Panel className="space-y-3 p-4">
         <Kv rows={[['Stay', STAY[i.stay_option]], ['Dates', day(i.check_in) + ' to ' + day(i.check_out)], ['Booked via', i.channel + (i.agent_code ? ' (' + i.agent_code + ')' : '')], ['Total fee', i.fee_text], ['Deposit', i.deposit_text], ['Payment', i.payment_text], ['Guest link', link]]} />
         <div className="flex flex-wrap gap-2">
@@ -168,7 +174,7 @@ function Web() {
             <tbody>{data.data.bookings.map(b => (
               <tr key={b.id} className="align-top"><td className="td py-2 num">{b.pay_ref || '(link)'}{b.link_token && b.status !== 'paid' && <span className="meta num block break-all">{location.origin + '/pay/?b=' + b.link_token}</span>}</td>
                 <td className="td py-2">{b.guest_name}<span className="meta block">{b.email} {b.phone}</span></td><td className="td py-2">{STAY[b.stay_option]}</td><td className="td py-2 num">{day(b.check_in)} to {day(b.check_out)}</td>
-                <td className="td py-2"><BookingPill status={b.status} />{/CHECK/.test(b.notes || '') && <span className="meta block">Dates clash: check</span>}</td><td className="td py-2 text-right num">{ngn(b.amount)}{b.paid_at && <span className="meta block">{when(b.paid_at)}</span>}</td></tr>))}</tbody></table></div>)}
+                <td className="td py-2"><BookingPill status={b.status} />{/TEST PRICE/.test(b.notes || '') && <span className="meta block">TEST PRICE (preview)</span>}{b.status === 'refund_due' && /CHECK:/.test(b.notes || '') && <span className="meta block">Calendar feed down: check calendars, then confirm or refund</span>}</td><td className="td py-2 text-right num">{ngn(b.amount)}{b.paid_at && <span className="meta block">{when(b.paid_at)}</span>}</td></tr>))}</tbody></table></div>)}
       </Panel>
       <div className="grid gap-4 lg:grid-cols-2">
         <Panel><PanelHead title="Calendar link for Airbnb, Booking.com and Vrbo" />
