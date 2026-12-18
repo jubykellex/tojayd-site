@@ -149,6 +149,6 @@ test('no new forbidden wording in the files this branch touches', () => {
   }
 });
 
-test('the unapproved privacy draft is excluded from deployment (.vercelignore) until J approves it', () => {
-  assert.match(read('.vercelignore'), /^privacy\/$/m);
+test('the privacy notice is deployed: no .vercelignore keeps it out', () => {
+  assert.ok(!require('node:fs').existsSync(require('node:path').join(ROOT, '.vercelignore')) || !/privacy/.test(read('.vercelignore')));
 });
