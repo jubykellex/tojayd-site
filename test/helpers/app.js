@@ -70,4 +70,4 @@ async function login(handler, { password = PASSWORD, ip } = {}) {
   return client;
 }
 
-module.exports = { setup, call, login, cookiesOf, PASSWORD, HOST, ROOT };
+module.exports = { makeDb, setup, call, login, cookiesOf, PASSWORD, HOST, ROOT };

@@ -1,0 +1,217 @@
+import { AlertTriangle, Check, Copy, ExternalLink, RefreshCw, X } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { ApiError, explain, get, post } from '../lib/api'
+import { addDays, day, ngn, STAY, STAY_GUESTS, todayIso } from '../lib/format'
+import type { Check as CheckT, Evaluation, Lead, Session } from '../lib/types'
+import { BookingPill, ErrorLine, Field, PageHeader, Panel, PanelHead, TextField, copyText, useDebounced, useToast } from '../ui'
+
+type Created = { booking: { id: number; token: string; url: string; status: string; holdMinutes: number; chargeNgn: number; includesDeposit: boolean }; evaluation: Evaluation; payment: { mode: 'test' | 'live' | 'off'; ready: boolean } }
+const pct = (bps?: number) => (bps ? bps / 100 + '%' : '0%')
+const first = (n: string) => n.trim().split(/\s+/)[0] || 'there'
+const BIZ = '0707 006 9822'
+
+const TEMPLATES: Record<string, { label: string; build: (c: { name: string; stay: string; a: string; b: string; nights: number; room: string; deposit: string; url: string; charge: string; hold: number }) => string }> = {
+  quote: { label: 'Quote and availability', build: c => `Hello ${first(c.name)}, the ${c.stay} is free from ${c.a} to ${c.b} (${c.nights} nights).\n\nRoom total: ${c.room}\nRefundable deposit: ${c.deposit}, paid separately.\n\nQuiet day and night, with 24/7 solar power. Reply here to go ahead, or call ${BIZ}.` },
+  link: { label: 'Payment link', build: c => `Hello ${first(c.name)}, here is your payment link for the ${c.stay}, ${c.a} to ${c.b}:\n${c.url || '[create the booking first to get the link]'}\n\nAmount: ${c.charge}. We hold the dates for ${Math.round(c.hold / 60 * 10) / 10} hours while you pay. Questions? ${BIZ}.` },
+  confirmed: { label: 'Stay confirmed', build: c => `Hello ${first(c.name)}, your payment has reached us and your stay is confirmed: ${c.stay}, ${c.a} to ${c.b}.\n\nCheck-in is from 2pm and check-out by 11am. We send the address and the self check-in keypad details the day before you arrive.` },
+  before: { label: 'Day before check-in', build: c => `Hello ${first(c.name)}, see you tomorrow. Check-in is from 2pm, with self check-in on a keypad.\n\nAddress: {{address}}\n\nAny problem on the way, message ${BIZ}.` },
+}
+
+export function Booking({ params, session }: { params: URLSearchParams; session: Session }) {
+  const toast = useToast()
+  const leadId = Number(params.get('lead')) || null
+  const [f, setF] = useState({ guestName: '', guestPhone: '', guestEmail: '', stay: 'entire', checkIn: addDays(todayIso(), 14), checkOut: addDays(todayIso(), 17), guests: '2', agentCode: '', custom: false, customRoomTotalNgn: '', minNightsOverrideReason: '', floorOverrideReason: '', holdMinutes: '120', includeDeposit: false })
+  const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => setF(s => ({ ...s, [k]: e.target.type === 'checkbox' ? (e.target as HTMLInputElement).checked : e.target.value }))
+  const [ev, setEv] = useState<Evaluation | null>(null); const [evErr, setEvErr] = useState<string>()
+  const [created, setCreated] = useState<Created | null>(null); const [err, setErr] = useState<string>(); const [busy, setBusy] = useState(false)
+  const [paid, setPaid] = useState<boolean | null>(null)
+
+  // Prefill from a lead record.
+  useEffect(() => { if (!leadId) return
+    get<{ record: Lead }>(`action=crm_record&type=lead&id=${leadId}`).then(r => setF(s => ({ ...s, guestName: r.record.contact?.name ?? s.guestName, guestPhone: r.record.contact?.phone ?? '', guestEmail: r.record.contact?.email ?? '' }))).catch(() => {})
+  }, [leadId])
+
+  const payload = useMemo(() => ({
+    stay: f.stay, checkIn: f.checkIn, checkOut: f.checkOut, guests: Number(f.guests) || 1, guestPhone: f.guestPhone, guestEmail: f.guestEmail, agentCode: f.agentCode.trim(),
+    customRoomTotalNgn: f.custom && f.customRoomTotalNgn ? Number(f.customRoomTotalNgn) : null, floorOverrideReason: f.floorOverrideReason, minNightsOverrideReason: f.minNightsOverrideReason,
+  }), [f.stay, f.checkIn, f.checkOut, f.guests, f.guestPhone, f.guestEmail, f.agentCode, f.custom, f.customRoomTotalNgn, f.floorOverrideReason, f.minNightsOverrideReason])
+  const debounced = useDebounced(payload, 350)
+  useEffect(() => {
+    let live = true; setEvErr(undefined)
+    post<{ evaluation: Evaluation }>({ action: 'quote_calc', ...debounced }).then(r => live && setEv(r.evaluation), x => live && setEvErr(explain(x)))
+    return () => { live = false }
+  }, [debounced])
+
+  async function create(e: React.FormEvent) {
+    e.preventDefault(); setBusy(true); setErr(undefined)
+    try {
+      const r = await post<Created>({ action: 'manual_booking_create', ...payload, guestName: f.guestName, holdMinutes: Number(f.holdMinutes) || 120, includeDeposit: f.includeDeposit, leadId })
+      setCreated(r); setPaid(false); toast('Booking held and payment link ready')
+      setTimeout(() => document.getElementById('paylink')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50)
+    } catch (x) { setErr(explain(x)); if (x instanceof ApiError && x.data.evaluation) setEv(x.data.evaluation) } finally { setBusy(false) }
+  }
+  async function refreshStatus() { if (!created) return; try { const r = await get<{ paid: boolean }>(`action=booking_status&id=${created.booking.id}`); setPaid(r.paid); toast(r.paid ? 'Paid' : 'Not paid yet') } catch (x) { toast(explain(x), 'bad') } }
+
+  const blocking = ev?.blocking ?? []
+  const canCreate = !!ev?.canSave && f.guestName.trim().length >= 2 && !busy && !created
+  const shortStay = (ev?.needsMinNightsReason) || ev?.minNightsOverridden
+
+  return (
+    <>
+      <PageHeader title="Manual booking" sub={leadId ? 'Details filled from the lead.' : 'Quote, hold the dates, send a payment link and open WhatsApp.'} />
+      <div className="grid items-start gap-4 lg:grid-cols-[1fr_380px]">
+        <form onSubmit={create} className="space-y-4">
+          <Panel><PanelHead title="Guest" />
+            <div className="grid gap-4 p-4 sm:grid-cols-2">
+              <TextField label="Guest name" value={f.guestName} onChange={set('guestName')} required />
+              <TextField label="WhatsApp or phone" value={f.guestPhone} onChange={set('guestPhone')} placeholder="+234 800 000 0001" />
+              <TextField label="Email (optional)" type="email" value={f.guestEmail} onChange={set('guestEmail')} />
+              <TextField label="Agent code (optional)" value={f.agentCode} onChange={set('agentCode')} hint="Adds commission on the room rate only." />
+            </div>
+          </Panel>
+          <Panel><PanelHead title="Stay" />
+            <div className="grid gap-4 p-4 sm:grid-cols-2">
+              <Field label="Stay">{id => <select id={id} className="input" value={f.stay} onChange={set('stay')}>{Object.entries(STAY).map(([k, v]) => <option key={k} value={k}>{v}, sleeps {STAY_GUESTS[k]}</option>)}</select>}</Field>
+              <TextField label="Guests" type="number" min={1} max={STAY_GUESTS[f.stay]} value={f.guests} onChange={set('guests')} />
+              <TextField label="Check-in" type="date" value={f.checkIn} onChange={set('checkIn')} required />
+              <TextField label="Check-out" type="date" value={f.checkOut} onChange={set('checkOut')} min={addDays(f.checkIn, 1)} required />
+            </div>
+            {shortStay && <div className="border-t border-line p-4"><Field label="Reason for a stay under 2 nights" hint="The minimum is 2 nights on every date and channel. The reason is kept with the booking.">{id => <textarea id={id} className="input" value={f.minNightsOverrideReason} onChange={set('minNightsOverrideReason')} maxLength={300} />}</Field></div>}
+          </Panel>
+          <Panel><PanelHead title="Price" />
+            <div className="space-y-4 p-4">
+              <label className="flex items-center gap-2"><input type="checkbox" checked={f.custom} onChange={set('custom')} />Set a custom room price for this stay</label>
+              {f.custom && <TextField label="Agreed room total in naira" type="number" min={1000} step={1} value={f.customRoomTotalNgn} onChange={set('customRoomTotalNgn')} hint="For the whole stay, without the deposit." />}
+              {ev?.floorBreach && (
+                <div role="alert" className="rounded-[8px] border border-warn-fg/30 bg-warn-bg p-3 text-warn-fg">
+                  <p className="flex items-center gap-2 font-semibold"><AlertTriangle size={16} strokeWidth={1.5} />Below the {ngn(ev.floorNgn)} net nightly floor</p>
+                  <p className="mt-1">After commission this stay nets <span className="num">{ngn(ev.effectiveNetNightlyNgn)}</span> a night. You can still save it with a reason.</p>
+                  <div className="mt-3 text-ink"><Field label="Reason (required)">{id => <textarea id={id} className="input" value={f.floorOverrideReason} onChange={set('floorOverrideReason')} maxLength={300} />}</Field></div>
+                </div>)}
+              <div className="grid gap-4 sm:grid-cols-2">
+                <TextField label="Hold the dates for (minutes)" type="number" min={15} max={10080} value={f.holdMinutes} onChange={set('holdMinutes')} />
+                <label className="flex items-center gap-2 self-end pb-1.5"><input type="checkbox" checked={f.includeDeposit} onChange={set('includeDeposit')} />Include the deposit in the payment link</label>
+              </div>
+            </div>
+          </Panel>
+          <ErrorLine msg={err} />
+          <div className="flex flex-wrap items-center gap-3">
+            <button className="btn btn-primary" disabled={!canCreate}>{busy ? 'Holding dates' : 'Hold dates and create payment link'}</button>
+            {!canCreate && !created && blocking.length > 0 && <span className="meta">{blocking[0] === 'floor_reason_required' ? 'Add the floor reason to continue.' : blocking[0] === 'min_nights' ? 'Add a reason for a stay under 2 nights.' : 'Check the details.'}</span>}
+            {created && <button type="button" className="btn" onClick={() => { setCreated(null); setPaid(null) }}>Start another</button>}
+          </div>
+
+          {created && <PayLink created={created} paid={paid} onRefresh={refreshStatus} />}
+          <Composer id="compose" f={f} ev={ev} created={created} leadId={leadId} autoOpen={params.get('compose') === '1'} />
+        </form>
+
+        <aside className="lg:sticky lg:top-6" aria-label="Quote">
+          <Panel>
+            <PanelHead title="Quote and commission" />
+            {evErr ? <div className="p-4"><ErrorLine msg={evErr} /></div> : !ev ? <p className="p-4 text-ink-3">Calculating</p> : !ev.ok ? (
+              <p className="p-4 text-ink-2">{ev.blocking[0] === 'min_nights' ? 'One night is under the 2-night minimum.' : ev.error === 'too_many_guests' ? 'Too many guests for this stay.' : 'Check the stay and dates.'}</p>
+            ) : <Ledger ev={ev} />}
+          </Panel>
+        </aside>
+      </div>
+      <p className="meta mt-6">Payments: {session.payments === 'off' ? 'Paystack is not configured here, so the link will not take payment.' : session.payments === 'test' ? 'Paystack test mode.' : 'Paystack live mode.'}</p>
+    </>
+  )
+}
+
+function Ledger({ ev }: { ev: Evaluation }) {
+  const Row = ({ k, v, strong, mono = true }: { k: string; v: string; strong?: boolean; mono?: boolean }) => <div className={'flex items-baseline justify-between gap-3 py-1.5 ' + (strong ? 'font-semibold' : '')}><dt className="text-ink-2">{k}</dt><dd className={mono ? 'num' : ''}>{v}</dd></div>
+  const room = ev.floorApplies && ev.floorBreach
+  return (
+    <dl className="divide-y divide-line px-4 py-2">
+      <div className="py-2">{ev.lines?.map((l, i) => <Row key={i} k={`${l.count} ${l.count === 1 ? 'night' : 'nights'}, ${l.label}`} v={ngn(l.ngn * l.count)} />)}{ev.discountPct ? <Row k={ev.discountLabel || 'Long-stay discount'} v={`−${ev.discountPct * 100}%`} /> : null}</div>
+      <Row k="Rate card room total" v={ngn(ev.listRoomTotalNgn)} />
+      {ev.customPrice && <Row k="Agreed room total" v={ngn(ev.agreedRoomTotalNgn)} strong />}
+      <Row k={`Agent commission, ${pct(ev.commissionRateBps)}${ev.repeatGuest ? ' (repeat guest)' : ''}`} v={ev.commissionRateBps ? '−' + ngn(ev.commissionNgn) : 'No agent'} />
+      <Row k="Net room total to Tojayd" v={ngn(ev.netRoomTotalNgn)} strong />
+      <div className="py-2">
+        <div className={'flex items-center justify-between gap-3 rounded-[8px] px-3 py-2 ' + (room ? 'bg-warn-bg text-warn-fg' : ev.floorApplies ? 'bg-ok-bg text-ok-fg' : 'bg-stone')}>
+          <span className="flex items-center gap-2 font-medium">{room ? <AlertTriangle size={16} strokeWidth={1.5} /> : <Check size={16} strokeWidth={1.5} />}Net per night</span>
+          <span className="num font-semibold">{ngn(ev.effectiveNetNightlyNgn)}</span>
+        </div>
+        <p className="hint">{ev.floorApplies ? `Floor for the entire home: ${ngn(ev.floorNgn)} a night, after commission.` : 'The net floor applies to the entire home.'}</p>
+      </div>
+      <Row k="Refundable deposit, paid separately" v={ngn(ev.depositNgn)} />
+      <p className="meta py-2">Commission is worked out on the room rate only, never the deposit.</p>
+    </dl>
+  )
+}
+
+function PayLink({ created, paid, onRefresh }: { created: Created; paid: boolean | null; onRefresh: () => void }) {
+  const toast = useToast(); const m = created.payment.mode
+  return (
+    <Panel>
+      <div id="paylink" />
+      <PanelHead title="Payment link" right={<BookingPill status={paid ? 'paid' : 'pending_payment'} />} />
+      <div className="space-y-3 p-4">
+        {m === 'off' && <p role="alert" className="rounded-[8px] bg-warn-bg p-3 text-warn-fg">Paystack is not configured on this environment. The booking is saved, but this link will not take payment.</p>}
+        {m === 'test' && <p className="rounded-[8px] bg-info-bg p-3 text-info-fg">Paystack test mode: no real money moves.</p>}
+        <div className="flex flex-wrap items-center gap-2">
+          <input readOnly aria-label="Payment link" className="input num min-w-0 flex-1" value={created.booking.url} onFocus={e => e.currentTarget.select()} />
+          <button type="button" className="btn" onClick={async () => { await copyText(created.booking.url); toast('Link copied') }}><Copy size={16} strokeWidth={1.5} />Copy</button>
+          <a className="btn" href={created.booking.url} target="_blank" rel="noopener noreferrer"><ExternalLink size={16} strokeWidth={1.5} />Open</a>
+          <button type="button" className="btn" onClick={onRefresh}><RefreshCw size={16} strokeWidth={1.5} />Check payment</button>
+        </div>
+        <p className="meta">The guest pays <span className="num">{ngn(created.booking.chargeNgn)}</span>{created.booking.includesDeposit ? ' (room and deposit)' : ' (room only; the deposit is paid separately)'}. Dates held for {created.booking.holdMinutes} minutes.</p>
+      </div>
+    </Panel>
+  )
+}
+
+function Composer({ id, f, ev, created, leadId, autoOpen }: { id: string; f: { guestName: string; guestPhone: string; stay: string; checkIn: string; checkOut: string }; ev: Evaluation | null; created: Created | null; leadId: number | null; autoOpen: boolean }) {
+  const toast = useToast()
+  const [tpl, setTpl] = useState(created ? 'link' : 'quote'); const [text, setText] = useState(''); const [edited, setEdited] = useState(false)
+  const [checks, setChecks] = useState<CheckT[]>([]); const [opened, setOpened] = useState(false); const [err, setErr] = useState<string>()
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => { if (autoOpen) ref.current?.scrollIntoView({ behavior: 'smooth' }) }, [autoOpen])
+  useEffect(() => { if (created) setTpl('link') }, [created])
+  const ctx = { name: f.guestName, stay: STAY[f.stay], a: day(f.checkIn), b: day(f.checkOut), nights: ev?.nights ?? 0, room: ngn(ev?.agreedRoomTotalNgn), deposit: ngn(ev?.depositNgn), url: created?.booking.url ?? '', charge: ngn(created?.booking.chargeNgn ?? ev?.agreedRoomTotalNgn), hold: created?.booking.holdMinutes ?? 120 }
+  const built = TEMPLATES[tpl].build(ctx)
+  const ctxKey = JSON.stringify(ctx) + tpl
+  useEffect(() => { if (!edited) setText(built) }, [ctxKey, edited]) // eslint-disable-line react-hooks/exhaustive-deps
+  const d = useDebounced({ text, id: created?.booking.id }, 350)
+  useEffect(() => { let live = true; if (!d.text) { setChecks([]); return }
+    post<{ checks: CheckT[] }>({ action: 'compliance_check', text: d.text, bookingId: d.id }).then(r => live && setChecks(r.checks), () => live && setChecks([])); return () => { live = false } }, [d])
+  const allOk = checks.length > 0 && checks.every(c => c.ok)
+  const hasPhone = f.guestPhone.trim().length > 6
+
+  async function openWa() {
+    setErr(undefined)
+    try {
+      const r = await post<{ url: string; checks: CheckT[] }>({ action: 'whatsapp_handoff', text, phone: f.guestPhone, bookingId: created?.booking.id, leadId })
+      setChecks(r.checks); setOpened(true); window.open(r.url, '_blank', 'noopener,noreferrer')
+    } catch (x) { setErr(explain(x)); if (x instanceof ApiError && x.data.checks) setChecks(x.data.checks) }
+  }
+  async function markSent() { try { await post({ action: 'whatsapp_mark_sent', leadId, bookingId: leadId ? undefined : created?.booking.id }); toast('Marked as sent'); setOpened(false) } catch (x) { toast(explain(x), 'bad') } }
+
+  return (
+    <div ref={ref}>
+      <Panel>
+        <div id={id} />
+        <PanelHead title="WhatsApp message" right={<span className="meta">Opens WhatsApp. You press Send.</span>} />
+        <div className="space-y-3 p-4">
+          <div className="flex flex-wrap gap-2" role="group" aria-label="Template">
+            {Object.entries(TEMPLATES).map(([k, t]) => <button type="button" key={k} aria-pressed={tpl === k} onClick={() => { setTpl(k); setEdited(false) }} className={'btn ' + (tpl === k ? 'bg-ink text-on-ink hover:bg-ink' : '')}>{t.label}</button>)}
+          </div>
+          <Field label="Message">{fid => <textarea id={fid} className="input min-h-40" value={text} onChange={e => { setText(e.target.value); setEdited(true) }} maxLength={4000} />}</Field>
+          <ul className="flex flex-wrap gap-2" aria-label="Checks before opening">
+            {checks.map(c => <li key={c.code} className={'pill gap-1 ' + (c.ok ? 'pill-ok' : 'pill-bad')}>{c.ok ? <Check size={12} strokeWidth={2} /> : <X size={12} strokeWidth={2} />}{c.label}</li>)}
+          </ul>
+          <ErrorLine msg={err} />
+          <div className="flex flex-wrap items-center gap-2">
+            <button type="button" className="btn btn-primary" disabled={!allOk || !hasPhone} onClick={openWa}>Open in WhatsApp</button>
+            {opened && <button type="button" className="btn" onClick={markSent}>Mark as sent</button>}
+            {!hasPhone && <span className="meta">Add the guest’s phone number first.</span>}
+            {hasPhone && !allOk && checks.length > 0 && <span className="meta">Fix the red checks to enable the button.</span>}
+          </div>
+          {opened && <p className="meta">Logged as opened, not sent. Press Send in WhatsApp, then mark it as sent here.</p>}
+        </div>
+      </Panel>
+    </div>
+  )
+}
