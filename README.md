@@ -16,3 +16,46 @@ Licensed under the Unsplash License (free for commercial use, no permission need
 ## Guest reviews
 
 Add real reviews to `REVIEWS` in `config.js`, word for word and with the guest's permission. The "What guests say" block on the home page and every stay page stays hidden while the list is empty.
+
+## Database migrations and the Postgres integration test
+
+Production deploy order, prechecks, locking notes, smoke checks and rollback SQL: **`docs/deploy-runbook-booking-safety.md`**. Every migration has a rollback in `db/rollbacks/`.
+
+`db/migrations/*.sql` are applied by hand by the owner (Neon console), preview branch first, production only with J's approval. They are all safe to re-run.
+Run `db/precheck_bookings_overlap.sql` (read-only) before `2026-12-17_bookings_no_overlap.sql`, which needs the `btree_gist` extension and must be applied **before or with** the code deploy:
+the code refuses checkout and payment confirmation (503 `booking_unavailable`) while that constraint is missing. The other migrations are optional for the code to run but should all be applied.
+Apply in the order given in the runbook (overlap constraint, pay-refs, guest-invite index, refund-alert, alert-leases, confirmation-sent). `2026-12-17b_guest_invites_unique_booking.sql` has a read-only duplicate check in its header; `2026-12-17b_alert_leases.sql` documents the 10-minute alert lease; `2026-12-17c_confirmation_sent.sql` marks existing paid bookings as already confirmed so deploying re-sends nothing.
+With a Neon pooled connection string the integration test sets `search_path` per transaction (`SET LOCAL`), because the pooler resets session settings and rejects it as a startup option.
+
+`npm run test:integration` runs real concurrency tests against Postgres. It is not part of `npm test`. Point it at a throwaway Neon branch, never production:
+`TEST_DATABASE_URL="..." TEST_DB_BRANCH_OK=1 npm run test:integration`. It works in its own temporary schema and drops it afterwards. Without the URL it skips.
+Before it writes anything it refuses if the URL equals `DATABASE_URL`, if the host is the production Neon endpoint, or if the server reports the production endpoint or branch id or cannot prove it is not production (a local Postgres needs `TEST_DB_ALLOW_NON_NEON=1`). It never prints the URL.
+
+## End-to-end tests (Playwright)
+
+Browser tests of the booking page on a phone-sized viewport (Pixel 7, Chromium). They cover the quote, the fail-closed checkout, the nightly-floor refusal, the Paystack redirect and the "not confirmed" page. **Paystack is always mocked**: every `/api/**` call and every Paystack host is intercepted, and a test fails if any request escapes the mocks. Nothing here touches a database or takes a payment.
+
+Locally:
+
+```sh
+npm install
+npx playwright install chromium
+npm run test:e2e
+```
+
+This starts a small static server (`e2e/static-server.js`) on port 4173 and runs the specs in `e2e/`. `npm test` (the unit tests) is separate and does not run these.
+
+Against the pull request preview, set `BASE_URL` to the preview host (no trailing path):
+
+```sh
+BASE_URL=https://<preview-host> npm run test:e2e
+```
+
+If the preview is protected by Vercel, there are two ways in:
+
+1. A Vercel share link, opened once in a browser. That sets a cookie in your own browser, so it is for the manual test plan; the Playwright browser does not share it. Do not commit the link or paste it into chat.
+2. The automation bypass secret, which is what the Playwright run needs. Read it from your shell and never commit it:
+   `VERCEL_AUTOMATION_BYPASS_SECRET="..." BASE_URL=https://<preview-host> npm run test:e2e`
+   The tests send it as the `x-vercel-protection-bypass` header to the preview host only.
+
+Previews use a preview database, and the tests never reach it or Paystack. The manual ₦1,000 test booking is in `docs/test-plan-booking.md`.
