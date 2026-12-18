@@ -304,6 +304,21 @@ test('L5: the refund alert is claimed once in the database', opts, async () => {
   assert.ok((await pool.query('SELECT refund_alert_sent_at FROM bookings WHERE id = $1', [a.id])).rows[0].refund_alert_sent_at);
 });
 
+// ---- N5: rollbacks run twice without error, remove what the migrations added, and the migrations apply again afterwards ----
+test('N5: every rollback is re-runnable, undoes its migration, and the migrations can be applied again', opts, async () => {
+  const ORDER = ['2026-12-17_bookings_no_overlap', '2026-12-17_booking_pay_refs', '2026-12-17b_guest_invites_unique_booking',
+    '2026-12-17_refund_alert_sent', '2026-12-17b_alert_leases', '2026-12-17c_confirmation_sent'];
+  const read = (dir, f) => fs.readFileSync(path.join(ROOT, 'db', dir, f), 'utf8');
+  for (const m of ORDER.slice().reverse()) { const sql = read('rollbacks', m + '.rollback.sql'); await pool.query(sql); await pool.query(sql); }
+  const has = async sqlText => (await pool.query(sqlText)).rows.length;
+  assert.equal(await has(`SELECT 1 FROM pg_constraint WHERE conname = 'bookings_no_overlap'`), 0);
+  assert.equal(await has(`SELECT to_regclass('booking_pay_refs') AS t WHERE to_regclass('booking_pay_refs') IS NOT NULL`), 0);
+  assert.equal(await has(`SELECT 1 FROM pg_indexes WHERE indexname = 'guest_invites_booking_unique' AND schemaname = current_schema()`), 0);
+  assert.equal(await has(`SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'bookings' AND column_name IN ('refund_alert_sent_at','refund_alert_done_at','confirmation_sent_at','confirmation_done_at')`), 0);
+  for (const m of ORDER) await pool.query(read('migrations', m + '.sql'));   // restore for the tests that follow
+  assert.equal(await has(`SELECT 1 FROM pg_constraint WHERE conname = 'bookings_no_overlap'`), 1);
+});
+
 // ---- empty-feed guard: the site_settings state and alert lease against real SQL ----
 test('empty feed: nights are saved under a hashed key, a cold instance sees the feed as suspect, and the alert goes out once across instances', opts, async () => {
   const FEED = 'https://feed.test/integration.ics', n1 = shift(new Date().toISOString().slice(0, 10), 30), n2 = shift(n1, 2);
