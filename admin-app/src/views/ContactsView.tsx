@@ -90,10 +90,15 @@ export function Contacts() {
           : leads.loading && !leads.data ? <Skeleton rows={6} />
           : rows.length === 0 ? <Empty title="No leads match">Change the filters, or add the first lead.<div className="mt-3"><button className="btn btn-primary" onClick={() => setOpen(true)}>New lead</button></div></Empty>
           : (<>
-            <CardList label="Leads">{rows.map(r => { const l = r.original; const on = (id: string) => vis[id] !== false; return (
+            <CardList label="Leads">{rows.map(r => { const l = r.original; const on = (id: string) => vis[id] !== false
+              // Title follows the Organisation column. Hidden: the contact name leads (and is not repeated below); no contact name: a plain lead number, so the card is always identifiable.
+              const orgTitle = on('organisation'); const title = orgTitle ? (l.organisation?.name || '—') : (l.contact?.name || 'Lead ' + l.id)
+              const contactIsTitle = !orgTitle && !!l.contact?.name; const showContact = on('contact') && !contactIsTitle && !!l.contact?.name
+              const showPhone = on('contact') && !!l.contact?.phone
+              return (
               <RecordCard key={r.id} onOpen={() => go('record/lead/' + l.id)}>
-                <div className="flex items-start justify-between gap-3"><span className="min-w-0 font-medium">{l.organisation?.name || '—'}</span>{on('stage') && <StagePill stage={l.stage} />}</div>
-                {on('contact') && <div className="mt-0.5">{l.contact?.name}{l.contact?.phone && <span className="meta num block">{l.contact.phone}</span>}</div>}
+                <div className="flex items-start justify-between gap-3"><span className="min-w-0 font-medium">{title}</span>{on('stage') && <StagePill stage={l.stage} />}</div>
+                {(showContact || showPhone) && <div className="mt-0.5">{showContact && l.contact?.name}{showPhone && <span className={'meta num ' + (showContact ? 'block' : '')}>{l.contact!.phone}</span>}</div>}
                 <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
                   {on('priority') && <PriorityPill p={l.priority} />}
                   {on('segment') && <span className="meta">{SEGMENTS[l.segment] || 'Segment not set'}</span>}
