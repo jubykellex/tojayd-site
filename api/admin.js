@@ -1,28 +1,61 @@
-// Owner side. Every request needs the header x-admin-key = ADMIN_PASSWORD.
-// GET  /api/admin/?action=list                 -> recent invites
-// GET  /api/admin/?action=get&id=N             -> one invite with answers and file list
-// GET  /api/admin/?action=file&id=N            -> one uploaded file (binary)
-// GET  /api/admin/?action=bookings             -> website bookings and the calendar link for the platforms
-// POST /api/admin/ {action:'paylink', stay, checkIn, checkOut, name, amountNgn, note} -> payment link for an agreed amount
-// POST /api/admin/ {action:'create', ...}      -> new booking link
-// POST /api/admin/ {action:'countersign', id, name}
-// POST /api/admin/ {action:'delete_ids', id}
-// POST /api/admin/ {action:'cancel', id}
+// Owner side of /api/admin. Sign-in is a POST {action:'login', password}; after that a signed HttpOnly cookie (tjd_admin_session)
+// identifies the owner and every state-changing POST also needs the x-csrf-token header (double-submit with the tjd_csrf cookie) and a same-origin Origin.
+// There is no x-admin-key header any more. Portal modules live in ./_lib/portal/.
+//
+// GET  ?action=session | dashboard | crm_stages | crm_leads | crm_contacts | crm_record | crm_saved_views | calendar_feed | booking_status
+// GET  ?action=list | get&id=N | file&id=N | bookings          (guest registrations, unchanged)
+// POST {action:'login'|'logout'}
+// POST {action:'crm_lead_create'|'crm_lead_update'|'crm_stage_update'|'crm_touch_add'|'crm_saved_view_save'|'crm_saved_view_delete'}
+// POST {action:'calendar_block_create'|'calendar_block_release'|'quote_calc'|'manual_booking_create'|'compliance_check'|'whatsapp_handoff'|'whatsapp_mark_sent'}
+// POST {action:'paylink'|'create'|'countersign'|'delete_ids'|'cancel'|'test_email'}   (unchanged)
 'use strict';
 const S = require('./_lib/server');
 const G = require('./_lib/guest');
 const A = require('./_lib/agreement');
+const AUTH = require('./_lib/portal/auth');
+const ROUTES = require('./_lib/portal/router');
+const { HttpError } = require('./_lib/portal/util');
 
 module.exports = S.handler(async (req, res, q) => {
-  if (!process.env.ADMIN_PASSWORD) return S.fail(res, 503, 'admin_not_configured');
-  if (!(await S.isAdmin(req))) return S.fail(res, 401, 'wrong_password');
-  const qs = S.query(req), id = parseInt(qs.get('id') || S.body(req).id, 10) || 0;
+  res.setHeader('Cache-Control', 'private, no-store');
+  res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+  if (!AUTH.configured()) return S.fail(res, 503, 'admin_not_configured');
+  if (req.method !== 'GET' && req.method !== 'POST') return S.fail(res, 405, 'method');
+  const qs = S.query(req), b = req.method === 'POST' ? S.body(req) : {}, id = parseInt(qs.get('id') || b.id, 10) || 0;
+
+  // Sign-in is the only request that needs no session.
+  if (req.method === 'POST' && b.action === 'login') {
+    const r = await AUTH.login(q, req, res, b);
+    return S.send(res, r.status, r.body);
+  }
+  const session = await AUTH.verify(q, req, res);
+  if (!session) return S.fail(res, 401, 'unauthorized');
+  if (req.method === 'POST') {
+    const bad = AUTH.checkStateChange(req, session);
+    if (bad) return S.fail(res, bad.status, bad.error);
+    if (b.action === 'logout') { await AUTH.logout(q, session, res); return S.send(res, 200, { ok: true }); }
+  }
+
+  // Portal actions (CRM, calendar, quotes, manual bookings, compliance). Errors carry their own status.
+  const action = req.method === 'GET' ? qs.get('action') : b.action;
+  const portal = (req.method === 'GET' ? ROUTES.GET : ROUTES.POST)[action];
+  if (portal) {
+    try {
+      const host = String(req.headers['x-forwarded-host'] || req.headers.host || 'tojaydlagos.com').split(',')[0].trim();
+      const [status, out] = await portal({ q, req, qs, b, actor: 'owner', host });
+      return S.send(res, status, out);
+    } catch (e) {
+      if (e instanceof HttpError) return S.send(res, e.status, { error: e.code, ...e.extra });
+      if (e && (e.code === '42P01' || e.code === '3F000')) return S.fail(res, 503, 'portal_not_migrated');
+      if (e && e.code === '23P01') return S.fail(res, 409, 'overlap');
+      throw e;
+    }
+  }
 
   if (req.method === 'GET') {
-    const action = qs.get('action');
     if (action === 'list') {
       const rows = await q(`SELECT i.id, i.token, i.stay_option, i.channel, i.check_in, i.check_out, i.status, i.created_by, i.guest_name_hint,
-        i.details->>'name' AS guest_name, i.signed_at, i.owner_signed_at, i.ids_deleted_at, i.created_at,
+        i.details->>'name' AS guest_name, coalesce((i.details->>'overlap_flag') = 'true', false) AS overlap_flag, i.signed_at, i.owner_signed_at, i.ids_deleted_at, i.created_at,
         (SELECT count(*) FROM guest_files f WHERE f.invite_id = i.id)::int AS files
         FROM guest_invites i ORDER BY i.created_at DESC LIMIT 200`);
       return S.send(res, 200, { invites: rows.map(r => ({ ...r, check_in: G.iso(r.check_in), check_out: G.iso(r.check_out), long: A.isLongStay(G.iso(r.check_in), G.iso(r.check_out)) })) });
@@ -43,15 +76,12 @@ module.exports = S.handler(async (req, res, q) => {
     }
     if (action === 'bookings') {
       const rows = await q(`SELECT id, link_token, stay_option, guest_name, email, phone, check_in::text AS check_in, check_out::text AS check_out, guests, amount, status, pay_ref, paid_at, notes
-        FROM bookings WHERE channel = 'website' AND status IN ('paid','pending_payment','payment_link') ORDER BY check_in DESC LIMIT 100`);
+        FROM bookings WHERE channel = 'website' AND status IN ('paid','pending_payment','payment_link','refund_due') ORDER BY check_in DESC LIMIT 100`);
       const host = String(req.headers['x-forwarded-host'] || req.headers.host || 'tojaydlagos.com');
       return S.send(res, 200, { bookings: rows, calendar: 'https://' + host + '/api/availability/?ics=' + await require('./_lib/booking').calKey(q) });
     }
     return S.fail(res, 400, 'bad_action');
   }
-
-  if (req.method !== 'POST') return S.fail(res, 405, 'method');
-  const b = S.body(req);
 
   if (b.action === 'create') {
     const stay = S.str(b.stay, 10), checkIn = S.str(b.checkIn, 10), checkOut = S.str(b.checkOut, 10);

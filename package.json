@@ -2,9 +2,21 @@
   "name": "tojayd-site",
   "private": true,
   "description": "tojaydlagos.com: static site plus /api functions for guest registration",
-  "engines": { "node": ">=20" },
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "test:integration": "node --test --test-concurrency=1 test/integration/*.pg.test.js",
+    "test:e2e": "playwright test"
+  },
   "dependencies": {
     "@neondatabase/serverless": "^1.2.2",
     "pdf-lib": "^1.17.1"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.6.3",
+    "@playwright/test": "^1.66.0",
+    "pg": "^8.23.1"
   }
 }

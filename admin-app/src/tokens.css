@@ -1,0 +1,99 @@
+/* Hallmark: TOJAYD admin. Warm ivory ledger, stone rail, ink type, brass hairlines. Plum lives in the logo image only.
+   Colour values are DESIGN.md section 3, character for character. */
+@import 'tailwindcss';
+/* Montserrat and Cormorant Garamond are the site's own files in /fonts/ (declared in index.html). JetBrains Mono ships with the build, latin only. */
+@font-face { font-family: 'JetBrains Mono Variable'; font-style: normal; font-display: swap; font-weight: 100 800; src: url('@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-wght-normal.woff2') format('woff2-variations'); }
+
+:root {
+  /* Brand logo only. Nothing in this stylesheet or the components reads it: the logo is an image. */
+  --brand-plum-logo: #3A2148;
+}
+
+@theme {
+  --color-ivory: #F6F1E8;        /* bg-canvas */
+  --color-stone: #EFE8DC;        /* bg-sidebar */
+  --color-raised: #FFFDF8;       /* bg-surface */
+  --color-subtle: #F2ECE1;       /* bg-subtle: table hover, subtle inputs */
+  --color-stone-2: #E3D9C8;      /* bg-stone: active and selected quiet tint */
+  --color-ink: #1C1A22;
+  --color-ink-2: #45414D;
+  --color-ink-3: #5F5A66;
+  --color-on-ink: #F6F1E8;
+  --color-gold: #B08D57;         /* line-gold and accent rules */
+  --color-gold-text: #7A5A2B;
+  --color-line: rgb(28 26 34 / 0.12);
+  --color-line-strong: rgb(28 26 34 / 0.22);
+  --color-ok-bg: #E7F0E9;   --color-ok-fg: #1F5A34;
+  --color-warn-bg: #F6ECD7; --color-warn-fg: #7A5316;
+  --color-bad-bg: #F5E4E1;  --color-bad-fg: #8A2B1E;
+  --color-info-bg: #E8EDF2; --color-info-fg: #2B4865;
+  --color-neutral-bg: #ECE6DA; --color-neutral-fg: #45414D;
+  --font-sans: 'Montserrat', system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif;
+  --font-serif: 'Cormorant Garamond', Georgia, 'Times New Roman', serif;
+  --font-mono: 'JetBrains Mono Variable', ui-monospace, 'SF Mono', Menlo, monospace;
+  --radius-panel: 12px; --radius-card: 10px; --radius-control: 8px; --radius-chip: 6px;
+  --shadow-float: 0 4px 16px rgb(28 26 34 / 0.08);
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@layer base {
+:root { color-scheme: light; }
+html, body, #root { height: 100%; }
+body { margin: 0; background: var(--color-ivory); color: var(--color-ink); font: 400 13px/20px var(--font-sans); -webkit-font-smoothing: antialiased; overflow-x: clip; }
+h1, h2, h3, h4, p { margin: 0; }
+button { font: inherit; color: inherit; }
+input[type='checkbox'], input[type='radio'] { accent-color: var(--color-ink); width: 16px; height: 16px; }
+/* focus-visible: 2px ring in gold-text with a 2px offset, instant (DESIGN.md section 6) */
+:focus-visible { outline: 2px solid var(--color-gold-text); outline-offset: 2px; }
+}
+.page-title { font: 600 22px/28px var(--font-serif); }
+.section-title { font: 600 15px/22px var(--font-sans); }
+.meta { font: 500 12px/16px var(--font-sans); color: var(--color-ink-3); }
+
+@layer components {
+  .num { font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: 12px; letter-spacing: 0; }
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 32px; padding: 0 12px; border-radius: var(--radius-control); border: 1px solid var(--color-line-strong); background: var(--color-raised); font-weight: 500; cursor: pointer; transition: background-color 150ms var(--ease-out), border-color 150ms var(--ease-out); white-space: nowrap; }
+  .btn:hover:not(:disabled) { background: var(--color-stone); }
+  .btn:active:not(:disabled) { background: var(--color-stone-2); }
+  .btn:disabled { opacity: .45; cursor: not-allowed; }
+  .btn-primary { background: var(--color-ink); color: var(--color-on-ink); border-color: var(--color-ink); }
+  .btn-primary:hover:not(:disabled) { background: color-mix(in srgb, var(--color-ink), var(--color-on-ink) 14%); }
+  .btn-primary:active:not(:disabled) { background: color-mix(in srgb, var(--color-ink), var(--color-on-ink) 22%); }
+  .btn-quiet { border-color: transparent; background: transparent; }
+  .btn-icon { min-width: 32px; padding: 0; }
+  .input { width: 100%; min-height: 32px; padding: 5px 10px; border-radius: var(--radius-control); border: 1px solid var(--color-line-strong); background: var(--color-raised); color: var(--color-ink); transition: border-color 150ms var(--ease-out); }
+  .input:hover { border-color: color-mix(in srgb, var(--color-ink) 40%, transparent); }
+  .input:disabled { opacity: .45; }
+  textarea.input { min-height: 72px; resize: vertical; }
+  .label { display: block; margin-bottom: 4px; font-weight: 500; color: var(--color-ink-2); }
+  .hint { margin-top: 4px; color: var(--color-ink-3); font-size: 12px; line-height: 16px; }
+  .err-text { color: var(--color-bad-fg); }
+  .panel { background: var(--color-raised); border: 1px solid var(--color-line); border-radius: var(--radius-panel); }
+  .kbd { display: inline-flex; align-items: center; min-height: 20px; padding: 0 6px; border-radius: var(--radius-chip); border: 1px solid var(--color-line-strong); background: var(--color-raised); font: 500 11px/14px var(--font-mono); color: var(--color-ink-2); }
+  /* Quiet loading block: static, no shimmer. The container carries aria-busy. */
+  .skeleton { background: var(--color-stone); border-radius: var(--radius-chip); }
+  .row-hover { transition: background-color 150ms var(--ease-out); }
+  .row-hover:hover { background: var(--color-subtle); }
+  /* Visible horizontal scrollbar for the pipeline board. A drawn track and thumb, so it shows even where the OS hides overlay bars.
+     Chromium and Safari ignore ::-webkit-scrollbar once scrollbar-width is set, so the standard properties are only for Firefox. */
+  .scroll-x::-webkit-scrollbar { height: 12px; }
+  .scroll-x::-webkit-scrollbar-track { background: var(--color-stone); border-radius: 6px; }
+  .scroll-x::-webkit-scrollbar-thumb { background: var(--color-ink-3); border-radius: 6px; border: 3px solid var(--color-stone); }
+  @supports not selector(::-webkit-scrollbar) { .scroll-x { scrollbar-width: auto; scrollbar-color: var(--color-ink-3) var(--color-stone); } }
+}
+
+/* ---- Overlay motion (Radix popovers, menus, selects, tooltips) ----
+   150 ms ease-out, opacity plus a 4px rise. Only opacity and transform change. Reduced motion keeps the fade and drops the movement.
+   Drawers, dialogs, the command palette and toasts animate through Motion (see components/motion.tsx). */
+@keyframes pop-in { from { opacity: 0; transform: translateY(-4px) scale(.98); } to { opacity: 1; transform: none; } }
+@keyframes pop-out { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateY(-4px) scale(.98); } }
+@keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes fade-out { from { opacity: 1; } to { opacity: 0; } }
+.pop[data-state='open'], .pop[data-state='delayed-open'], .pop[data-state='instant-open'] { animation: pop-in 150ms var(--ease-out) both; }
+.pop[data-state='closed'] { animation: pop-out 150ms var(--ease-out) both; }
+
+@media (prefers-reduced-motion: reduce) {
+  .pop[data-state='open'], .pop[data-state='delayed-open'], .pop[data-state='instant-open'] { animation-name: fade-in; }
+  .pop[data-state='closed'] { animation-name: fade-out; }
+  .btn, .input, .row-hover { transition-duration: 0.01ms; }
+}
