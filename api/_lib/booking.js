@@ -45,7 +45,7 @@ let feedRun = { at: 0, ok: true };
 // FEED_MAX_AGE_MINUTES: default 30; non-numeric, non-finite or non-positive gives 30; anything else is clamped to 5..240.
 const feedMaxAgeMin = () => { const n = Number(process.env.FEED_MAX_AGE_MINUTES); return Number.isFinite(n) && n > 0 ? Math.min(240, Math.max(5, n)) : 30; };
 const isIcs = t => { const s = String(t).trim(); return s.startsWith('BEGIN:VCALENDAR') && s.includes('END:VCALENDAR'); };
-function _resetFeeds() { feedState.clear(); feedRun = { at: 0, ok: true }; }
+function _resetFeeds() { feedState.clear(); feedRun = { at: 0, ok: true }; _resetGuard(); }
 
 function feedView(urls) {
   const nights = new Set();   // last good nights of every feed stay in, so a blip never opens booked dates
@@ -85,6 +85,25 @@ const clash = (set, a, b) => nightsOf(a, b).some(n => set.has(n));
 const UNCONFIRMED = () => ({ status: 503, error: 'availability_unconfirmed',
   message: "We can't confirm availability for those dates right now. Please try again in a few minutes, or book on WhatsApp." });
 
+// ---- N1: runtime fail-closed guard for the bookings_no_overlap constraint ----
+// The "two payments for the same nights" race is closed ONLY by that database constraint (settlement has no other re-check). If it is missing
+// (migration not applied, or dropped by a rollback) or cannot be checked, checkout and settlement refuse with 503 instead of guessing.
+// The answer is cached per serverless instance: 5 minutes when present, 30 seconds when missing (so applying the migration takes effect fast).
+const GUARD_OK_MS = 5 * 60e3, GUARD_MISSING_MS = 30e3;
+let guardState = null;   // { ok, at }
+function _resetGuard() { guardState = null; }
+async function constraintReady(q) {
+  if (guardState && Date.now() - guardState.at < (guardState.ok ? GUARD_OK_MS : GUARD_MISSING_MS)) return guardState.ok;
+  let ok = false;
+  try { ok = (await q(`SELECT 1 FROM pg_constraint WHERE conname = 'bookings_no_overlap' AND conrelid = 'bookings'::regclass`)).length > 0; }
+  catch (e) { console.error('BOOKING SAFETY: constraint check failed (' + (e && e.code || 'error') + '); treating bookings_no_overlap as missing'); }
+  if (!ok) console.error('BOOKING SAFETY: bookings_no_overlap is missing or could not be confirmed on bookings. Refusing checkout and settlement until it exists (db/migrations/2026-12-17_bookings_no_overlap.sql).');
+  guardState = { ok, at: Date.now() };
+  return ok;
+}
+const BOOKING_UNAVAILABLE = () => ({ status: 503, error: 'booking_unavailable',
+  message: 'Online booking is briefly unavailable. No payment has been taken. Please try again later, or book on WhatsApp.' });
+
 // ---- Paystack ----
 const payOn = () => /^sk_(test|live)_/.test(process.env.PAYSTACK_SECRET_KEY || '');
 const testMode = () => /^sk_test_/.test(process.env.PAYSTACK_SECRET_KEY || '');
@@ -116,6 +135,7 @@ async function start(q, b, origin) {
   // Preview deployments only: charge N1,000 so the whole Paystack flow can be tried cheaply. Never active in production.
   const testPrice = testPriceOn(), totalNgn = testPrice ? TEST_PRICE_NGN : quote.totalNgn;
   if (!testPrice && P.STAYS[stay].ngn >= floorNgn() && quote.totalNgn < floorNgn() * quote.nights) return { status: 409, error: 'below_floor' };
+  if (!(await constraintReady(q))) return BOOKING_UNAVAILABLE();
   const recent = await q(`SELECT count(*)::int AS n FROM bookings WHERE channel = 'website' AND created_at > now() - interval '1 hour'`);
   if (recent[0].n >= 20) return { status: 429, error: 'busy' };
 
@@ -169,6 +189,7 @@ async function startLink(q, b, origin) {
   const name = S.str(b.name, 120), email = S.str(b.email, 160).toLowerCase(), phone = S.str(b.phone, 40);
   if (name.length < 3 || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) || phone.replace(/\D/g, '').length < 8) return { status: 400, error: 'missing_details' };
   if (!b.agree) return { status: 400, error: 'not_agreed' };
+  if (!(await constraintReady(q))) return BOOKING_UNAVAILABLE();
   const bk = (await q(`SELECT * FROM bookings WHERE link_token = $1`, [b.link]))[0];
   const { set, feedsOk } = await blockedNights(q, bk.id);
   if (!feedsOk) return UNCONFIRMED();
@@ -311,6 +332,9 @@ async function confirm(q, ref) {
       return refundDue(q, bk, ' | ' + CHECK_NOTE, 'availability could not be confirmed because a calendar feed was unavailable.',
         'Please check the Booking.com, Vrbo and Airbnb calendars for these dates. If they are free, confirm the booking manually; if not, refund the guest in Paystack and message them.', ref);
     }
+    // Never mark a booking paid unless the database can refuse an overlapping one. Nothing is changed: Paystack retries the webhook,
+    // and the guest's return page keeps asking until it is created.
+    if (!(await constraintReady(q))) return BOOKING_UNAVAILABLE();
     let up;
     try {
       up = await q(`UPDATE bookings SET status = 'paid', paid_at = now(), pay_ref = $2 WHERE id = $1 AND status NOT IN ('paid','confirmed','registered','refund_due','released','cancelled') RETURNING id`, [bk.id, ref]);
@@ -395,4 +419,4 @@ async function ics(q) {
     .concat('END:VCALENDAR').join('\r\n') + '\r\n';
 }
 
-module.exports = { FLOOR_NGN_PER_NIGHT, _resetFeeds, feedMaxAgeMin, BLOCKING, createLink, linkView, startLink, parseIcs, nightsOf, blockedNights, clash, payOn, testMode, signatureOk, start, confirm, calKey, ics, HOLD_MIN, addDays, iso };
+module.exports = { FLOOR_NGN_PER_NIGHT, _resetFeeds, _resetGuard, feedMaxAgeMin, BLOCKING, createLink, linkView, startLink, parseIcs, nightsOf, blockedNights, clash, payOn, testMode, signatureOk, start, confirm, calKey, ics, HOLD_MIN, addDays, iso };

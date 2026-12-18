@@ -12,6 +12,12 @@ function fakeDb(state) {
   let nextId = 100;
   return async function q(text, p = []) {
     state.sql.push(text);
+    // N1 runtime guard: does bookings_no_overlap exist? Present unless state.noConstraint; state.constraintCheckFails simulates a failing lookup.
+    if (/FROM pg_constraint WHERE conname = 'bookings_no_overlap'/.test(text)) {
+      state.guardChecks = (state.guardChecks || 0) + 1;
+      if (state.constraintCheckFails) throw new Error('connection terminated');
+      return state.noConstraint ? [] : [{ one: 1 }];
+    }
     if (/FROM bookings WHERE pay_ref = \$1/.test(text)) return state.bookings.filter(b => b.pay_ref === p[0]).map(b => ({ ...b }));
     if (/FROM bookings WHERE link_token = \$1/.test(text)) return state.bookings.filter(b => b.link_token === p[0]).map(b => ({ ...b }));
     if (/SELECT check_in::text AS a, check_out::text AS b FROM bookings/.test(text))
