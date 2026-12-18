@@ -22,7 +22,7 @@ test('production URL refusal: says REFUSING, skips every test, no TypeError, exi
   assert.match(out, /REFUSING to run/);
   assert.doesNotMatch(out, /TypeError/);
   assert.doesNotMatch(out, /Cannot read properties/);
-  assert.match(out, /skipped 22\b/, 'all 22 tests are skipped');
+  assert.match(out, /skipped 25\b/, 'all 25 tests are skipped');
   // The only failure is the file itself, marked failed by its non-zero exit code; no individual test fails or passes.
   assert.match(out, /pass 0\b/);
   assert.match(out, /fail 1\b/);

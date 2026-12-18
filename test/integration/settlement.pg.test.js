@@ -231,6 +231,83 @@ test('simultaneous release of both gates, many rounds: neither call throws, exac
     assert.equal(refundMails().length, 1, msg);
   }
 });
+// F6: with 3 or more settlements released together, a deadlock victim's single retry can hit another deadlock while the others still resolve theirs.
+// confirm() now makes up to 5 attempts with a short jittered pause, so no call may reject or answer 503, the losers must all get their refund reply,
+// and every owner alert must go out straight away (not wait for a Paystack redelivery).
+async function simultaneous(n, rounds) {
+  for (let round = 0; round < rounds; round++) {
+    await pool.query('TRUNCATE guest_invites, bookings RESTART IDENTITY CASCADE');
+    global.fetch = fakeFetch({ verify: { status: 'success', currency: 'NGN', amount: 525000 * 100 } });
+    const first = await insert({ email: 'g0@example.com' }), bks = [first];
+    for (let i = 1; i < n; i++) bks.push(await insert({ email: `g${i}@example.com`, check_in: first.check_in, check_out: first.check_out }));
+    const qs = bks.map(() => gate(q, PAID));
+    const ps = bks.map((b, i) => B.confirm(qs[i], b.pay_ref));
+    await Promise.all(qs.map(x => x.gate.reached));
+    qs.forEach(x => x.gate.release());   // all settlement UPDATEs reach the constraint check at the same instant
+    const rs = await Promise.all(ps);    // a rejection here is the bug: the guest would see a 500
+    const msg = `${n}-way round ${round}`, ids = bks.map(b => b.id);
+    rs.forEach(r => assert.equal(r.status, 200, msg + ': no 503 settlement_pending'));
+    const winners = rs.filter(r => r.body.paid === true), losers = rs.filter(r => r.body.refundDue === true);
+    assert.equal(winners.length, 1, msg); assert.equal(losers.length, n - 1, msg);
+    const wi = rs.indexOf(winners[0]);
+    rs.forEach((r, i) => { if (i !== wi) assert.deepEqual(r.body, { paid: false, refundDue: true, state: 'refund_due', ref: bks[i].pay_ref }, msg); });
+    assert.equal(await status(bks[wi].id), 'paid', msg);
+    for (let i = 0; i < n; i++) if (i !== wi) assert.equal(await status(bks[i].id), 'refund_due', msg);
+    assert.equal(await settledCount(ids), 1, msg);
+    assert.deepEqual(await invites(ids), [bks[wi].id], msg);
+    assert.equal(refundMails().length, n - 1, msg + ': every refund alert sent immediately, without waiting for a redelivery');
+  }
+}
+test('F6: 3 overlapping settlements released together, many rounds: none throws or answers 503, one paid, two refund_due with their refund reply, one invite, two refund alerts', opts, async () => {
+  await simultaneous(3, 30);
+});
+test('F6: 4 overlapping settlements released together, many rounds: none throws or answers 503, one paid, three refund_due with their refund reply, one invite, three refund alerts', opts, async () => {
+  await simultaneous(4, 25);
+});
+// F6: a real 40P01 with NO overlapping booking. A temporary BEFORE UPDATE trigger (in the private schema) makes the settlement UPDATE wait on an advisory
+// lock, after it already holds the row lock. A second connection holds that advisory lock and then updates the same row: a genuine deadlock cycle.
+// Postgres aborts the settlement UPDATE (it started waiting first), confirm() retries, and once the other connection finishes the retry succeeds.
+test('F6: an unrelated real deadlock (no overlapping booking) is retried and the booking ends paid: 200 paid:true, one invite, no refund alert', opts, async () => {
+  const KEY = 1000000 + crypto.randomBytes(2).readUInt16BE(0);   // advisory lock key, small enough that pg_locks.objid is the key itself
+  const a = await insert({ email: 'dead@example.com' });
+  await pool.query(`CREATE FUNCTION ${SCHEMA}.it_hold_lock() RETURNS trigger LANGUAGE plpgsql AS $f$
+    BEGIN
+      IF NEW.status = 'paid' AND OLD.status IS DISTINCT FROM 'paid' THEN PERFORM pg_advisory_xact_lock(${KEY}); END IF;
+      RETURN NEW;
+    END $f$`);
+  await pool.query(`CREATE TRIGGER it_hold_lock BEFORE UPDATE ON bookings FOR EACH ROW EXECUTE FUNCTION ${SCHEMA}.it_hold_lock()`);
+  let other = null, otherUpdate = null, attempts = 0;
+  try {
+    other = await raw.connect();
+    await other.query(`BEGIN; SET LOCAL search_path TO ${SCHEMA}, pg_catalog`);
+    await other.query(`SELECT pg_advisory_xact_lock(${KEY})`);   // held until this connection commits or rolls back
+    const counting = async (t, p) => { if (PAID.test(t)) attempts++; return q(t, p); };
+    const settling = B.confirm(counting, a.pay_ref);
+    // wait until the settlement UPDATE holds the row lock and is waiting on the advisory lock, then close the cycle from the other side
+    for (let i = 0; ; i++) {
+      const w = await raw.query('SELECT 1 FROM pg_locks WHERE locktype = $1 AND objid = $2 AND NOT granted', ['advisory', KEY]);
+      if (w.rows.length) break;
+      assert.ok(i < 200, 'the settlement UPDATE never waited on the advisory lock');
+      await new Promise(r => setTimeout(r, 25));
+    }
+    otherUpdate = other.query('UPDATE bookings SET notes = coalesce(notes, $2) WHERE id = $1', [a.id, 'x']);
+    await otherUpdate;   // returns once Postgres has aborted the settlement UPDATE (40P01) and released its row lock
+    otherUpdate = null;
+    await other.query('COMMIT');   // releases the advisory lock and the row lock: the retry can now go through
+    other.release(); other = null;
+    const r = await settling;
+    assert.equal(r.status, 200); assert.equal(r.body.paid, true);
+    assert.ok(attempts >= 2, 'the settlement UPDATE was aborted and retried, attempts: ' + attempts);
+    assert.equal(await status(a.id), 'paid');
+    assert.deepEqual(await invites([a.id]), [a.id]);
+    assert.equal(refundMails().length, 0);
+  } finally {
+    if (otherUpdate) await otherUpdate.catch(() => {});
+    if (other) { await other.query('ROLLBACK').catch(() => {}); other.release(); }
+    await pool.query('DROP TRIGGER IF EXISTS it_hold_lock ON bookings');
+    await pool.query(`DROP FUNCTION IF EXISTS ${SCHEMA}.it_hold_lock()`);
+  }
+});
 test('B2: a crash after the UPDATE (invite step) then a retry: the retry settles the same booking, the rival stays refunded', opts, async () => {
   const a = await insert(), b = await insert({ check_in: a.check_in, check_out: a.check_out });
   let boom = true;
