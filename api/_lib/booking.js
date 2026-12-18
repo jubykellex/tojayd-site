@@ -212,6 +212,7 @@ const refundReply = ref => ({ status: 200, body: { paid: false, refundDue: true,
 
 const CHECK_NOTE = 'REFUND/CHECK: availability could not be confirmed (calendar feed unavailable)';
 const SETTLED = ['paid', 'confirmed', 'registered'];   // the statuses covered by the bookings_no_overlap exclusion constraint
+const SETTLED_SQL = SETTLED.map(s => `'${s}'`).join(',');
 
 // Postgres raises SQLSTATE 23P01 (exclusion_violation) when the guarded UPDATE to 'paid' would overlap another settled stay.
 // Only that constraint counts as a clash; any other database error is a real failure and must not be mistaken for one.
@@ -258,7 +259,9 @@ async function alertOnce(q, t, send) {
   try { ok = await send(); } finally { if (!ok) await q(`UPDATE ${t.table} SET ${t.claimed} = NULL WHERE ${t.keyCol} = $1`, [t.key]); }
   if (ok && mode === 'lease') {
     // The email is out. If this mark fails, do not fail the delivery or release the claim: the worst case is a repeat after the lease.
-    try { await q(`UPDATE ${t.table} SET ${t.done} = now() WHERE ${t.keyCol} = $1`, [t.key]); } catch (e) { console.error('alert done mark', e.message); }
+    // N6: say so loudly (table and column names and the error code only, no personal data), because it means one repeat email.
+    try { await q(`UPDATE ${t.table} SET ${t.done} = now() WHERE ${t.keyCol} = $1`, [t.key]); }
+    catch (e) { console.error(`ALERT DONE MARK FAILED on ${t.table}.${t.done} (${e && e.code || 'error'}): the email WAS sent. Expect ONE repeat of it after the ${LEASE_MIN}-minute lease.`); }
   }
   return !!ok;
 }
@@ -366,11 +369,10 @@ async function extraPaymentReply(q, bk, ref) {
   return settledReply(q, bk, false);
 }
 
-// The booking is paid: make the guest's registration link (once) and, for the call that settled it, send the confirmation emails.
-async function settledReply(q, bk, justPaid) {
-  // One invite per booking, even when two deliveries get here together. Migration 2026-12-17b_guest_invites_unique_booking.sql adds a unique index on
-  // guest_invites(booking_id): the losing INSERT does nothing (ON CONFLICT DO NOTHING) and both calls read back the same surviving token.
-  // Before that migration is applied the code still works; only a truly simultaneous pair could then leave a second row.
+// One invite per booking, even when two deliveries get here together. Migration 2026-12-17b_guest_invites_unique_booking.sql adds a unique index on
+// guest_invites(booking_id): the losing INSERT does nothing (ON CONFLICT DO NOTHING) and both calls read back the same surviving token.
+// Before that migration is applied the code still works; only a truly simultaneous pair could then leave a second row.
+async function ensureInvite(q, bk) {
   const pick = async () => (await q(`SELECT token FROM guest_invites WHERE booking_id = $1 ORDER BY id LIMIT 1`, [bk.id]))[0];
   let inv = await pick();
   if (!inv) {
@@ -381,25 +383,67 @@ async function settledReply(q, bk, justPaid) {
         bk.deposit ? '₦' + Number(bk.deposit).toLocaleString('en-GB') + ', refundable, paid separately' : null, 'Paid online by Paystack, ref ' + bk.pay_ref]);
     inv = await pick() || { token: t };
   }
-  if (justPaid) {
-    const N = require('./notify'), ngn = '₦' + Number(bk.amount).toLocaleString('en-GB');
+  return inv;
+}
+
+// The booking is paid: make the guest's registration link (once) and make sure the confirmation emails go out.
+async function settledReply(q, bk, justPaid) {
+  const inv = await ensureInvite(q, bk);
+  // A failure here must never hide the booking from a guest who has paid: log it (no personal data) and let the next delivery or the cron retry.
+  try { await sendConfirmation(q, bk, inv, justPaid); } catch (e) { console.error('confirmation emails', e && e.code || 'error'); }
+  return { status: 200, body: { paid: true, ref: bk.pay_ref, stay: P.STAYS[bk.stay_option].name, checkIn: ds(bk.check_in),
+    checkOut: ds(bk.check_out), amountNgn: Number(bk.amount), name: bk.guest_name, register: '/guest-details/?b=' + inv.token } };
+}
+
+// N2: the owner "New paid booking" alert and the guest confirmation, as ONE lease (see alertOnce) on bookings.confirmation_sent_at / confirmation_done_at.
+//   * A crash after "paid" is repaired by the next delivery (webhook retry or the guest's return page) and by the daily cron, for bookings paid in the last 7 days.
+//   * Only settled bookings are claimed (never refund_due, released, cancelled or pending), and the done mark means a successful send is not repeated.
+//   * Done means the owner alert went out and, when the guest left an email, the guest email too. A guest with no email: the owner alert alone completes it.
+//   * If either send fails the claim is released and BOTH are tried again next time (so the owner may see a second alert after a guest-email failure).
+//   * Deploy safety: until 2026-12-17c_confirmation_sent.sql is applied (42703) it falls back to the old behaviour: emails only from the call that settled it.
+//   * Without RESEND_API_KEY nothing is sent and nothing is claimed.
+const CONFIRM_WINDOW_MS = 7 * 864e5;
+async function sendConfirmation(q, bk, inv, justPaid) {
+  const N = require('./notify');
+  if (!N.on()) return false;
+  if (!justPaid && !(bk.paid_at && Date.now() - new Date(bk.paid_at).getTime() < CONFIRM_WINDOW_MS)) return false;
+  return alertOnce(q, { table: 'bookings', keyCol: 'id', key: bk.id, where: ` AND status IN (${SETTLED_SQL})`,
+    claimed: 'confirmation_sent_at', done: 'confirmation_done_at', fallbackSend: true, changedNow: !!justPaid }, async () => {
+    const ngn = '₦' + Number(bk.amount).toLocaleString('en-GB');
     const stayName = P.STAYS[bk.stay_option].name, a = ds(bk.check_in), b = ds(bk.check_out);
     const nice = s => new Date(s + 'T00:00:00Z').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
     const kv = [['Stay', stayName], ['Check-in', nice(a) + ', from 2pm'], ['Check-out', nice(b) + ', by 11am'], ['Paid', ngn], ['Reference', bk.pay_ref]];
-    await N.send(N.OWNER_TO(), `New paid booking: ${stayName}, ${a} to ${b} (${ngn})`, { label: 'New website booking', heading: `${bk.guest_name || 'A guest'} has paid ${ngn}`,
+    const ownerOk = await N.send(N.OWNER_TO(), `New paid booking: ${stayName}, ${a} to ${b} (${ngn})`, { label: 'New website booking', heading: `${bk.guest_name || 'A guest'} has paid ${ngn}`,
       lines: [N.details(kv.concat([['Guest', bk.guest_name], ['Email', bk.email], ['WhatsApp', bk.phone]])),
         'The dates are now blocked on the website calendar. The guest has been sent their registration link.']
         .concat(/TEST PRICE/.test(bk.notes || '') ? ['TEST PRICE: this was a preview test payment, so the amount above is the ₦1,000 test charge, not the real price.'] : [])
         .concat([N.button(N.SITE + '/admin/', 'Open admin')]), sign: false }, bk.email);
-    if (bk.email) await N.send(bk.email, `Your Tojayd stay is confirmed: ${nice(a)}`, { label: 'Booking confirmed', photo: 'living-1-960.jpg',
+    if (!ownerOk) return false;
+    if (!bk.email) return true;
+    return N.send(bk.email, `Your Tojayd stay is confirmed: ${nice(a)}`, { label: 'Booking confirmed', photo: 'living-1-960.jpg',
       heading: `Thank you, ${(bk.guest_name || '').split(' ')[0] || 'and welcome'}. Your stay is booked.`,
       lines: ['Your payment has reached us. Here are your booking details:', N.details(kv),
         N.sub('One more step'), 'Please register your guests before you arrive. It takes about 5 minutes: your details, a photo of your passport or ID, and a signature on the house rules. We send the address and door code once it is done.',
         N.button(N.SITE + '/guest-details/?b=' + inv.token, 'Register your guests'),
         'Your ID is only used to confirm who is staying and is deleted 30 days after check-out. Questions? Reply to this email or message us on WhatsApp.'] }, 'tojaydlagos@gmail.com');
+  });
+}
+
+// Daily cron (api/cleanup.js): send any confirmation that never went out, for website bookings paid in the last 7 days. Returns how many it sent.
+// Never touches refund_due, released, cancelled or older rows. Quiet (returns 0) until the migration is applied.
+async function backfillConfirmations(q) {
+  if (!require('./notify').on()) return 0;
+  let rows;
+  try {
+    rows = await q(`SELECT * FROM bookings WHERE channel = 'website' AND status IN (${SETTLED_SQL}) AND paid_at > now() - interval '7 days'
+      AND pay_ref LIKE 'TJW-%' AND confirmation_done_at IS NULL AND (confirmation_sent_at IS NULL OR confirmation_sent_at < now() - interval '${LEASE_MIN} minutes')
+      ORDER BY paid_at LIMIT 25`);
+  } catch (e) { if (missing(e, '42703')) return 0; throw e; }
+  let n = 0;
+  for (const bk of rows) {
+    try { if (await sendConfirmation(q, bk, await ensureInvite(q, bk), false)) n++; } catch (e) { console.error('confirmation backfill', e && e.code || 'error'); }
   }
-  return { status: 200, body: { paid: true, ref: bk.pay_ref, stay: P.STAYS[bk.stay_option].name, checkIn: ds(bk.check_in),
-    checkOut: ds(bk.check_out), amountNgn: Number(bk.amount), name: bk.guest_name, register: '/guest-details/?b=' + inv.token } };
+  return n;
 }
 
 // The calendar other platforms import: website bookings only.
@@ -419,4 +463,4 @@ async function ics(q) {
     .concat('END:VCALENDAR').join('\r\n') + '\r\n';
 }
 
-module.exports = { FLOOR_NGN_PER_NIGHT, _resetFeeds, _resetGuard, feedMaxAgeMin, BLOCKING, createLink, linkView, startLink, parseIcs, nightsOf, blockedNights, clash, payOn, testMode, signatureOk, start, confirm, calKey, ics, HOLD_MIN, addDays, iso };
+module.exports = { FLOOR_NGN_PER_NIGHT, _resetFeeds, _resetGuard, backfillConfirmations, feedMaxAgeMin, BLOCKING, createLink, linkView, startLink, parseIcs, nightsOf, blockedNights, clash, payOn, testMode, signatureOk, start, confirm, calKey, ics, HOLD_MIN, addDays, iso };

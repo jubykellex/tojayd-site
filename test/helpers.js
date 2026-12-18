@@ -60,6 +60,24 @@ function fakeDb(state) {
     }
     if (/UPDATE bookings SET refund_alert_sent_at = NULL/.test(text)) { const b = find(p[0]); if (b) b.refund_alert_sent_at = null; return []; }
     if (/UPDATE bookings SET refund_alert_done_at = now\(\)/.test(text)) { noDone('refund_alert_done_at'); const b = find(p[0]); if (b) b.refund_alert_done_at = nowMs(); return []; }
+    // N2 confirmation lease (migration 2026-12-17c_confirmation_sent.sql): confirmation_sent_at = claim time, confirmation_done_at = both emails out.
+    // state.noConfirmationColumns = migration not applied (42703 on any statement that names them); state.failDoneMark = the done write fails.
+    if (/confirmation_(sent|done)_at/.test(text)) {
+      if (state.noConfirmationColumns) { const e = new Error('column "confirmation_sent_at" does not exist'); e.code = '42703'; throw e; }
+      if (/^\s*SELECT \* FROM bookings WHERE channel = 'website'/.test(text)) {   // the cleanup cron's backfill query
+        const cut = nowMs() - 7 * 864e5;
+        return state.bookings.filter(b => b.channel === 'website' && SETTLED.includes(b.status) && b.paid_at && +new Date(b.paid_at) > cut && /^TJW-/.test(b.pay_ref || '')
+          && leaseFree(b.confirmation_sent_at, b.confirmation_done_at)).map(b => ({ ...b }));
+      }
+      const b = find(p[0]);
+      if (/SET confirmation_sent_at = now\(\)/.test(text)) {
+        if (!b || !SETTLED.includes(b.status)) return [];
+        if (/confirmation_done_at IS NULL/.test(text) ? !leaseFree(b.confirmation_sent_at, b.confirmation_done_at) : b.confirmation_sent_at) return [];
+        b.confirmation_sent_at = nowMs(); return [{ id: b.id }];
+      }
+      if (/SET confirmation_sent_at = NULL/.test(text)) { if (b) b.confirmation_sent_at = null; return []; }
+      if (/SET confirmation_done_at = now\(\)/.test(text)) { if (state.failDoneMark) throw new Error('write failed'); if (b) b.confirmation_done_at = nowMs(); return []; }
+    }
     if (/UPDATE bookings SET status = 'released'/.test(text)) { const b = find(p[0]); if (b) b.status = 'released'; return []; }
     if (/UPDATE bookings SET notes = coalesce/.test(text)) { const b = find(p[0]); b.notes = (b.notes || '') + p[1]; return []; }
     if (/SELECT status, pay_ref FROM bookings WHERE id = \$1/.test(text)) { if (state.beforeReread) state.beforeReread(find(p[0])); const b = find(p[0]); return [{ status: b.status, pay_ref: b.pay_ref }]; }

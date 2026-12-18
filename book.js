@@ -14,6 +14,7 @@ var ERR={taken:'Sorry, those dates have just been booked. Please choose other da
   not_agreed:'Please tick to agree to the house rules and policies.',past_date:'Check-in cannot be in the past.',busy:'We are busy right now. Please try again in a few minutes, or book on WhatsApp.',
   below_floor:'We cannot take this booking online at that price. Please message us on WhatsApp and we will sort out the rate with you.',
   availability_unconfirmed:"We can't confirm availability for those dates right now. Please try again in a few minutes, or book on WhatsApp.",
+  booking_unavailable:'Online booking is briefly unavailable. No payment has been taken. Please try again later, or book on WhatsApp.',
   payment_unavailable:'Online payment is not available right now. Please book on WhatsApp.',payments_off:'Online payment is not switched on yet. Please book on WhatsApp.'};
 
 fetch('/api/availability/').then(function(r){if(!r.ok)throw 0;return r.json()}).then(function(A){
