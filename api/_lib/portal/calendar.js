@@ -17,12 +17,22 @@ const overlapExists = (a, b) => `EXISTS (
   UNION ALL
   SELECT 1 FROM public.calendar_blocks cb WHERE cb.released_at IS NULL AND daterange(cb.check_in, cb.check_out, '[)') && daterange(${a}::date, ${b}::date, '[)'))`;
 
-async function whoOverlaps(q, checkIn, checkOut) {
-  const rows = await q(`SELECT 'booking' AS kind, b.status AS status FROM public.bookings b WHERE ${ACTIVE_BOOKING} AND daterange(b.check_in, b.check_out, '[)') && daterange($1::date, $2::date, '[)')
+// Every active booking or block overlapping [checkIn, checkOut): one row each, kind 'booking' (with its status) or 'block'.
+const overlapRows = (q, checkIn, checkOut) => q(`SELECT 'booking' AS kind, b.status AS status FROM public.bookings b WHERE ${ACTIVE_BOOKING} AND daterange(b.check_in, b.check_out, '[)') && daterange($1::date, $2::date, '[)')
     UNION ALL SELECT 'block', 'active' FROM public.calendar_blocks cb WHERE cb.released_at IS NULL AND daterange(cb.check_in, cb.check_out, '[)') && daterange($1::date, $2::date, '[)')`, [checkIn, checkOut]);
+
+async function whoOverlaps(q, checkIn, checkOut) {
+  const rows = await overlapRows(q, checkIn, checkOut);
   if (rows.some(r => r.kind === 'booking' && r.status === 'paid')) return 'overlap_with_paid_booking';
   if (rows.some(r => r.kind === 'booking')) return 'overlap_with_booking';
   return rows.length ? 'overlap_with_block' : null;
+}
+
+// Read-only availability for a quote: { available, conflicts, summary } where summary lists paid_booking, booking (held or other) and block.
+async function availability(q, checkIn, checkOut) {
+  const rows = await overlapRows(q, checkIn, checkOut);
+  const summary = [...new Set(rows.map(r => (r.kind === 'block' ? 'block' : r.status === 'paid' ? 'paid_booking' : 'booking')))];
+  return { available: rows.length === 0, conflicts: rows.length, summary };
 }
 
 function validRange(checkIn, checkOut) {
@@ -74,4 +84,4 @@ async function feed(q, from, to, otaNights) {
   };
 }
 
-module.exports = { createBlock, releaseBlock, feed, whoOverlaps, overlapExists, validRange, LOCK_KEY, BLOCK_TYPES, ACTIVE_BOOKING };
+module.exports = { createBlock, releaseBlock, feed, whoOverlaps, availability, overlapExists, validRange, LOCK_KEY, BLOCK_TYPES, ACTIVE_BOOKING };

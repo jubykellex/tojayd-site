@@ -110,3 +110,26 @@ test('repeat-guest rate end to end: matched on phone or email, same agent only, 
 });
 
 test('no agent means no commission', async () => { assert.equal((await calc(base)).commissionNgn, 0); });
+
+// Availability on the quote: same half-open [check_in, check_out) rule as the calendar, against active bookings and active blocks.
+const S2 = require('./helpers/seed');
+const avail = async (a, b) => (await c.post({ action: 'quote_calc', stay: 'entire', checkIn: a, checkOut: b, guests: 2 })).json.availability;
+
+test('quote_calc reports available: true on open dates', async () => {
+  const a = await avail('2028-05-10', '2028-05-13');
+  assert.equal(a.available, true); assert.equal(a.conflicts, 0); assert.deepEqual(a.summary, []);
+});
+
+test('quote_calc reports available: false when an active booking or block overlaps, and true for back-to-back stays', async () => {
+  await S2.booking(q, { checkIn: '2028-06-10', checkOut: '2028-06-14', status: 'paid' });
+  await S2.booking(q, { checkIn: '2028-07-10', checkOut: '2028-07-12', status: 'pending_payment', holdUntil: new Date(Date.now() + 36e5).toISOString() });
+  await S2.booking(q, { checkIn: '2028-08-10', checkOut: '2028-08-12', status: 'pending_payment', holdUntil: new Date(Date.now() - 36e5).toISOString() });   // lapsed hold: does not count
+  assert.equal((await c.post({ action: 'calendar_block_create', checkIn: '2028-09-10', checkOut: '2028-09-12', blockType: 'owner_stay' })).status, 201);
+  const paid = await avail('2028-06-12', '2028-06-16');
+  assert.equal(paid.available, false); assert.equal(paid.conflicts, 1); assert.deepEqual(paid.summary, ['paid_booking']);
+  assert.equal((await avail('2028-07-11', '2028-07-13')).available, false);
+  assert.deepEqual((await avail('2028-09-09', '2028-09-11')).summary, ['block']);
+  assert.equal((await avail('2028-06-14', '2028-06-16')).available, true, 'out on the day another checks in is fine');
+  assert.equal((await avail('2028-06-08', '2028-06-10')).available, true);
+  assert.equal((await avail('2028-08-10', '2028-08-12')).available, true, 'a lapsed hold does not block');
+});

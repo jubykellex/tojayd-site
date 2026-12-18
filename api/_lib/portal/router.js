@@ -50,7 +50,12 @@ const POST = {
   async crm_saved_view_delete({ q, b, actor }) { return [200, await CRM.deleteView(q, actor, must(b.id))]; },
   async calendar_block_create({ q, b, actor }) { return [201, { block: await CAL.createBlock(q, actor, b) }]; },
   async calendar_block_release({ q, b, actor }) { return [200, await CAL.releaseBlock(q, actor, must(b.id))]; },
-  async quote_calc({ q, b }) { const r = await PL.quote(q, b); return [200, { evaluation: r.evaluation, payment: { mode: r.mode } }]; },
+  async quote_calc({ q, b }) {
+    const r = await PL.quote(q, b);
+    // Availability only when the dates are valid; the quote itself still prices either way.
+    const availability = r.evaluation.ok ? await CAL.availability(q, r.input.checkIn, r.input.checkOut) : null;
+    return [200, { evaluation: r.evaluation, availability, payment: { mode: r.mode } }];
+  },
   async manual_booking_create({ q, b, actor, host }) { return [201, await PL.createManualBooking(q, actor, b, host)]; },
   async compliance_check({ q, b }) { return [200, await CP.checkDraft(q, { text: str(b.text, 4000), bookingId: b.bookingId }) ]; },
   // Opens the wa.me handoff only for a draft that passed every check. Nothing is sent: the owner presses Send in WhatsApp.
