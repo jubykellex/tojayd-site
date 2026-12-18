@@ -91,9 +91,16 @@ async function revoke(q, sess) {
   await dbTry(q, `DELETE FROM crm.revoked_sessions WHERE expires_at < now()`);
 }
 
+// Lockout key = the client's address. On Vercel the edge sets x-vercel-forwarded-for / x-real-ip / x-forwarded-for itself and
+// discards any value the client sent, so they cannot be spoofed there. Anywhere else (VERCEL_ENV unset) those headers come
+// from the caller and are ignored: the socket address is used, so a forged header can never dodge the lockout.
 function clientKey(req) {
-  const xf = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
-  return xf || (req.socket && req.socket.remoteAddress) || 'unknown';
+  const first = v => String(v || '').split(',')[0].trim();
+  if (process.env.VERCEL_ENV) {
+    const ip = first(req.headers['x-vercel-forwarded-for']) || first(req.headers['x-real-ip']) || first(req.headers['x-forwarded-for']);
+    if (ip) return ip.slice(0, 64);
+  }
+  return (req.socket && req.socket.remoteAddress) || 'unknown';
 }
 
 // ---- login / logout / verify ----
@@ -160,4 +167,4 @@ function checkStateChange(req, sess) {
   return null;
 }
 
-module.exports = { configured, login, verify, logout, checkStateChange, SESSION_COOKIE, CSRF_COOKIE, MAX_FAILS, parseCookies, _mem: mem };
+module.exports = { clientKey, configured, login, verify, logout, checkStateChange, SESSION_COOKIE, CSRF_COOKIE, MAX_FAILS, parseCookies, _mem: mem };

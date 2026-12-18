@@ -128,3 +128,22 @@ test('an unconfigured server answers 503, never open', async () => {
   const keep = process.env.ADMIN_PASSWORD; delete process.env.ADMIN_PASSWORD;
   try { assert.equal((await H.call(admin, { url: '/api/admin/?action=session' })).status, 503); } finally { process.env.ADMIN_PASSWORD = keep; }
 });
+
+test('lockout key: a forged x-forwarded-for cannot dodge the lockout off Vercel, and Vercel headers are honoured on Vercel', async () => {
+  const AUTH = require('../api/_lib/portal/auth');
+  const req = (h, ip) => ({ headers: h, socket: { remoteAddress: ip } });
+  const saved = process.env.VERCEL_ENV;
+  try {
+    delete process.env.VERCEL_ENV;
+    assert.equal(AUTH.clientKey(req({ 'x-forwarded-for': '1.2.3.4', 'x-real-ip': '5.6.7.8' }, '10.0.0.7')), '10.0.0.7');
+    process.env.VERCEL_ENV = 'production';
+    assert.equal(AUTH.clientKey(req({ 'x-vercel-forwarded-for': '9.9.9.9', 'x-forwarded-for': '1.2.3.4' }, '10.0.0.7')), '9.9.9.9');
+    assert.equal(AUTH.clientKey(req({ 'x-real-ip': '8.8.8.8' }, '10.0.0.7')), '8.8.8.8');
+    assert.equal(AUTH.clientKey(req({ 'x-forwarded-for': '7.7.7.7, 10.1.1.1' }, '10.0.0.7')), '7.7.7.7');
+    assert.equal(AUTH.clientKey(req({}, '10.0.0.7')), '10.0.0.7');
+  } finally { if (saved === undefined) delete process.env.VERCEL_ENV; else process.env.VERCEL_ENV = saved; }
+  // Five failures with a different forged header each time still lock the same socket.
+  const ip = '10.8.8.8';
+  for (let i = 0; i < 5; i++) assert.equal((await post({ action: 'login', password: 'wrong-' + i + '-password' }, { 'x-forwarded-for': '203.0.113.' + i }, ip)).status, 401);
+  assert.equal((await post({ action: 'login', password: H.PASSWORD }, { 'x-forwarded-for': '203.0.113.99' }, ip)).status, 429);
+});
