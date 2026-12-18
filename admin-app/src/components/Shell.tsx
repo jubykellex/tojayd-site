@@ -78,7 +78,7 @@ export function Shell({ route, session, onLock, onPalette, children }: { route: 
             <img src="/logo/lockup-plum.png" alt="TOJAYD" width={509} height={112} className="h-5 w-auto" />
             <button onClick={onPalette} className="btn btn-icon" aria-label="Search or jump to"><Search size={16} strokeWidth={1.5} /></button>
           </header>
-          <main id="main" className="mx-auto w-full max-w-[1440px] flex-1 px-4 pb-28 pt-5 md:px-8 md:pb-10 md:pt-7">{children}</main>
+          <main id="main" className="mx-auto w-full max-w-[1440px] flex-1 px-4 pb-[calc(7rem+env(safe-area-inset-bottom))] pt-5 md:px-8 md:pb-10 md:pt-7">{children}</main>
         </div>
       </div>
 

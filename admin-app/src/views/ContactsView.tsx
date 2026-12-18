@@ -55,7 +55,7 @@ export function Contacts() {
 
   return (
     <Tabs value={mode} onValueChange={v => setMode(v as 'leads' | 'contacts')}>
-      <PageHeader title="Contacts and leads" sub="Search, filter and save views. Click a row to open its record."
+      <PageHeader title="Contacts and leads" sub="Search, filter and save views. Open an entry to see its record."
         actions={<button className="btn btn-primary" onClick={() => setOpen(true)}><Plus size={16} strokeWidth={1.5} />New lead</button>} />
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <TabsList aria-label="Object" className="mb-0 gap-0 rounded-[8px] border border-line-strong p-0.5">

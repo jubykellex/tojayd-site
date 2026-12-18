@@ -71,7 +71,7 @@ function CardBody({ lead, stages, onMove, menu = true }: { lead: Lead; stages: S
   return (
     <>
       <div className="flex items-start justify-between gap-2">
-        <p className="truncate font-medium">{lead.organisation?.name ?? lead.contact?.name}</p>
+        <p className="min-w-0 break-words font-medium line-clamp-2">{lead.organisation?.name ?? lead.contact?.name}</p>
         <span className="flex shrink-0 items-center gap-1">
           <PriorityPill p={lead.priority} />
           {menu && onMove && (
@@ -88,8 +88,8 @@ function CardBody({ lead, stages, onMove, menu = true }: { lead: Lead; stages: S
             </DropdownMenu>)}
         </span>
       </div>
-      <p className="meta mt-0.5 truncate">{lead.contact?.name}</p>
-      <div className="mt-2 flex items-center justify-between gap-2"><span className="meta truncate">{SEGMENTS[lead.segment] ?? 'No segment'}</span><span className="meta num">{lead.nextFollowUpOn ? day(lead.nextFollowUpOn) : ''}</span></div>
+      <p className="meta mt-0.5 break-words line-clamp-2">{lead.contact?.name}</p>
+      <div className="mt-2 flex items-start justify-between gap-2"><span className="meta min-w-0 break-words">{SEGMENTS[lead.segment] ?? 'No segment'}</span><span className="meta num shrink-0 whitespace-nowrap">{lead.nextFollowUpOn ? day(lead.nextFollowUpOn) : ''}</span></div>
     </>
   )
 }
@@ -126,8 +126,15 @@ function Board({ cols, leadsBy, onMove, stages }: { cols: Stage[]; leadsBy: (cod
   const measure = useCallback(() => {
     const el = ref.current; if (!el) return
     const kids = [...el.children] as HTMLElement[]
-    const vis = kids.map((k, i) => (k.offsetLeft >= el.scrollLeft - 1 && k.offsetLeft + k.offsetWidth <= el.scrollLeft + el.clientWidth + 1 ? i + 1 : 0)).filter(Boolean)
-    setEdge({ left: el.scrollLeft > 2, right: el.scrollLeft + el.clientWidth < el.scrollWidth - 2, from: vis[0] ?? 1, to: vis[vis.length - 1] ?? 1 })
+    // A stage counts as "in view" when all of it is. If none is (scrolled between two), report the one showing the most.
+    const L = el.scrollLeft, R = L + el.clientWidth
+    const full = kids.flatMap((k, i) => (k.offsetLeft >= L - 1 && k.offsetLeft + k.offsetWidth <= R + 1 ? [i + 1] : []))
+    let from = full[0], to = full[full.length - 1]
+    if (!full.length) {
+      const shown = kids.map(k => Math.max(0, Math.min(R, k.offsetLeft + k.offsetWidth) - Math.max(L, k.offsetLeft)))
+      from = to = shown.indexOf(Math.max(...shown)) + 1
+    }
+    setEdge(e => { const n = { left: L > 2, right: R < el.scrollWidth - 2, from, to }; return e.left === n.left && e.right === n.right && e.from === n.from && e.to === n.to ? e : n })
   }, [])
   useEffect(() => { measure(); const el = ref.current; if (!el) return; const ro = new ResizeObserver(measure); ro.observe(el); return () => ro.disconnect() }, [measure, cols.length])
   const by = (dx: number) => ref.current?.scrollBy({ left: dx, behavior: prefersReduced() ? 'auto' : 'smooth' })
@@ -140,7 +147,7 @@ function Board({ cols, leadsBy, onMove, stages }: { cols: Stage[]; leadsBy: (cod
           {cols.map(c => <li key={c.code}><button type="button" onClick={() => jump(c.code)} className="btn min-h-7 gap-1.5 px-2 text-[12px]">{c.label}<span className="num text-ink-3">{leadsBy(c.code).length}</span></button></li>)}
         </ul>
         <div className="flex items-center gap-2">
-          <p className="meta" aria-live="polite">{hidden ? <>Stages <span className="num">{edge.from}</span> to <span className="num">{edge.to}</span> of <span className="num">{cols.length}</span>. Scroll sideways for the rest.</> : <>All <span className="num">{cols.length}</span> stages shown.</>}</p>
+          <p className="meta" aria-live="polite">{hidden ? <>{edge.from === edge.to ? <>Stage <span className="num">{edge.from}</span></> : <>Stages <span className="num">{edge.from}</span> to <span className="num">{edge.to}</span></>} of <span className="num">{cols.length}</span>. Scroll sideways for the rest.</> : <>All <span className="num">{cols.length}</span> stages shown.</>}</p>
           <button type="button" className="btn btn-icon" aria-label="Scroll stages left" disabled={!edge.left} onClick={() => by(-552)}><ChevronLeft size={16} strokeWidth={1.5} /></button>
           <button type="button" className="btn btn-icon" aria-label="Scroll stages right" disabled={!edge.right} onClick={() => by(552)}><ChevronRight size={16} strokeWidth={1.5} /></button>
         </div>
@@ -187,7 +194,7 @@ export function Pipeline({ params }: { params: URLSearchParams }) {
   }
 
   return (
-    <div className="flex min-h-[560px] flex-col md:h-[calc(100dvh-7rem)]">
+    <div className="flex min-h-[720px] flex-col md:min-h-[560px] md:h-[calc(100dvh-7rem)]">
       <PageHeader title="Pipeline" sub="Drag a card, or use its menu, to move it. Every move is written to the lead’s timeline."
         actions={<button className="btn btn-primary" onClick={() => setOpen(true)}><Plus size={16} strokeWidth={1.5} />New lead</button>} />
       <div className="mb-3 flex flex-wrap items-center gap-2">
