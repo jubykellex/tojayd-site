@@ -300,6 +300,9 @@ footer .legal{margin-top:var(--s7);font-size:.8125rem}
   .mbar .t b{display:block;font:500 1.25rem/1.2 var(--serif);color:var(--ink)}
   .has-mbar .wa-float{bottom:calc(84px + env(safe-area-inset-bottom))}
   .has-mbar footer{padding-bottom:160px}
+  /* the fixed bar is 48px button + 2 x s3 padding + 1px border (+ the home-indicator inset): keep focused fields and buttons above it */
+  html:has(.has-mbar){--mbar-h:calc(49px + var(--s3) * 2 + env(safe-area-inset-bottom));scroll-padding-bottom:calc(var(--mbar-h) + var(--s4))}
+  .has-mbar .nf-nav{scroll-margin-bottom:calc(var(--mbar-h) + var(--s4))}
 }
 @media (max-width:520px){.hero .actions .btn{width:100%}.wa-float .t{display:none}.wa-float{padding:0;width:56px;height:56px;justify-content:center}}
 
@@ -722,3 +725,56 @@ footer .cols{border-color:var(--line-plum)}
 .quote tr.dep td{padding-top:var(--s3);color:var(--ink-3);border-top:1px dashed var(--line)}
 @media (prefers-reduced-motion:reduce){.cal .d{transition:none}}
 .cal .d.s:hover:not(:disabled),.cal .d.e:hover:not(:disabled){background:var(--plum)}
+
+/* ---------- v7 (18 Dec 2026): header WhatsApp, sticky bar actions, step form, privacy draft ---------- */
+/* WhatsApp in the header: icon and word on desktop, icon alone on phones, never inside the menu */
+.hdr-wa{display:inline-flex;align-items:center;justify-content:center;gap:var(--s2);min-width:44px;min-height:44px;color:var(--ink);text-decoration:none;font-size:var(--fs-ui);font-weight:500;transition:color .2s var(--ease)}
+.hdr-wa svg{width:24px;height:24px;flex:none}
+.hdr-wa:hover{color:var(--plum)}
+.home6 .hdr.over .hdr-wa{color:var(--ivory)}
+.home6 .hdr.solid .hdr-wa{color:var(--ink)}
+@media (max-width:900px){
+  .hdr .bar{gap:var(--s3)}
+  .hdr-wa{margin-left:auto}
+  .hdr-wa span{display:none}
+  .hdr .hdr-wa + .cta{margin-left:0}
+}
+/* 375px: logo, WhatsApp, Book and menu fit on one row (the v6 logo height had overridden the older 420px rule) */
+@media (max-width:420px){.hdr .logo img{height:28px}.hdr .cta{padding:0 var(--s4);min-height:44px}}
+/* sticky bar with two actions: the stay-page pattern, plus WhatsApp */
+.mbar-a{display:flex;align-items:center;gap:var(--s2)}
+.mbar .btn{min-height:48px;padding:0 var(--s4)}
+.mbar .btn.mbar-wa{padding:0;width:48px}
+@media (max-width:960px){ .mbar-wa-on .wa-float{display:none} }
+/* pages with the new bar keep the last lines clear of it */
+@media (max-width:960px){ .has-mbar main{padding-bottom:var(--s4)} }
+
+/* payment reassurance and platform line beside the booking actions */
+.pay-trust{margin:var(--s4) 0 0;font-size:var(--fs-meta);font-weight:500;color:var(--ink-2)}
+.also{border-top:0;padding-top:0;margin-top:var(--s3);font-size:var(--fs-meta);color:var(--ink-3)}
+.also a{color:var(--ink-2)}
+
+/* enquiry form, one question at a time (all fields show when JavaScript is off) */
+.nfm fieldset{border:0;margin:0;padding:0;min-width:0}
+.nfm legend{padding:0;margin:0 0 var(--s3);font:500 var(--fs-h3)/1.15 var(--serif)}
+.nf-js legend{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.nf-step{margin:0 0 var(--s2);font-size:var(--fs-meta);font-weight:500;color:var(--ink-2)}
+.nf-bar{height:2px;margin:0 0 var(--s4);background:var(--line);overflow:hidden}
+.nf-bar i{display:block;height:100%;background:var(--plum);transform-origin:left center;transition:transform .25s var(--ease)}
+.nf-err{margin:0 0 var(--s3);color:var(--err);font-size:var(--fs-meta);font-weight:500}
+.nfm [aria-invalid=true]{border-color:var(--err)}
+.nf-nav{display:flex;gap:var(--s3);flex-wrap:wrap}
+.nf-nav .btn{min-height:48px;flex:1 1 auto}
+.nf-nav .nf-back{flex:0 0 auto}
+@media (prefers-reduced-motion:reduce){.nf-bar i{transition:none}}
+
+/* privacy draft: the notice at the top and every unresolved placeholder must be obvious */
+.draft-note{border:1px solid var(--gold);border-left-width:4px;background:var(--stone);padding:var(--s4) var(--s5);margin:0 0 var(--s6)}
+.draft-note p{margin:0;color:var(--ink)}
+.unresolved{background:var(--stone);box-shadow:inset 0 -1px 0 var(--gold-text);padding:0 var(--s1);font-weight:500}
+
+/* home hero: the longer headline needs a wider measure so it sits on two or three lines */
+@media (min-width:561px){.hero6 h1{max-width:20ch}}
+/* the floating WhatsApp button steps aside while the hero form is on screen, so it never covers a field or the button */
+.wa-float.away{opacity:0;visibility:hidden;pointer-events:none}
+.wa-float{transition:transform .2s var(--ease),background-color .2s var(--ease),opacity .2s var(--ease)}
