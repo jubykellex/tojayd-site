@@ -32,3 +32,16 @@ export const TableHead = ({ className, ...p }: React.ThHTMLAttributes<HTMLTableC
   <th className={cn('sticky top-0 h-9 whitespace-nowrap border-b border-line-strong bg-raised px-3 text-left align-middle text-[12px] font-medium leading-4 text-ink-3', className)} {...p} />
 )
 export const TableCell = ({ className, ...p }: React.TdHTMLAttributes<HTMLTableCellElement>) => <td className={cn('border-b border-line px-3 align-middle', className)} {...p} />
+
+// Below md the tables are replaced by one stacked card per row (the table is display:none there, so screen readers meet the data once).
+export const CardList = ({ label, className, ...p }: React.HTMLAttributes<HTMLUListElement> & { label: string }) => <ul aria-label={label} className={cn('m-0 list-none p-0 md:hidden', className)} {...p} />
+export function RecordCard({ onOpen, selected, className, children }: { onOpen?: () => void; selected?: boolean; className?: string; children: React.ReactNode }) {
+  const body = 'block w-full min-w-0 break-words px-4 py-3 text-left'
+  return (
+    <li className={cn('border-b border-line last:border-b-0', selected && 'bg-stone', className)}>
+      {onOpen
+        ? <div role="button" tabIndex={0} className={cn(body, 'row-hover min-h-11 cursor-pointer')} onClick={onOpen} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onOpen() } }}>{children}</div>
+        : <div className={body}>{children}</div>}
+    </li>
+  )
+}
