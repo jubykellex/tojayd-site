@@ -51,6 +51,39 @@ test.describe('multi-step enquiry form on /book/', () => {
     await expect(page.locator('#nf').getByRole('button', { name: 'Back' })).toBeHidden();
   });
 
+  test('name error and aria-invalid clear as soon as a valid name is typed', async ({ page }) => {
+    const name = page.locator('#nf input[name=name]');
+    await page.locator('#nf').getByRole('button', { name: 'Next' }).click();
+    await expect(page.locator('#nf [data-nf-err]:visible')).toContainText(/name/i);
+    await expect(name).toHaveAttribute('aria-invalid', 'true');
+    await name.pressSequentially('Ada Obi');
+    await expect(page.locator('#nf [data-nf-err]:visible')).toHaveCount(0);
+    await expect(name).not.toHaveAttribute('aria-invalid', /.*/);
+    await expect(name).not.toHaveAttribute('aria-describedby', /.*/);
+  });
+
+  test('phone and email errors clear as soon as the value is valid', async ({ page }) => {
+    await page.fill('#nf input[name=name]', 'Ada Obi');
+    await page.locator('#nf').getByRole('button', { name: 'Next' }).click();
+    await page.locator('#nf').getByRole('button', { name: 'Next' }).click();
+    const phone = page.locator('#nf input[name=phone]'), email = page.locator('#nf input[name=email]');
+    const send = page.locator('#nf').getByRole('button', { name: 'Send on WhatsApp' });
+    await send.click();
+    await expect(phone).toHaveAttribute('aria-invalid', 'true');
+    await phone.pressSequentially('0803 000 0000');
+    await expect(page.locator('#nf [data-nf-err]:visible')).toHaveCount(0);
+    await expect(phone).not.toHaveAttribute('aria-invalid', /.*/);
+    await email.fill('not-an-email');
+    await send.click();
+    await expect(email).toHaveAttribute('aria-invalid', 'true');
+    await email.fill('ada@example.com');
+    await expect(page.locator('#nf [data-nf-err]:visible')).toHaveCount(0);
+    await expect(email).not.toHaveAttribute('aria-invalid', /.*/);
+    // clearing an optional email never raises an error by itself
+    await email.fill('');
+    await expect(page.locator('#nf [data-nf-err]:visible')).toHaveCount(0);
+  });
+
   test('last step: phone is required, email is optional and must be valid when given', async ({ page }) => {
     await page.fill('#nf input[name=name]', 'Ada Obi');
     await page.locator('#nf').getByRole('button', { name: 'Next' }).click();
@@ -115,6 +148,16 @@ test.describe('enquiry form without JavaScript', () => {
 });
 
 test.describe('privacy draft', () => {
+  for (const vp of [{ width: 375, height: 812 }, { width: 1280, height: 800 }]) {
+    test(`floating WhatsApp button never covers the privacy text at ${vp.width}`, async ({ page }) => {
+      await page.setViewportSize(vp);
+      await mockApi(page);
+      await page.goto('/privacy/');
+      await expect(page.locator('.wa-float')).toBeHidden();
+      await expect(page.locator('header a[href*="wa.me"]').first()).toBeAttached();
+    });
+  }
+
   test('page is noindex, shows the draft notice and the unresolved placeholders', async ({ page }) => {
     await page.goto('/privacy/');
     await expect(page.locator('meta[name=robots]')).toHaveAttribute('content', 'noindex,nofollow');

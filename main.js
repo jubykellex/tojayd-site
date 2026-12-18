@@ -159,6 +159,11 @@ if(nf){
     bBack.hidden=i===0; bNext.hidden=i===steps.length-1; bSend.hidden=i!==steps.length-1;
     if(move){ var f=$('input,textarea',steps[i]); if(f)f.focus(); } }
   nf.classList.add('nf-js'); nfShow(0,false);
+  /* clear the error as soon as the flagged field holds a valid value */
+  nf.addEventListener('input',function(e){ var f=e.target;
+    if(f.getAttribute('aria-invalid')!=='true')return;
+    var ok=f.name==='name'?!!val('name'):f.name==='phone'?val('phone').replace(/\D/g,'').length>=7:f.name==='email'?(!val('email')||f.checkValidity()):true;
+    if(ok)nfClear(); });
   bNext.addEventListener('click',function(){ if(nfCheck(cur)) nfShow(cur+1,true); });
   bBack.addEventListener('click',function(){ if(cur>0) nfShow(cur-1,true); });
   /* Enter on a short field moves on; it never sends from an earlier step */
