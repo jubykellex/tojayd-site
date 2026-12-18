@@ -5,12 +5,17 @@
   "engines": {
     "node": ">=20"
   },
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "test:integration": "node --test --test-concurrency=1 test/integration/*.pg.test.js",
+    "test:e2e": "playwright test"
+  },
   "dependencies": {
     "@neondatabase/serverless": "^1.2.2",
     "pdf-lib": "^1.17.1"
   },
-  "scripts": {
-    "test": "node --test test/*.test.js",
-    "e2e": "playwright test"
+  "devDependencies": {
+    "@playwright/test": "^1.66.0",
+    "pg": "^8.23.1"
   }
 }

@@ -158,6 +158,9 @@ if(nf){
     barEl.hidden=false; $('i',barEl).style.transform='scaleX('+((i+1)/steps.length)+')';
     bBack.hidden=i===0; bNext.hidden=i===steps.length-1; bSend.hidden=i!==steps.length-1;
     if(move){ var f=$('input,textarea',steps[i]); if(f)f.focus(); } }
+  /* a focused field, and the button that moves on, stay above the sticky mobile bar (scroll-margin on .nf-nav holds the gap) */
+  function nfReveal(){ var n=$('.nf-nav',nf); if(n&&n.scrollIntoView)n.scrollIntoView({block:'nearest'}); }
+  nf.addEventListener('focusin',function(e){ if(/^(INPUT|TEXTAREA)$/.test(e.target.tagName))nfReveal(); });
   nf.classList.add('nf-js'); nfShow(0,false);
   /* clear the error as soon as the flagged field holds a valid value */
   nf.addEventListener('input',function(e){ var f=e.target;

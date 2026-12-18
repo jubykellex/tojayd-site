@@ -300,6 +300,9 @@ footer .legal{margin-top:var(--s7);font-size:.8125rem}
   .mbar .t b{display:block;font:500 1.25rem/1.2 var(--serif);color:var(--ink)}
   .has-mbar .wa-float{bottom:calc(84px + env(safe-area-inset-bottom))}
   .has-mbar footer{padding-bottom:160px}
+  /* the fixed bar is 48px button + 2 x s3 padding + 1px border (+ the home-indicator inset): keep focused fields and buttons above it */
+  html:has(.has-mbar){--mbar-h:calc(49px + var(--s3) * 2 + env(safe-area-inset-bottom));scroll-padding-bottom:calc(var(--mbar-h) + var(--s4))}
+  .has-mbar .nf-nav{scroll-margin-bottom:calc(var(--mbar-h) + var(--s4))}
 }
 @media (max-width:520px){.hero .actions .btn{width:100%}.wa-float .t{display:none}.wa-float{padding:0;width:56px;height:56px;justify-content:center}}
 
