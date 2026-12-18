@@ -9,7 +9,7 @@ import { Badge, type Tone } from '../components/ui/badge'
 import { ChoiceGroup } from '../components/ui/choice'
 import { NativeSelect } from '../components/ui/input'
 import { Stepper } from '../components/ui/stepper'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/table'
+import { CardList, RecordCard, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/table'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../components/ui/tabs'
 import { BookingPill, Empty, ErrorLine, PageHeader, Panel, PanelHead, Skeleton, TextField, copyText, useAsync, useConfirm, useToast } from '../ui'
 
@@ -49,13 +49,22 @@ function List() {
     <>
       <Panel className="overflow-hidden">
         {list.loading && !list.data ? <Skeleton rows={5} /> : list.error ? <div className="p-4"><ErrorLine msg="Could not load registrations." /></div> : !list.data?.invites.length ? <Empty title="No registrations yet">Use New booking link to send one.</Empty> : (
-          <Table className="min-w-[640px]">
+          <><CardList label="Registrations">{list.data.invites.map(i => (
+            <RecordCard key={i.id} selected={sel === i.id} onOpen={() => setSel(i.id)}>
+              <div className="flex items-start justify-between gap-3"><span className="num">TJ-{i.id}</span><Badge tone={STATUS[i.status][0]}>{STATUS[i.status][1]}</Badge></div>
+              <div className="mt-1 font-medium">{i.guest_name || i.guest_name_hint || '(not filled in)'}</div>
+              {i.long && <span className="meta block">Long stay</span>}{i.overlap_flag && <span className="meta block font-semibold text-gold-text">Overlap: check</span>}
+              <div className="mt-1">{STAY[i.stay_option]}</div>
+              <div className="num mt-0.5">{day(i.check_in)} to {day(i.check_out)}</div>
+              <div className="meta mt-1">ID: {i.ids_deleted_at ? 'Deleted' : i.files + (i.files === 1 ? ' file' : ' files')}</div>
+            </RecordCard>))}</CardList>
+          <div className="hidden md:block"><Table className="min-w-[640px]">
             <TableHeader><tr><TableHead>Ref</TableHead><TableHead>Guest</TableHead><TableHead>Stay</TableHead><TableHead>Dates</TableHead><TableHead>Status</TableHead><TableHead>ID</TableHead></tr></TableHeader>
             <TableBody>{list.data.invites.map(i => (
               <TableRow key={i.id} tabIndex={0} className={'h-12 cursor-pointer ' + (sel === i.id ? 'bg-stone' : '')} onClick={() => setSel(i.id)} onKeyDown={e => e.key === 'Enter' && setSel(i.id)}>
                 <TableCell className="num whitespace-nowrap">TJ-{i.id}</TableCell><TableCell>{i.guest_name || i.guest_name_hint || '(not filled in)'}{i.long && <span className="meta block">Long stay</span>}{i.overlap_flag && <span className="meta block font-semibold text-gold-text">Overlap: check</span>}</TableCell><TableCell>{STAY[i.stay_option]}</TableCell>
                 <TableCell className="num whitespace-nowrap">{day(i.check_in)} to {day(i.check_out)}</TableCell><TableCell><Badge tone={STATUS[i.status][0]}>{STATUS[i.status][1]}</Badge></TableCell><TableCell>{i.ids_deleted_at ? 'Deleted' : i.files + (i.files === 1 ? ' file' : ' files')}</TableCell></TableRow>))}</TableBody>
-          </Table>)}
+          </Table></div></>)}
       </Panel>
       {sel && <Detail key={sel} id={sel} onChanged={list.reload} />}
     </>
@@ -199,11 +208,23 @@ function Web() {
       <Panel className="overflow-hidden">
         <PanelHead title="Website bookings" right={<span className="meta">Waiting to pay holds the dates for 30 minutes.</span>} />
         {data.loading && !data.data ? <Skeleton /> : !data.data?.bookings.length ? <Empty title="No website bookings yet" /> : (
-          <Table className="min-w-[720px]"><TableHeader><tr><TableHead>Ref</TableHead><TableHead>Guest</TableHead><TableHead>Stay</TableHead><TableHead>Dates</TableHead><TableHead>Status</TableHead><TableHead className="text-right">Amount</TableHead></tr></TableHeader>
+          <><CardList label="Website bookings">{data.data.bookings.map(b => (
+            <RecordCard key={b.id}>
+              <div className="flex items-start justify-between gap-3"><span className="num min-w-0 break-all">{b.pay_ref || '(link)'}</span><BookingPill status={b.status} /></div>
+              {/TEST PRICE/.test(b.notes || '') && <span className="meta block">TEST PRICE (preview)</span>}
+              {b.status === 'refund_due' && /CHECK:/.test(b.notes || '') && <span className="meta block">Calendar feed down: check calendars, then confirm or refund</span>}
+              <div className="mt-1 font-medium">{b.guest_name}</div>
+              <span className="meta block break-all">{b.email} {b.phone}</span>
+              <div className="mt-1">{STAY[b.stay_option]}</div>
+              <div className="num mt-0.5">{day(b.check_in)} to {day(b.check_out)}</div>
+              <div className="mt-1 flex items-baseline justify-between gap-3"><span className="meta">Amount{b.paid_at ? ', paid ' + when(b.paid_at) : ''}</span><span className="num text-[14px] font-medium">{ngn(b.amount)}</span></div>
+              {b.link_token && b.status !== 'paid' && <span className="meta num mt-1 block break-all">{location.origin + '/pay/?b=' + b.link_token}</span>}
+            </RecordCard>))}</CardList>
+          <div className="hidden md:block"><Table className="min-w-[720px]"><TableHeader><tr><TableHead>Ref</TableHead><TableHead>Guest</TableHead><TableHead>Stay</TableHead><TableHead>Dates</TableHead><TableHead>Status</TableHead><TableHead className="text-right">Amount</TableHead></tr></TableHeader>
             <TableBody>{data.data.bookings.map(b => (
               <TableRow key={b.id} className="align-top"><TableCell className="num min-w-[15rem] py-2">{b.pay_ref || '(link)'}{b.link_token && b.status !== 'paid' && <span className="meta num block whitespace-normal break-all">{location.origin + '/pay/?b=' + b.link_token}</span>}</TableCell>
                 <TableCell className="py-2">{b.guest_name}<span className="meta block">{b.email} {b.phone}</span></TableCell><TableCell className="py-2">{STAY[b.stay_option]}</TableCell><TableCell className="num whitespace-nowrap py-2">{day(b.check_in)} to {day(b.check_out)}</TableCell>
-                <TableCell className="py-2"><BookingPill status={b.status} />{/TEST PRICE/.test(b.notes || '') && <span className="meta block">TEST PRICE (preview)</span>}{b.status === 'refund_due' && /CHECK:/.test(b.notes || '') && <span className="meta block">Calendar feed down: check calendars, then confirm or refund</span>}</TableCell><TableCell className="num py-2 text-right">{ngn(b.amount)}{b.paid_at && <span className="meta block">{when(b.paid_at)}</span>}</TableCell></TableRow>))}</TableBody></Table>)}
+                <TableCell className="py-2"><BookingPill status={b.status} />{/TEST PRICE/.test(b.notes || '') && <span className="meta block">TEST PRICE (preview)</span>}{b.status === 'refund_due' && /CHECK:/.test(b.notes || '') && <span className="meta block">Calendar feed down: check calendars, then confirm or refund</span>}</TableCell><TableCell className="num py-2 text-right">{ngn(b.amount)}{b.paid_at && <span className="meta block">{when(b.paid_at)}</span>}</TableCell></TableRow>))}</TableBody></Table></div></>)}
       </Panel>
       <div className="grid gap-4 lg:grid-cols-2">
         <Panel><PanelHead title="Calendar link for Airbnb, Booking.com and Vrbo" />
