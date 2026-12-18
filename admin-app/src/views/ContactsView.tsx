@@ -102,7 +102,7 @@ export function Contacts() {
               <TableHeader><tr><TableHead>Name</TableHead><TableHead>Organisation</TableHead><TableHead>Email</TableHead><TableHead>Phone</TableHead></tr></TableHeader>
               <TableBody>{contacts.data!.contacts.map(c => (
                 <TableRow key={c.id} tabIndex={0} className={'cursor-pointer ' + rowH} onClick={() => go(c.leadId ? 'record/lead/' + c.leadId : 'record/contact/' + c.id)} onKeyDown={e => e.key === 'Enter' && go(c.leadId ? 'record/lead/' + c.leadId : 'record/contact/' + c.id)}>
-                  <TableCell className="font-medium">{c.name}</TableCell><TableCell>{c.organisation?.name}</TableCell><TableCell>{c.email}</TableCell><TableCell className="num">{c.phone}</TableCell></TableRow>))}</TableBody>
+                  <TableCell className="font-medium">{c.name}</TableCell><TableCell>{c.organisation?.name}</TableCell><TableCell>{c.email}</TableCell><TableCell className="num whitespace-nowrap">{c.phone}</TableCell></TableRow>))}</TableBody>
             </Table>))}
       </Panel></TabsContent>
       <p className="meta mt-2 num">{mode === 'leads' ? rows.length + ' leads' : (contacts.data?.contacts.length ?? 0) + ' contacts'}</p>
