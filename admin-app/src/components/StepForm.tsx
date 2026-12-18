@@ -26,9 +26,10 @@ export function StepNav({ onBack, children, hint }: { onBack?: () => void; child
   return (
     <div className="mt-5 border-t border-line pt-4">
       {hint && <p className="meta mb-3">{hint}</p>}
-      <div className="flex items-center justify-between gap-2">
-        {onBack ? <button type="button" className="btn" onClick={onBack}>Back</button> : <span />}
-        <div className="flex flex-wrap items-center justify-end gap-2">{children}</div>
+      {/* Below sm the buttons stack full width inside the card (main action on top, Back last); from sm up they sit in one row. */}
+      <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-between">
+        {onBack ? <button type="button" className="btn w-full sm:w-auto" onClick={onBack}>Back</button> : <span className="hidden sm:block" />}
+        <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end [&>.btn]:w-full [&>.btn]:whitespace-normal [&>.btn]:py-1 sm:[&>.btn]:w-auto sm:[&>.btn]:whitespace-nowrap sm:[&>.btn]:py-0">{children}</div>
       </div>
     </div>
   )
