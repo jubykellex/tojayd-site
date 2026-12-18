@@ -295,6 +295,8 @@ const EMPTY_FEED_NOTE = 'REFUND/CHECK: availability could not be confirmed (a ca
 const SETTLED = ['paid', 'confirmed', 'registered'];   // the statuses covered by the bookings_no_overlap exclusion constraint
 const SETTLED_SQL = SETTLED.map(s => `'${s}'`).join(',');
 
+let settlePause = ms => new Promise(r => setTimeout(r, ms));   // tests swap this out; no args restores the real timer
+function _setSettlePause(fn) { settlePause = fn || (ms => new Promise(r => setTimeout(r, ms))); }
 const SETTLE_MAX_ATTEMPTS = 5;   // settlement UPDATE: 1 attempt + 4 retries on a deadlock / serialization failure
 // 40P01 deadlock_detected / 40001 serialization_failure: Postgres aborted the statement; nothing was changed.
 const isRetryableDbError = e => !!e && (e.code === '40P01' || e.code === '40001');
@@ -435,7 +437,7 @@ async function confirm(q, ref) {
     };
     // Two or more overlapping payments at the same moment can make Postgres abort a settlement UPDATE with a deadlock (40P01) or serialization
     // failure (40001) while it checks the exclusion constraint. The aborted statement rolled back, so retrying is safe. With 3+ contenders a
-    // single retry can hit another deadlock while the others still resolve theirs, so retry a few times with a short jittered pause that
+    // single retry can hit another deadlock while the others still resolve theirs, so retry a few times with a jittered exponential pause that
     // staggers the victims. Only the guarded UPDATE can mark a booking paid; the retry then either succeeds or meets the constraint (23P01).
     let up, exhausted = null;
     for (let attempt = 1; attempt <= SETTLE_MAX_ATTEMPTS; attempt++) {
@@ -445,7 +447,12 @@ async function confirm(q, ref) {
         if (isRetryableDbError(e)) {
           console.error('settlement UPDATE aborted (SQLSTATE ' + e.code + ') on attempt ' + attempt + ' of ' + SETTLE_MAX_ATTEMPTS);
           if (attempt === SETTLE_MAX_ATTEMPTS) { exhausted = e; break; }
-          await new Promise(r => setTimeout(r, 15 * attempt + Math.floor(Math.random() * 25)));   // 15-39, 30-54, 45-69, 60-84 ms: under 250 ms in all
+          // Exponential backoff with wide jitter. The victims of one deadlock round abort roughly deadlock_timeout apart (tens of ms), so a pause
+          // shorter than that gap lets an early victim re-enter while a later one is still waiting, and the two ping-pong. Retry 1 (80-159 ms)
+          // already clears that gap. Total over 4 retries: 1200-1756 ms, well inside a serverless timeout.
+          const base = 80 * (1 << (attempt - 1));                                   // 80, 160, 320, 640 ms
+          const jitter = Math.floor(Math.random() * (40 + 40 * attempt));           // 0-79, 0-119, 0-159, 0-199 ms
+          await settlePause(base + jitter);
           continue;
         }
         if (isOverlapViolation(e)) return clashRefund();
@@ -591,4 +598,4 @@ async function ics(q) {
     .concat('END:VCALENDAR').join('\r\n') + '\r\n';
 }
 
-module.exports = { FLOOR_NGN_PER_NIGHT, testPriceOn, _resetFeeds, _resetGuard, backfillConfirmations, feedMaxAgeMin, BLOCKING, createLink, linkView, startLink, parseIcs, nightsOf, blockedNights, clash, payOn, testMode, signatureOk, start, confirm, calKey, ics, HOLD_MIN, addDays, iso };
+module.exports = { FLOOR_NGN_PER_NIGHT, testPriceOn, _resetFeeds, _resetGuard, _setSettlePause, backfillConfirmations, feedMaxAgeMin, BLOCKING, createLink, linkView, startLink, parseIcs, nightsOf, blockedNights, clash, payOn, testMode, signatureOk, start, confirm, calKey, ics, HOLD_MIN, addDays, iso };

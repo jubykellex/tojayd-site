@@ -13,8 +13,8 @@ function env(verify) {
   delete process.env.ICAL_FEEDS; delete process.env.VERCEL_ENV; delete process.env.FEED_MAX_AGE_MINUTES; B._resetFeeds();
   global.fetch = fakeFetch({ verify: verify || { status: 'success', currency: 'NGN', amount: 525000 * 100 } });
 }
-beforeEach(() => env());
-afterEach(() => { delete global.fetch; delete process.env.ICAL_FEEDS; delete process.env.VERCEL_ENV; B._resetFeeds(); });
+beforeEach(() => { env(); B._setSettlePause(() => Promise.resolve()); });   // skip the real backoff; the real-timer tests restore it themselves
+afterEach(() => { B._setSettlePause(); delete global.fetch; delete process.env.ICAL_FEEDS; delete process.env.VERCEL_ENV; B._resetFeeds(); });
 
 // Pause a database function just before it runs a statement matching each regex, so tests can interleave two settlements.
 function gate(q, res) {
@@ -490,9 +490,24 @@ test('F6: a non-retryable error on a later retry is rethrown at once, no further
   assert.equal(state.bookings[0].status, 'pending_payment');
 });
 
-test('F6: the total backoff over 4 retries stays small (serverless friendly)', async () => {
+test('F6: the REAL backoff over 4 retries is bounded: at least 1100 ms and under 2500 ms (serverless friendly)', async () => {
+  B._setSettlePause();   // real timers
   state = { bookings: [freshBooking()] };
   const db = fakeDb(state), q = failPaid(db, errs('40P01', ALL));
   const t0 = Date.now(); await B.confirm(q, REF_A); const ms = Date.now() - t0;
-  assert.ok(ms < 600, 'worst case about 250ms of backoff, got ' + ms);
+  assert.ok(ms >= 1100, 'minimum is 80+160+320+640 = 1200 ms, got ' + ms);
+  assert.ok(ms < 2500, 'worst case about 1756 ms, got ' + ms);
+});
+
+test('F6: the retry pauses grow exponentially, each inside its window', async () => {
+  const seen = [];
+  B._setSettlePause(ms => { seen.push(ms); return Promise.resolve(); });
+  for (let round = 0; round < 50; round++) {   // jitter is random: sample it
+    seen.length = 0;
+    state = { bookings: [freshBooking()] };
+    await B.confirm(failPaid(fakeDb(state), errs('40P01', ALL)), REF_A);
+    assert.equal(seen.length, 4, '4 pauses between 5 attempts');
+    [[80, 159], [160, 279], [320, 479], [640, 839]].forEach(([lo, hi], i) =>
+      assert.ok(seen[i] >= lo && seen[i] <= hi, `pause ${i + 1} was ${seen[i]}, expected ${lo}-${hi}`));
+  }
 });
