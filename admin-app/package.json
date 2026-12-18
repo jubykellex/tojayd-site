@@ -1,0 +1,31 @@
+{
+  "name": "tojayd-admin-app",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "TOJAYD admin portal (Vite + React + TypeScript + Tailwind). Builds into ../admin/ (served at /admin/).",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@dnd-kit/core": "^6.3.1",
+    "@fontsource-variable/jetbrains-mono": "^5.3.1",
+    "@radix-ui/react-dialog": "^1.3.6",
+    "@tanstack/react-table": "^8.21.3",
+    "cmdk": "^1.1.1",
+    "lucide-react": "^1.94.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.4"
+  }
+}
