@@ -102,11 +102,112 @@ test('B2: both clash checks passed, the second UPDATE is refused by the database
   assert.equal(statuses(), '1:paid 2:refund_due');
 });
 
-test('a database error that is not the overlap constraint is not treated as a clash', async () => {
+test('a deadlock that never clears is not treated as a clash: fail closed (503), still pending_payment, no refund', async () => {
+  // F5: was "rethrows". A 40P01 is retried once; if it repeats we cannot tell why, so we answer 5xx (Paystack retries) and change nothing.
   state = { bookings: [freshBooking()] };
   const db = fakeDb(state);
-  const broken = async (t, p) => { if (PAID.test(t)) { const e = new Error('deadlock detected'); e.code = '40P01'; throw e; } return db(t, p); };
-  await assert.rejects(B.confirm(broken, REF_A), /deadlock/);
+  const broken = async (t, p) => { if (PAID.test(t)) throw sqlErr('40P01', 'deadlock detected'); return db(t, p); };
+  const r = await B.confirm(broken, REF_A);
+  assert.equal(r.status, 503);
+  assert.equal(r.error, 'settlement_pending');
+  assert.equal(state.bookings[0].status, 'pending_payment');
+  assert.equal(refundMails().length, 0);
+});
+
+// ---- F5: a deadlock (40P01) or serialization failure (40001) on the settlement UPDATE is retried once ----
+const sqlErr = (code, msg) => { const e = new Error(msg || 'db error'); e.code = code; return e; };
+// Fail the first N settlement UPDATEs with the given error (optionally running a side effect first), then pass through. Counts attempts.
+function failPaid(db, errs, before) {
+  const q = async (t, p) => {
+    if (PAID.test(t)) { const i = q.attempts++; if (i < errs.length) { if (before && i === 0) before(); throw errs[i]; } }
+    return db(t, p);
+  };
+  q.attempts = 0; return q;
+}
+const rivalPaid = rivalId => () => { state.bookings.find(b => b.id === rivalId).status = 'paid'; };   // the other guest settled while our UPDATE was aborted
+const RIVAL = () => freshBooking({ id: 1, pay_ref: REF_A, hold_until: Date.now() - 1000, check_in: plus(30), check_out: plus(33), guest_name: 'Rival', email: 'rival@example.com' });
+const LOSER = () => freshBooking({ id: 2, pay_ref: REF_B, hold_until: Date.now() - 1000, check_in: plus(31), check_out: plus(34), guest_name: 'Loser', email: 'loser@example.com' });
+
+for (const code of ['40P01', '40001']) {
+  test('F5: ' + code + ' then the retry hits the overlap constraint: refund_due now, refund reply, one alert, no invite', async () => {
+    const rival = RIVAL(); rival.status = 'pending_payment';
+    state = { bookings: [rival, LOSER()] };
+    const db = fakeDb(state), q = failPaid(db, [sqlErr(code, 'while checking exclusion constraint on tuple in relation "bookings"')], rivalPaid(1));
+    const r = await B.confirm(q, REF_B);
+    assert.equal(r.status, 200);
+    assert.deepEqual(r.body, { paid: false, refundDue: true, state: 'refund_due', ref: REF_B });
+    assert.equal(q.attempts, 2);
+    assert.equal(statuses(), '1:paid 2:refund_due');
+    assert.equal(state.invites.length, 0);
+    assert.equal(refundMails().length, 1);
+    assert.equal(to('loser@example.com').length, 0);
+    assert.match(state.bookings[1].notes, /another booking for the same dates was confirmed at the same moment/);
+  });
+
+  test('F5: ' + code + ' then the retry succeeds: paid as normal, invite and confirmation, no refund mail', async () => {
+    state = { bookings: [freshBooking()] };
+    const db = fakeDb(state), q = failPaid(db, [sqlErr(code)]);
+    const r = await B.confirm(q, REF_A);
+    assert.equal(r.status, 200);
+    assert.equal(r.body.paid, true);
+    assert.equal(q.attempts, 2);
+    assert.equal(state.bookings[0].status, 'paid');
+    assert.equal(state.invites.length, 1);
+    assert.equal(refundMails().length, 0);
+    assert.equal(to('g@example.com').length, 1, 'the guest gets their confirmation');
+  });
+
+  test('F5: ' + code + ' twice: fail closed with 503, never refund_due, still pending_payment, no alert', async () => {
+    state = { bookings: [freshBooking()] };
+    const db = fakeDb(state), q = failPaid(db, [sqlErr(code), sqlErr(code)]);
+    const r = await B.confirm(q, REF_A);
+    assert.equal(r.status, 503);
+    assert.equal(r.error, 'settlement_pending');
+    assert.equal(q.attempts, 2, 'the settlement UPDATE is attempted at most twice');
+    assert.equal(state.bookings[0].status, 'pending_payment');
+    assert.equal(state.invites.length, 0);
+    assert.equal(refundMails().length, 0);
+  });
+}
+
+test('F5: 40P01 then the retry updates 0 rows because the row changed meanwhile: the existing re-read logic applies', async () => {
+  state = { bookings: [freshBooking()] };
+  const db = fakeDb(state);
+  const q = failPaid(db, [sqlErr('40P01')], () => { state.bookings[0].status = 'cancelled'; });
+  const r = await B.confirm(q, REF_A);
+  assert.deepEqual(r.body, { paid: false, refundDue: true, state: 'refund_due', ref: REF_A });
+  assert.equal(state.bookings[0].status, 'refund_due');
+  assert.equal(q.attempts, 2);
+  assert.equal(refundMails().length, 1);
+});
+
+test('F5: 40P01 then the retry updates 0 rows and the row is already paid by this reference: reported as settled, not as new', async () => {
+  state = { bookings: [freshBooking()] };
+  const db = fakeDb(state);
+  const q = failPaid(db, [sqlErr('40P01')], () => { Object.assign(state.bookings[0], { status: 'paid', pay_ref: REF_A }); });
+  const r = await B.confirm(q, REF_A);
+  assert.equal(r.status, 200);
+  assert.equal(r.body.paid, true);
+  assert.equal(refundMails().length, 0);
+});
+
+for (const [name, mk] of [['57014 (statement timeout)', () => sqlErr('57014', 'canceling statement due to statement timeout')], ['a plain Error', () => new Error('socket closed')]]) {
+  test('F5: 40P01 then the retry fails with ' + name + ': rethrown, booking stays pending_payment', async () => {
+    state = { bookings: [freshBooking()] };
+    const db = fakeDb(state), q = failPaid(db, [sqlErr('40P01'), mk()]);
+    const err = mk();
+    await assert.rejects(B.confirm(q, REF_A), e => e.message === err.message);
+    assert.equal(q.attempts, 2);
+    assert.equal(state.bookings[0].status, 'pending_payment');
+    assert.equal(refundMails().length, 0);
+  });
+}
+
+test('F5: an unrelated database error on the first attempt is rethrown without a retry', async () => {
+  state = { bookings: [freshBooking()] };
+  const db = fakeDb(state), q = failPaid(db, [sqlErr('57014', 'canceling statement due to statement timeout')]);
+  await assert.rejects(B.confirm(q, REF_A), /statement timeout/);
+  assert.equal(q.attempts, 1);
   assert.equal(state.bookings[0].status, 'pending_payment');
   assert.equal(refundMails().length, 0);
 });
