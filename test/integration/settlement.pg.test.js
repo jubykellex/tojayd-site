@@ -5,23 +5,29 @@
 // Safety:
 //   * TEST_DATABASE_URL is read from the environment only and never printed. Without it the whole file is skipped.
 //   * TEST_DB_BRANCH_OK=1 must ALSO be set, to confirm the URL points at a throwaway branch and not production. Without it the run is refused.
+//   * Production guard (N3, test/integration/prod-guard.js), BEFORE any write, extension or schema creation: refuse if TEST_DATABASE_URL equals
+//     DATABASE_URL or its host contains the production Neon endpoint id; then ask the server (neon.endpoint_id / neon.branch_id) and refuse if it is
+//     the production endpoint or branch, or if neither id is known (cannot prove it is not production) unless TEST_DB_ALLOW_NON_NEON=1 (local Postgres).
 //   * Everything happens inside a private schema (tojayd_it_<random>) that is dropped at the end, so no existing table or row is touched.
 //     The one thing created outside it is the btree_gist extension (in "public"), which the constraint needs and which is harmless.
 //   * Isolation does NOT rely on session state. Neon's pooled (pgbouncer, transaction mode) endpoint hands each statement to any server
 //     connection and resets session settings, and pg does not wait for an async 'connect' listener. So EVERY statement, from the
 //     application and from the test, runs through run(): BEGIN; SET LOCAL search_path TO <private schema>, pg_catalog; check current_schema();
 //     the statement; COMMIT. "public" is not on the path, so a statement that would have reached a public table fails with 42P01 instead.
-//   * Tripwire: before the first statement a fingerprint (row count + md5) of public.bookings and public.guest_invites is taken; after the
+//   * Tripwire: before the first write a fingerprint (row count + md5) of public.bookings, guest_invites, booking_pay_refs and site_settings is taken; after the
 //     run it must be identical, otherwise the suite fails loudly. Leftover tojayd_it_<8 hex> schemas from earlier runs are dropped at the start.
 const { test, before, after, beforeEach } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs'), path = require('path'), crypto = require('crypto');
 
+const GUARD = require('./prod-guard');
 const URL_ENV = process.env.TEST_DATABASE_URL, OK = process.env.TEST_DB_BRANCH_OK === '1';
 const SKIP = !URL_ENV ? 'TEST_DATABASE_URL is not set: skipping the Postgres integration test (set it, plus TEST_DB_BRANCH_OK=1, to a throwaway Neon branch).' : false;
 if (SKIP) console.log('# ' + SKIP);
 if (URL_ENV && !OK) { console.error('REFUSING to run: set TEST_DB_BRANCH_OK=1 to confirm TEST_DATABASE_URL is a throwaway branch, not production.'); process.exitCode = 1; }
-const RUN = !SKIP && OK;
+const URL_REFUSAL = URL_ENV ? GUARD.urlRefusal(URL_ENV, process.env.DATABASE_URL) : null;
+if (URL_REFUSAL) { console.error('REFUSING to run: ' + URL_REFUSAL); process.exitCode = 1; }
+const RUN = !SKIP && OK && !URL_REFUSAL;
 
 const { fakeFetch } = require('../helpers');
 const ROOT = path.join(__dirname, '..', '..');
@@ -47,7 +53,7 @@ async function run(text, params) {
 // Fingerprint (row count + md5 of every row) of the two public tables the application owns; null where the table does not exist.
 async function fingerprint() {
   const out = {};
-  for (const t of ['bookings', 'guest_invites']) {
+  for (const t of GUARD.FINGERPRINT_TABLES) {
     const ex = await raw.query(`SELECT to_regclass('public.${t}') AS r`);
     out[t] = ex.rows[0].r === null ? null : (await raw.query(`SELECT count(*)::int AS n, coalesce(md5(string_agg(x::text, '|' ORDER BY x::text)), '') AS h FROM public.${t} x`)).rows[0];
   }
@@ -87,6 +93,10 @@ before(async () => {
   const { Pool, types } = require('pg');
   types.setTypeParser(1082, v => v);   // DATE as 'YYYY-MM-DD' (the application expects text or UTC dates, not local-midnight Date objects)
   raw = new Pool({ connectionString: URL_ENV, max: 12 });
+  // N3: ask the server who it is BEFORE anything is written. Read-only.
+  const who = await raw.query(`SELECT current_setting('neon.endpoint_id', true) AS ep, current_setting('neon.branch_id', true) AS br`);
+  const refusal = GUARD.serverRefusal(who.rows[0], process.env.TEST_DB_ALLOW_NON_NEON === '1');
+  if (refusal) { await raw.end(); raw = null; process.exitCode = 1; throw new Error('REFUSING to run: ' + refusal); }
   fingerprintBefore = await fingerprint();
   // Clear schemas left behind by earlier runs that died before cleanup.
   const old = await raw.query(`SELECT nspname FROM pg_namespace WHERE nspname ~ '^tojayd_it_[0-9a-f]{8}$'`);
@@ -95,7 +105,8 @@ before(async () => {
   await raw.query(`CREATE SCHEMA ${SCHEMA}`);
   pool = { query: run };
   // The bookings table is created outside this repo; stand in for it with the columns the application uses.
-  await pool.query(`CREATE TABLE bookings (id bigserial PRIMARY KEY, channel text, stay_option text, guest_name text, check_in date, check_out date, guests int,
+  // id is serial (integer) like production's bookings.id (N8), so the migrations' foreign keys are tested against the real type.
+  await pool.query(`CREATE TABLE bookings (id serial PRIMARY KEY, channel text, stay_option text, guest_name text, check_in date, check_out date, guests int,
     amount numeric, currency text, deposit numeric, status text, notes text, link_token text, created_at timestamptz NOT NULL DEFAULT now())`);
   await pool.query(fs.readFileSync(path.join(ROOT, 'api', '_lib', 'schema.sql'), 'utf8'));
   const dir = path.join(ROOT, 'db', 'migrations');
@@ -113,7 +124,7 @@ after(async () => {
   let leaked = null;
   try {
     await raw.query(`DROP SCHEMA IF EXISTS ${SCHEMA} CASCADE`);   // also runs when before() failed half way
-    if (fingerprintBefore !== null && await fingerprint() !== fingerprintBefore) leaked = 'ISOLATION FAILURE: public.bookings or public.guest_invites changed during the run';
+    if (fingerprintBefore !== null && await fingerprint() !== fingerprintBefore) leaked = 'ISOLATION FAILURE: a public application table (bookings, guest_invites, booking_pay_refs or site_settings) changed during the run';
   } finally { await raw.end(); }
   if (leaked) { process.exitCode = 1; throw new Error(leaked); }
 });
@@ -290,4 +301,58 @@ test('L5: the refund alert is claimed once in the database', opts, async () => {
   await Promise.all([B.confirm(q, a.pay_ref), B.confirm(q, a.pay_ref), B.confirm(q, a.pay_ref)]);
   assert.equal(refundMails().length, 1);
   assert.ok((await pool.query('SELECT refund_alert_sent_at FROM bookings WHERE id = $1', [a.id])).rows[0].refund_alert_sent_at);
+});
+
+// ---- N2: the confirmation emails (owner alert + guest email) as one lease on bookings.confirmation_sent_at / confirmation_done_at ----
+const ownerMails = () => emails().filter(e => e.to === 'owner@example.com' && /New paid booking/.test(e.subject));
+const guestMails = to => emails().filter(e => e.to === to && /confirmed/.test(e.subject));
+const doneAt = async id => (await pool.query('SELECT confirmation_sent_at, confirmation_done_at FROM bookings WHERE id = $1', [id])).rows[0];
+test('N2: a paid booking sends one owner alert and one guest email, marks them done, and concurrent deliveries do not double-send', opts, async () => {
+  const a = await insert({ expired: false, email: 'guest@example.com' });
+  const rs = await Promise.all([1, 2, 3, 4].map(() => B.confirm(q, a.pay_ref)));
+  assert.ok(rs.every(r => r.body.paid === true));
+  assert.equal(ownerMails().length, 1); assert.equal(guestMails('guest@example.com').length, 1);
+  assert.ok((await doneAt(a.id)).confirmation_done_at);
+  await B.confirm(q, a.pay_ref); assert.equal(ownerMails().length, 1);
+});
+test('N2: a crash after "paid" is repaired by the retry, once', opts, async () => {
+  const a = await insert({ expired: false, email: 'guest@example.com' });
+  let boom = true;
+  const flaky = async (t, p) => { if (boom && /INSERT INTO guest_invites/.test(t)) { boom = false; throw new Error('function timed out'); } return q(t, p); };
+  await assert.rejects(B.confirm(flaky, a.pay_ref), /timed out/);
+  assert.equal(emails().length, 0);
+  await B.confirm(q, a.pay_ref); await B.confirm(q, a.pay_ref);
+  assert.equal(ownerMails().length, 1); assert.equal(guestMails('guest@example.com').length, 1);
+});
+test('N2: a lease claimed 11 minutes ago is taken again by exactly one of several callers', opts, async () => {
+  const a = await insert({ status: 'paid', email: 'guest@example.com' });
+  await pool.query('UPDATE bookings SET paid_at = now(), confirmation_sent_at = now() WHERE id = $1', [a.id]);
+  await B.confirm(q, a.pay_ref); assert.equal(ownerMails().length, 0, 'inside the lease');
+  await pool.query("UPDATE bookings SET confirmation_sent_at = now() - interval '11 minutes' WHERE id = $1", [a.id]);
+  await Promise.all([B.confirm(q, a.pay_ref), B.confirm(q, a.pay_ref), B.confirm(q, a.pay_ref)]);
+  assert.equal(ownerMails().length, 1);
+});
+test('N2: the cron backfill sends only for website bookings paid in the last 7 days, never refund_due or older rows', opts, async () => {
+  const recent = await insert({ status: 'paid', email: 'recent@example.com' }), old = await insert({ status: 'paid', email: 'old@example.com' });
+  const refund = await insert({ status: 'refund_due', email: 'refund@example.com' }), doneAlready = await insert({ status: 'paid', email: 'done@example.com' });
+  await pool.query("UPDATE bookings SET paid_at = now() - interval '1 day' WHERE id = ANY($1)", [[recent.id, refund.id, doneAlready.id]]);
+  await pool.query("UPDATE bookings SET paid_at = now() - interval '9 days' WHERE id = $1", [old.id]);
+  await pool.query('UPDATE bookings SET confirmation_sent_at = now(), confirmation_done_at = now() WHERE id = $1', [doneAlready.id]);
+  assert.equal(await B.backfillConfirmations(q), 1);
+  assert.equal(guestMails('recent@example.com').length, 1);
+  assert.equal(emails().filter(e => ['old@example.com', 'refund@example.com', 'done@example.com'].includes(e.to)).length, 0);
+  assert.equal(await B.backfillConfirmations(q), 0);
+});
+test('N2: the migration backfills existing paid rows as done (no re-send on deploy) and a re-run never marks a pending one done', opts, async () => {
+  const sql = fs.readFileSync(path.join(ROOT, 'db', 'migrations', '2026-12-17c_confirmation_sent.sql'), 'utf8');
+  await pool.query('ALTER TABLE bookings DROP COLUMN confirmation_sent_at, DROP COLUMN confirmation_done_at');   // the state before the migration
+  const old = await insert({ status: 'paid' }), unpaid = await insert({ status: 'pending_payment' });
+  await pool.query("UPDATE bookings SET paid_at = now() - interval '2 days' WHERE id = $1", [old.id]);
+  await pool.query(sql);
+  const r = await doneAt(old.id);
+  assert.ok(r.confirmation_done_at && r.confirmation_sent_at, 'existing paid row marked done');
+  assert.equal((await doneAt(unpaid.id)).confirmation_done_at, null, 'an unpaid row is untouched');
+  const fresh = await insert({ status: 'paid' });                      // paid after the migration, confirmation still pending
+  await pool.query(sql);                                               // re-run
+  assert.equal((await doneAt(fresh.id)).confirmation_done_at, null, 're-running the migration does not mark a pending confirmation done');
 });

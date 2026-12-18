@@ -13,7 +13,7 @@
 
 CREATE TABLE IF NOT EXISTS booking_pay_refs (
   ref text PRIMARY KEY,
-  booking_id bigint NOT NULL REFERENCES bookings(id),
+  booking_id integer NOT NULL REFERENCES bookings(id),   -- integer: production bookings.id is integer (nextval('bookings_id_seq'))
   created_at timestamptz NOT NULL DEFAULT now(),
   duplicate_flagged_at timestamptz
 );
