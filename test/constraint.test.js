@@ -157,13 +157,13 @@ for (const code of ['40P01', '40001']) {
     assert.equal(to('g@example.com').length, 1, 'the guest gets their confirmation');
   });
 
-  test('F5: ' + code + ' twice: fail closed with 503, never refund_due, still pending_payment, no alert', async () => {
+  test('F5/F6: ' + code + ' on every one of the 5 attempts and no settled overlap: fail closed with 503, never refund_due, still pending_payment, no alert', async () => {
     state = { bookings: [freshBooking()] };
-    const db = fakeDb(state), q = failPaid(db, [sqlErr(code), sqlErr(code)]);
+    const db = fakeDb(state), q = failPaid(db, Array(9).fill(0).map(() => sqlErr(code)));
     const r = await B.confirm(q, REF_A);
     assert.equal(r.status, 503);
     assert.equal(r.error, 'settlement_pending');
-    assert.equal(q.attempts, 2, 'the settlement UPDATE is attempted at most twice');
+    assert.equal(q.attempts, 5, 'the settlement UPDATE is attempted at most 5 times (1 + 4 retries)');
     assert.equal(state.bookings[0].status, 'pending_payment');
     assert.equal(state.invites.length, 0);
     assert.equal(refundMails().length, 0);
@@ -361,4 +361,137 @@ test('H2 deploy safety: without the booking_pay_refs table checkout and the late
 test('an unknown reference is still a 404', async () => {
   state = { bookings: [freshBooking()] };
   assert.equal((await B.confirm(fakeDb(state), 'TJW-CCCCCCCCCCCC')).status, 404);
+});
+
+
+// ---- F6: up to 5 attempts (1 + 4 retries) with a small jittered backoff; a fallback overlap check when they run out ----
+const ALL = 9;   // more errors than attempts: every attempt fails
+const errs = (code, n) => Array(n).fill(0).map(() => sqlErr(code));
+
+for (const code of ['40P01', '40001']) {
+  for (const aborts of [3, 4]) {
+    test(`F6: ${aborts} x ${code} then 23P01 on a later retry: refund_due, refund reply, one alert, no invite`, async () => {
+      const rival = RIVAL(); rival.status = 'pending_payment';
+      state = { bookings: [rival, LOSER()] };
+      const db = fakeDb(state);
+      const q = failPaid(db, errs(code, aborts), () => {});
+      // the rival settles during the last aborted attempt, so the next UPDATE meets the constraint
+      const wrapped = async (t, p) => { if (PAID.test(t) && q.attempts === aborts - 1) rivalPaid(1)(); return q(t, p); };
+      const r = await B.confirm(wrapped, REF_B);
+      assert.equal(r.status, 200);
+      assert.deepEqual(r.body, { paid: false, refundDue: true, state: 'refund_due', ref: REF_B });
+      assert.equal(q.attempts, aborts + 1);
+      assert.equal(statuses(), '1:paid 2:refund_due');
+      assert.equal(state.invites.length, 0);
+      assert.equal(refundMails().length, 1);
+      assert.equal(to('loser@example.com').length, 0);
+    });
+  }
+  for (const aborts of [3, 4]) {
+    test(`F6: ${aborts} x ${code} (an unrelated deadlock) then success: paid, one invite, no refund alert`, async () => {
+      state = { bookings: [freshBooking()] };
+      const db = fakeDb(state), q = failPaid(db, errs(code, aborts));
+      const r = await B.confirm(q, REF_A);
+      assert.equal(r.status, 200);
+      assert.equal(r.body.paid, true);
+      assert.equal(q.attempts, aborts + 1);
+      assert.equal(state.bookings[0].status, 'paid');
+      assert.equal(state.invites.length, 1);
+      assert.equal(refundMails().length, 0);
+    });
+  }
+
+  // Retries exhausted: only a settled overlapping stay turns this into a refund.
+  for (const [label, rival] of [
+    ['paid', { status: 'paid' }], ['confirmed', { status: 'confirmed' }], ['registered', { status: 'registered' }],
+    ['a different stay option (house-wide)', { status: 'paid', stay_option: 'master' }],
+  ]) {
+    test(`F6: ${code} x5 and an overlapping ${label} stay exists: refund_due, refund reply, one alert, no invite`, async () => {
+      state = { bookings: [Object.assign(RIVAL(), rival), LOSER()] };
+      const db = fakeDb(state), q = failPaid(db, errs(code, ALL));
+      const r = await B.confirm(q, REF_B);
+      assert.equal(r.status, 200);
+      assert.deepEqual(r.body, { paid: false, refundDue: true, state: 'refund_due', ref: REF_B });
+      assert.equal(q.attempts, 5);
+      assert.equal(state.bookings[1].status, 'refund_due');
+      assert.equal(state.invites.length, 0);
+      assert.equal(refundMails().length, 1);
+      assert.equal(to('loser@example.com').length, 0);
+      assert.match(state.bookings[1].notes, /another booking for the same dates was confirmed at the same moment/);
+    });
+  }
+
+  for (const [label, others] of [
+    ['only an adjacent settled stay ending on our check-in', () => [Object.assign(RIVAL(), { status: 'paid', check_in: plus(28), check_out: plus(31) })]],
+    ['only an adjacent settled stay starting on our check-out', () => [Object.assign(RIVAL(), { status: 'paid', check_in: plus(34), check_out: plus(37) })]],
+    ['only an overlapping pending_payment stay', () => [Object.assign(RIVAL(), { status: 'pending_payment' })]],
+    ['only an overlapping released stay', () => [Object.assign(RIVAL(), { status: 'released' })]],
+    ['only an overlapping cancelled stay', () => [Object.assign(RIVAL(), { status: 'cancelled' })]],
+    ['only an overlapping refund_due stay', () => [Object.assign(RIVAL(), { status: 'refund_due' })]],
+    ['no other booking at all (it never counts itself)', () => []],
+  ]) {
+    test(`F6: ${code} x5 and ${label}: 503 settlement_pending, still pending_payment, no alert, no invite`, async () => {
+      const me = LOSER();   // check_in plus(31), check_out plus(34)
+      state = { bookings: [...others(), me] };
+      const db = fakeDb(state), q = failPaid(db, errs(code, ALL));
+      const r = await B.confirm(q, REF_B);
+      assert.equal(r.status, 503);
+      assert.equal(r.error, 'settlement_pending');
+      assert.equal(q.attempts, 5);
+      assert.equal(me.status, 'pending_payment');
+      assert.equal(state.invites.length, 0);
+      assert.equal(refundMails().length, 0);
+    });
+  }
+
+  test(`F6: ${code} x5 and the overlap lookup itself aborts with ${code}: fail closed, 503, pending_payment, no alert`, async () => {
+    state = { bookings: [Object.assign(RIVAL(), { status: 'paid' }), LOSER()], overlapLookupError: sqlErr(code) };
+    const db = fakeDb(state), q = failPaid(db, errs(code, ALL));
+    const r = await B.confirm(q, REF_B);
+    assert.equal(r.status, 503);
+    assert.equal(r.error, 'settlement_pending');
+    assert.equal(state.bookings[1].status, 'pending_payment');
+    assert.equal(refundMails().length, 0);
+  });
+}
+
+test('F6: the overlap lookup failing with a non-retryable error is rethrown', async () => {
+  state = { bookings: [LOSER()], overlapLookupError: sqlErr('57014', 'canceling statement due to statement timeout') };
+  const db = fakeDb(state), q = failPaid(db, errs('40P01', ALL));
+  await assert.rejects(B.confirm(q, REF_B), /statement timeout/);
+  assert.equal(state.bookings[0].status, 'pending_payment');
+  assert.equal(refundMails().length, 0);
+});
+
+test('F6: the fallback overlap query matches the constraint (id <> $1, settled statuses, half-open ranges)', async () => {
+  state = { bookings: [LOSER()] };
+  const db = fakeDb(state), q = failPaid(db, errs('40P01', ALL));
+  await B.confirm(q, REF_B);
+  const sql = state.sql.find(t => /SELECT 1 FROM bookings\s+WHERE id <> \$1/.test(t));
+  assert.ok(sql, 'the fallback overlap query ran');
+  assert.match(sql, /status IN \('paid','confirmed','registered'\)/);
+  assert.match(sql, /daterange\(check_in, check_out, '\[\)'\) && daterange\(\$2::date, \$3::date, '\[\)'\)/);
+  assert.doesNotMatch(sql, /stay_option/);
+});
+
+test('F6: a non-retryable error on the first attempt is rethrown at once (1 attempt)', async () => {
+  state = { bookings: [freshBooking()] };
+  const db = fakeDb(state), q = failPaid(db, [sqlErr('57014', 'canceling statement due to statement timeout')]);
+  await assert.rejects(B.confirm(q, REF_A), /statement timeout/);
+  assert.equal(q.attempts, 1);
+});
+
+test('F6: a non-retryable error on a later retry is rethrown at once, no further attempts', async () => {
+  state = { bookings: [freshBooking()] };
+  const db = fakeDb(state), q = failPaid(db, [sqlErr('40P01'), sqlErr('57014', 'canceling statement due to statement timeout'), sqlErr('40P01')]);
+  await assert.rejects(B.confirm(q, REF_A), /statement timeout/);
+  assert.equal(q.attempts, 2);
+  assert.equal(state.bookings[0].status, 'pending_payment');
+});
+
+test('F6: the total backoff over 4 retries stays small (serverless friendly)', async () => {
+  state = { bookings: [freshBooking()] };
+  const db = fakeDb(state), q = failPaid(db, errs('40P01', ALL));
+  const t0 = Date.now(); await B.confirm(q, REF_A); const ms = Date.now() - t0;
+  assert.ok(ms < 600, 'worst case about 250ms of backoff, got ' + ms);
 });

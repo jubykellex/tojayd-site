@@ -27,6 +27,11 @@ function fakeDb(state) {
     if (/SELECT count\(\*\)::int AS n FROM bookings/.test(text)) return [{ n: 0 }];
     if (/SELECT 1 FROM bookings WHERE id < \$1/.test(text))
       return state.bookings.filter(b => b.id < p[0] && blocking(b) && ds(b.check_in) < p[2] && ds(b.check_out) > p[1]).map(() => ({ one: 1 }));
+    // F6 fallback: is there an already-settled stay overlapping ours? Same predicate as the constraint below: id <> $1, settled statuses, [check_in, check_out), house-wide.
+    if (/SELECT 1 FROM bookings\s+WHERE id <> \$1/.test(text) && /daterange\(check_in, check_out, '\[\)'\) && daterange\(\$2::date, \$3::date, '\[\)'\)/.test(text)) {
+      if (state.overlapLookupError) throw state.overlapLookupError;
+      return state.bookings.filter(o => o.id !== p[0] && SETTLED.includes(o.status) && ds(o.check_in) < ds(p[2]) && ds(o.check_out) > ds(p[1])).slice(0, 1).map(() => ({ '?column?': 1 }));
+    }
     if (/INSERT INTO bookings/.test(text)) {
       const row = { id: nextId++, channel: 'website', stay_option: p[0], guest_name: p[1], check_in: p[2], check_out: p[3], guests: p[4], amount: p[5],
         deposit: p[6], status: 'pending_payment', notes: p[7], email: p[8], phone: p[9], pay_ref: p[10], hold_until: Date.now() + 30 * 60e3 };
