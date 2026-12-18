@@ -726,7 +726,7 @@ footer .cols{border-color:var(--line-plum)}
 @media (prefers-reduced-motion:reduce){.cal .d{transition:none}}
 .cal .d.s:hover:not(:disabled),.cal .d.e:hover:not(:disabled){background:var(--plum)}
 
-/* ---------- v7 (18 Dec 2026): header WhatsApp, sticky bar actions, step form, privacy draft ---------- */
+/* ---------- v7 (18 Dec 2026): header WhatsApp, sticky bar actions, step form ---------- */
 /* WhatsApp in the header: icon and word on desktop, icon alone on phones, never inside the menu */
 .hdr-wa{display:inline-flex;align-items:center;justify-content:center;gap:var(--s2);min-width:44px;min-height:44px;color:var(--ink);text-decoration:none;font-size:var(--fs-ui);font-weight:500;transition:color .2s var(--ease)}
 .hdr-wa svg{width:24px;height:24px;flex:none}
@@ -768,10 +768,6 @@ footer .cols{border-color:var(--line-plum)}
 .nf-nav .nf-back{flex:0 0 auto}
 @media (prefers-reduced-motion:reduce){.nf-bar i{transition:none}}
 
-/* privacy draft: the notice at the top and every unresolved placeholder must be obvious */
-.draft-note{border:1px solid var(--gold);border-left-width:4px;background:var(--stone);padding:var(--s4) var(--s5);margin:0 0 var(--s6)}
-.draft-note p{margin:0;color:var(--ink)}
-.unresolved{background:var(--stone);box-shadow:inset 0 -1px 0 var(--gold-text);padding:0 var(--s1);font-weight:500}
 
 /* home hero: the longer headline needs a wider measure so it sits on two or three lines */
 @media (min-width:561px){.hero6 h1{max-width:20ch}}

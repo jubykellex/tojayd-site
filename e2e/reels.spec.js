@@ -1,4 +1,4 @@
-// Website changes from the Instagram reels: multi-step enquiry form, privacy draft, C1 to C3.
+// Website changes from the Instagram reels: multi-step enquiry form, privacy notice, C1 to C3.
 const { test, expect } = require('@playwright/test');
 
 const AVAIL = { blocked: [], payOnline: false, holdMinutes: 30, testMode: false };
@@ -147,7 +147,7 @@ test.describe('enquiry form without JavaScript', () => {
   });
 });
 
-test.describe('privacy draft', () => {
+test.describe('privacy notice', () => {
   for (const vp of [{ width: 375, height: 812 }, { width: 1280, height: 800 }]) {
     test(`floating WhatsApp button never covers the privacy text at ${vp.width}`, async ({ page }) => {
       await page.setViewportSize(vp);
@@ -158,42 +158,39 @@ test.describe('privacy draft', () => {
     });
   }
 
-  test('page is noindex, shows the draft notice, the ID sentence and the unresolved placeholders', async ({ page }) => {
+  test('page is indexable, has no draft notice or placeholders, and carries the approved wording', async ({ page }) => {
     await page.goto('/privacy/');
-    await expect(page.locator('meta[name=robots]')).toHaveAttribute('content', 'noindex,nofollow');
-    await expect(page.locator('main')).toContainText('Draft, awaiting approval. This privacy notice is not yet approved and will not be published until it is.');
+    await expect(page.locator('meta[name=robots]')).toHaveCount(0);
+    await expect(page.locator('.draft-note, .unresolved')).toHaveCount(0);
+    await expect(page.locator('main')).not.toContainText(/draft|awaiting approval|For J to confirm|\[date of publication\]/i);
     await expect(page.locator('main')).toContainText('a photo of your passport or ID');
     await expect(page.locator('main')).toContainText('We delete copies of ID 30 days after check-out, unless they are needed for a damage or deposit claim, in which case we delete them once it is settled.');
-    await expect(page.locator('.unresolved')).toHaveCount(3);
-    await expect(page.locator('.unresolved').nth(0)).toHaveText('[For J to confirm: how long booking records are kept.]');
-    await expect(page.locator('.unresolved').nth(1)).toHaveText('[For J to confirm the wording about rights under Nigerian data protection law.]');
-    await expect(page.locator('main')).toContainText('Last updated: [date of publication]');
+    await expect(page.locator('main')).toContainText('six years after the end of the booking');
+    await expect(page.locator('main')).toContainText('Nigeria Data Protection Act 2023');
+    await expect(page.locator('main')).toContainText('Nigeria Data Protection Commission');
+    await expect(page.locator('main')).toContainText('Last updated: 18 December 2026');
     await expect(page.locator('h1')).toHaveCount(1);
-    await expect(page.locator('a[href*="privacy"]')).toHaveCount(0);
   });
-  // Until J approves the text, nothing on the live site may lead to the draft.
-  for (const u of ['/', '/book/', '/corporate-stays/', '/guest-details/', '/stays/entire-home/', '/faq/', '/policies/', '/privacy/']) {
-    test(`no link to the privacy draft on ${u}`, async ({ page }) => {
+  for (const u of ['/', '/book/', '/corporate-stays/', '/guest-details/', '/stays/entire-home/', '/faq/', '/policies/']) {
+    test(`footer on ${u} links to the privacy notice`, async ({ page }) => {
       await mockApi(page); await page.goto(u);
-      await expect(page.locator('a[href*="privacy"]')).toHaveCount(0);
+      await expect(page.locator('footer a[href="/privacy/"]')).toHaveCount(1);
       await expect(page.locator('footer li:empty')).toHaveCount(0);
     });
   }
-  test('no link on the enquiry form, guest details or the booking details form', async ({ page }) => {
+  test('links on the enquiry form and guest details', async ({ page }) => {
     await mockApi(page); await page.goto('/book/');
     await page.locator('summary', { hasText: 'Prefer a form?' }).click();
-    await expect(page.locator('#nf a[href*="privacy"]')).toHaveCount(0);
-    await expect(page.locator('#nf')).not.toContainText('How we use your details');
+    await expect(page.locator('#nf a[href="/privacy/"]')).toBeVisible();
     await page.goto('/guest-details/');
-    await expect(page.locator('main a[href*="privacy"]')).toHaveCount(0);
-    await expect(page.locator('main')).toContainText('Signing here is as binding as signing on paper.');
+    await expect(page.locator('main a[href="/privacy/"]')).toHaveCount(1);
   });
-  test('no link on the booking details form when online payment is on', async ({ page }) => {
+  test('link on the booking details form when online payment is on', async ({ page }) => {
     await page.route('**/api/**', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ...AVAIL, payOnline: true }) }));
     await page.goto(DATES);
     await page.getByRole('button', { name: /Book and pay/ }).click();
     await expect(page.locator('.pay-f')).toBeVisible();
-    await expect(page.locator('.pay-f a[href*="privacy"]')).toHaveCount(0);
+    await expect(page.locator('.pay-f a[href="/privacy/"]')).toHaveCount(1);
   });
 });
 
