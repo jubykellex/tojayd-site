@@ -40,7 +40,7 @@ export function Dashboard(_: { session: Session }) {
         <PanelHead title="Next 14 nights" right={<a href="#/calendar" className="btn btn-quiet">Open calendar</a>} />
         {loading ? <Skeleton rows={2} /> : (
           <div className="relative overflow-x-auto p-4">
-            <ol className="grid min-w-[640px] gap-1" style={{ gridTemplateColumns: 'repeat(14, minmax(0, 1fr))' }}>
+            <ol className="grid grid-cols-7 gap-1 gap-y-3 sm:min-w-[640px] sm:grid-cols-[repeat(14,minmax(0,1fr))]">
               {days.map(d => { const s = state(d); return (
                 <li key={d} title={dayShort(d) + ': ' + s.label} className="text-center">
                   <p className="meta num">{dayShort(d).replace(/ \w+$/, '')}</p>

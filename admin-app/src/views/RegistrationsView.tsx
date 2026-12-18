@@ -53,8 +53,8 @@ function List() {
             <TableHeader><tr><TableHead>Ref</TableHead><TableHead>Guest</TableHead><TableHead>Stay</TableHead><TableHead>Dates</TableHead><TableHead>Status</TableHead><TableHead>ID</TableHead></tr></TableHeader>
             <TableBody>{list.data.invites.map(i => (
               <TableRow key={i.id} tabIndex={0} className={'h-12 cursor-pointer ' + (sel === i.id ? 'bg-stone' : '')} onClick={() => setSel(i.id)} onKeyDown={e => e.key === 'Enter' && setSel(i.id)}>
-                <TableCell className="num">TJ-{i.id}</TableCell><TableCell>{i.guest_name || i.guest_name_hint || '(not filled in)'}{i.long && <span className="meta block">Long stay</span>}{i.overlap_flag && <span className="meta block font-semibold text-gold-text">Overlap: check</span>}</TableCell><TableCell>{STAY[i.stay_option]}</TableCell>
-                <TableCell className="num">{day(i.check_in)} to {day(i.check_out)}</TableCell><TableCell><Badge tone={STATUS[i.status][0]}>{STATUS[i.status][1]}</Badge></TableCell><TableCell>{i.ids_deleted_at ? 'Deleted' : i.files + (i.files === 1 ? ' file' : ' files')}</TableCell></TableRow>))}</TableBody>
+                <TableCell className="num whitespace-nowrap">TJ-{i.id}</TableCell><TableCell>{i.guest_name || i.guest_name_hint || '(not filled in)'}{i.long && <span className="meta block">Long stay</span>}{i.overlap_flag && <span className="meta block font-semibold text-gold-text">Overlap: check</span>}</TableCell><TableCell>{STAY[i.stay_option]}</TableCell>
+                <TableCell className="num whitespace-nowrap">{day(i.check_in)} to {day(i.check_out)}</TableCell><TableCell><Badge tone={STATUS[i.status][0]}>{STATUS[i.status][1]}</Badge></TableCell><TableCell>{i.ids_deleted_at ? 'Deleted' : i.files + (i.files === 1 ? ' file' : ' files')}</TableCell></TableRow>))}</TableBody>
           </Table>)}
       </Panel>
       {sel && <Detail key={sel} id={sel} onChanged={list.reload} />}
@@ -201,8 +201,8 @@ function Web() {
         {data.loading && !data.data ? <Skeleton /> : !data.data?.bookings.length ? <Empty title="No website bookings yet" /> : (
           <Table className="min-w-[720px]"><TableHeader><tr><TableHead>Ref</TableHead><TableHead>Guest</TableHead><TableHead>Stay</TableHead><TableHead>Dates</TableHead><TableHead>Status</TableHead><TableHead className="text-right">Amount</TableHead></tr></TableHeader>
             <TableBody>{data.data.bookings.map(b => (
-              <TableRow key={b.id} className="align-top"><TableCell className="num py-2">{b.pay_ref || '(link)'}{b.link_token && b.status !== 'paid' && <span className="meta num block break-all">{location.origin + '/pay/?b=' + b.link_token}</span>}</TableCell>
-                <TableCell className="py-2">{b.guest_name}<span className="meta block">{b.email} {b.phone}</span></TableCell><TableCell className="py-2">{STAY[b.stay_option]}</TableCell><TableCell className="num py-2">{day(b.check_in)} to {day(b.check_out)}</TableCell>
+              <TableRow key={b.id} className="align-top"><TableCell className="num min-w-[15rem] py-2">{b.pay_ref || '(link)'}{b.link_token && b.status !== 'paid' && <span className="meta num block whitespace-normal break-all">{location.origin + '/pay/?b=' + b.link_token}</span>}</TableCell>
+                <TableCell className="py-2">{b.guest_name}<span className="meta block">{b.email} {b.phone}</span></TableCell><TableCell className="py-2">{STAY[b.stay_option]}</TableCell><TableCell className="num whitespace-nowrap py-2">{day(b.check_in)} to {day(b.check_out)}</TableCell>
                 <TableCell className="py-2"><BookingPill status={b.status} />{/TEST PRICE/.test(b.notes || '') && <span className="meta block">TEST PRICE (preview)</span>}{b.status === 'refund_due' && /CHECK:/.test(b.notes || '') && <span className="meta block">Calendar feed down: check calendars, then confirm or refund</span>}</TableCell><TableCell className="num py-2 text-right">{ngn(b.amount)}{b.paid_at && <span className="meta block">{when(b.paid_at)}</span>}</TableCell></TableRow>))}</TableBody></Table>)}
       </Panel>
       <div className="grid gap-4 lg:grid-cols-2">
