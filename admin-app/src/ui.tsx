@@ -22,7 +22,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       <TooltipProvider>
         <DialogProvider>{children}</DialogProvider>
       </TooltipProvider>
-      <div aria-live="polite" role="status" className="pointer-events-none fixed inset-x-0 bottom-36 z-[70] flex justify-center px-4 md:bottom-6">
+      <div aria-live="polite" role="status" className="pointer-events-none fixed inset-x-0 bottom-[calc(9rem+env(safe-area-inset-bottom))] z-[70] flex justify-center px-4 md:bottom-6">
         <AnimatePresence>
           {t && <m.div key={t.k} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 8 }} transition={T.fast}
             className={'pointer-events-auto rounded-[8px] border px-3 py-2 shadow-float ' + (t.tone === 'ok' ? 'border-line-strong bg-ink text-on-ink' : 'border-bad-fg bg-bad-bg text-bad-fg')}>{t.msg}</m.div>}

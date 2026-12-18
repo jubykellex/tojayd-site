@@ -63,8 +63,8 @@ export function Calendar({ params }: { params: URLSearchParams }) {
                 <button key={d} onClick={() => openFor(d)} aria-label={`${day(d)}${here.length ? ': ' + here.map(h => h.label).join(', ') : isOta ? ': booked on a platform' : ': free'}. Block dates from here`}
                   className={'relative flex min-h-[64px] flex-col items-stretch gap-1 border-b border-r border-line p-1 text-left transition-colors duration-150 hover:bg-stone md:min-h-[92px] md:p-1.5 ' + (inMonth ? '' : 'bg-stone/60 text-ink-3 ') + (d === todayIso() ? 'ring-1 ring-inset ring-gold' : '')}>
                   <span className="num">{Number(d.slice(8))}</span>
-                  {here.map((h, i) => <span key={i} className={'truncate rounded-[4px] border px-1 text-[11px] leading-4 max-md:h-2 max-md:text-transparent ' + tone(h.kind)}>{d === h.start || d === gridStart || d.endsWith('-01') ? h.label : ' '}</span>)}
-                  {isOta && here.length === 0 && <span className={'truncate rounded-[4px] border px-1 text-[11px] leading-4 max-md:h-2 max-md:text-transparent ' + tone('ota')}>Platform</span>}
+                  {here.map((h, i) => <span key={i} className={'break-words rounded-[4px] border px-1 text-[11px] leading-4 max-md:h-2 max-md:overflow-hidden max-md:text-transparent ' + tone(h.kind)}>{d === h.start || d === gridStart || d.endsWith('-01') ? h.label : ' '}</span>)}
+                  {isOta && here.length === 0 && <span className={'break-words rounded-[4px] border px-1 text-[11px] leading-4 max-md:h-2 max-md:overflow-hidden max-md:text-transparent ' + tone('ota')}>Platform</span>}
                 </button>)
             })}
           </div>)}

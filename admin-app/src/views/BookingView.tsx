@@ -154,8 +154,10 @@ export function Booking({ params, session }: { params: URLSearchParams; session:
       </div>
       <p className="meta mt-6">Payments: {session.payments === 'off' ? 'Paystack is not configured here, so the link will not take payment.' : session.payments === 'test' ? 'Paystack test mode.' : 'Paystack live mode.'}</p>
 
-      {/* Phone and tablet: a compact summary stays above the tab bar; Details opens the full ledger. */}
-      <div className="fixed inset-x-0 bottom-14 z-40 border-t border-line-strong bg-raised px-4 py-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))] lg:hidden">
+      {/* Phone and tablet: a compact summary stays above the tab bar (and the iPhone home-indicator inset); Details opens the full ledger.
+          The spacer keeps the last line of the page clear of that bar when scrolled to the end. */}
+      <div aria-hidden className="h-10 lg:hidden" />
+      <div className="fixed inset-x-0 bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-40 border-t border-line-strong bg-raised px-4 py-2 lg:hidden">
         <div className="mx-auto flex max-w-[640px] items-center justify-between gap-3">
           {ev?.ok ? (
             <p className="min-w-0 leading-5"><span className="meta">Guest pays</span> <span className="num font-semibold">{payNow}</span><br />
