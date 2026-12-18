@@ -40,33 +40,110 @@ function nightsOf(s, e) { const r = []; for (let d = s; d < e && r.length < 400;
 // Availability counts as confirmed only when EVERY feed read fine in the latest run and within FEED_MAX_AGE_MINUTES.
 // With ICAL_FEEDS unset there is nothing to check, so it is confirmed (the old behaviour), EXCEPT in production (VERCEL_ENV=production),
 // where a missing or empty list is a misconfiguration and fails closed: we cannot tell the dates are free.
-const feedState = new Map();   // url -> { lastOk: ms, nights: Set }
+//
+// EMPTY-FEED GUARD. A feed that gave >= 1 night on its last good read and now returns a valid VCALENDAR with 0 events is SUSPECT (platforms
+// sometimes serve an empty calendar by mistake): its previous nights stay blocked, checkout for dates touching them fails closed
+// (availability_unconfirmed), a payment for them goes to refund_due with a CHECK note, and J is alerted once per episode. A feed that has ALWAYS
+// been empty is not suspect. Events returning clears it (the nights are replaced as normal). A FAILED feed is unchanged: unconfirmed.
+// State lives in memory per serverless instance, so a cold instance cannot know a feed had events until it sees a non-empty read, UNLESS it
+// can load them: when a database query function is passed, each feed's future nights are also saved in site_settings under a key made from a
+// hash of the feed URL ('feed_nights:<16 hex>', never the URL itself), and the alert lease under 'feed_alert:<16 hex>'. Trade-offs: one small
+// write when a feed's nights change, one read per cold instance per empty feed, and a genuine mass cancellation keeps its dates paused until a
+// platform event appears or the nights pass (J or the developer can delete the feed_nights key to clear it at once).
+const feedState = new Map();   // url -> { lastOk: ms, nights: Set, suspect: bool, loaded: bool, persisted: string|undefined }
+const memAlerts = new Map();   // feed hash -> { claimed: ms, done: bool }: the alert lease when site_settings is not available
 let feedRun = { at: 0, ok: true };
+const feedHash = u => crypto.createHash('sha256').update(u).digest('hex').slice(0, 16);
 // FEED_MAX_AGE_MINUTES: default 30; non-numeric, non-finite or non-positive gives 30; anything else is clamped to 5..240.
 const feedMaxAgeMin = () => { const n = Number(process.env.FEED_MAX_AGE_MINUTES); return Number.isFinite(n) && n > 0 ? Math.min(240, Math.max(5, n)) : 30; };
 const isIcs = t => { const s = String(t).trim(); return s.startsWith('BEGIN:VCALENDAR') && s.includes('END:VCALENDAR'); };
-function _resetFeeds() { feedState.clear(); feedRun = { at: 0, ok: true }; _resetGuard(); }
+function _resetFeeds() { feedState.clear(); memAlerts.clear(); feedRun = { at: 0, ok: true }; _resetGuard(); }
 
 function feedView(urls) {
-  const nights = new Set();   // last good nights of every feed stay in, so a blip never opens booked dates
-  urls.forEach(u => { const f = feedState.get(u); if (f) f.nights.forEach(n => nights.add(n)); });
-  return { nights, ok: feedRun.ok };
+  const nights = new Set(), suspect = new Set(), today = todayLagos();   // last good nights of every feed stay in, so a blip never opens booked dates
+  urls.forEach(u => { const f = feedState.get(u); if (!f) return; f.nights.forEach(n => { if (!f.suspect) nights.add(n); else if (n >= today) suspect.add(n); }); });
+  return { nights, suspect, ok: feedRun.ok };
 }
-async function feedNights() {
+
+// Saved nights of a feed (future nights only), best effort. Returns a Set, or null when nothing is saved or site_settings is unavailable.
+async function loadNights(q, h) {
+  if (!q) return null;
+  try {
+    const r = await q(`SELECT value FROM site_settings WHERE key = $1`, ['feed_nights:' + h]);
+    return r[0] ? new Set(JSON.parse(r[0].value)) : null;
+  } catch (e) { console.error('feed state load', e && e.code || 'error'); return null; }
+}
+async function saveNights(q, h, st, wasSuspect) {
+  memAlerts.delete(h);
+  if (!q) return;
+  const json = JSON.stringify([...st.nights].filter(n => n >= todayLagos()).sort());
+  if (st.persisted === json && !wasSuspect) return;
+  try {
+    await q(`INSERT INTO site_settings (key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`, ['feed_nights:' + h, json]);
+    await q(`DELETE FROM site_settings WHERE key = $1`, ['feed_alert:' + h]);   // recovered: a later empty episode alerts again
+    st.persisted = json;
+  } catch (e) { console.error('feed state save', e && e.code || 'error'); }
+}
+// One alert per empty-feed episode, as a lease: claim, send, mark done; a failed send releases the claim; a claim older than the lease can be retaken.
+async function alertEmptyFeed(q, h, idx, total, count) {
+  const N = require('./notify'); if (!N.on()) return;
+  const key = 'feed_alert:' + h, now = Date.now(), cutoff = now - LEASE_MIN * 60e3;
+  let got = false, inDb = false;
+  if (q) {
+    try {
+      got = (await q(`INSERT INTO site_settings (key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value = $2
+        WHERE (CASE WHEN site_settings.value LIKE 'claim:%' THEN substring(site_settings.value from 7)::bigint ELSE 9223372036854775807 END) < $3::bigint RETURNING key`,
+        [key, 'claim:' + now, cutoff])).length > 0;
+      inDb = true;
+    } catch (e) { console.error('feed alert lease', e && e.code || 'error'); }
+  }
+  if (!inDb) { const m = memAlerts.get(h); got = !m || (!m.done && m.claimed < cutoff); if (got) memAlerts.set(h, { claimed: now, done: false }); }
+  if (!got) return;
+  let ok = false;
+  try {
+    ok = await N.send(N.OWNER_TO(), 'CHECK CALENDARS: a platform calendar suddenly shows no bookings', { label: 'Calendar check', heading: 'A calendar feed has gone empty',
+      lines: [`Calendar feed ${idx + 1} of ${total} returned a valid but EMPTY calendar, although it listed bookings earlier. That is often a platform glitch, not real cancellations.`,
+        `The ${count} upcoming night${count === 1 ? '' : 's'} it covered before stay blocked on the website, and checkouts or payments for those dates are paused (a payment would be held for refund and checked by you).`,
+        'Please open the Booking.com, Vrbo and Airbnb calendars and check. It clears by itself once bookings show again. If they were genuinely cancelled and you want the dates open now, ask the developer to clear this saved state: feed_nights:' + h + '.',
+        N.button(N.SITE + '/admin/', 'Open admin')], sign: false });
+  } finally {
+    try {
+      if (inDb) { if (ok) await q(`UPDATE site_settings SET value = $2 WHERE key = $1`, [key, 'done:' + Date.now()]); else await q(`DELETE FROM site_settings WHERE key = $1`, [key]); }
+      else if (ok) memAlerts.set(h, { claimed: now, done: true }); else memAlerts.delete(h);
+    } catch (e) { console.error('feed alert mark', e && e.code || 'error'); }
+  }
+}
+
+async function feedNights(q) {
   const urls = String(process.env.ICAL_FEEDS || '').split(',').map(s => s.trim()).filter(Boolean);
   // Reuse the last run for up to 5 minutes (less if the max age is shorter), but only if it was clean: a failure is retried at once.
   if (feedRun.at && feedRun.ok && Date.now() - feedRun.at < Math.min(5, feedMaxAgeMin()) * 60e3) return feedView(urls);
-  const okNow = new Set();
+  const okNow = new Set(), emptied = [];
   await Promise.all(urls.map(async (u, i) => {
+    let text;
     try {
       const r = await fetch(u, { headers: { 'User-Agent': 'Mozilla/5.0 (Tojayd calendar sync)' }, signal: AbortSignal.timeout(6000) });
       if (!r.ok) throw new Error('http ' + r.status);
-      const text = await r.text();
+      text = await r.text();
       if (!isIcs(text)) throw new Error('not an iCalendar file');
-      const nights = new Set(); parseIcs(text).forEach(ev => nightsOf(ev.s, ev.e).forEach(n => nights.add(n)));
-      feedState.set(u, { lastOk: Date.now(), nights }); okNow.add(u);
-    } catch (e) { console.error('feed #' + (i + 1), e.message); }   // never log the URL: it is a secret
+    } catch (e) { console.error('feed #' + (i + 1), e.message); return; }   // never log the URL: it is a secret. A failed feed changes nothing but "not confirmed".
+    const nights = new Set(); parseIcs(text).forEach(ev => nightsOf(ev.s, ev.e).forEach(n => nights.add(n)));
+    const prev = feedState.get(u), h = feedHash(u);
+    if (nights.size) {
+      const st = { lastOk: Date.now(), nights, suspect: false, loaded: true, persisted: prev && prev.persisted };
+      feedState.set(u, st); await saveNights(q, h, st, !!(prev && prev.suspect));
+    } else {
+      // Valid calendar, no events. Suspect only if this feed is known to have had nights: in memory, or saved by another instance.
+      let prior = prev && prev.nights.size ? prev.nights : null, loaded = !!(prev && prev.loaded);
+      if (!prior && !loaded) { prior = await loadNights(q, h); loaded = !!q; }
+      const future = prior ? [...prior].filter(n => n >= todayLagos()) : [];
+      const suspect = future.length > 0;
+      feedState.set(u, { lastOk: Date.now(), nights: prior || new Set(), suspect, loaded, persisted: prev && prev.persisted });
+      if (suspect) emptied.push({ h, i, count: future.length });
+    }
+    okNow.add(u);
   }));
+  for (const f of emptied) { try { await alertEmptyFeed(q, f.h, f.i, urls.length, f.count); } catch (e) { console.error('feed alert', e && e.code || 'error'); } }
   const now = Date.now();
   const unset = !urls.length && process.env.VERCEL_ENV === 'production';
   feedRun = { at: now, ok: !unset && urls.every(u => okNow.has(u) && now - feedState.get(u).lastOk <= feedMaxAgeMin() * 60e3) };
@@ -74,10 +151,11 @@ async function feedNights() {
 }
 
 async function blockedNights(q, excludeId) {
-  const f = await feedNights(), set = new Set(f.nights);
+  // solid = nights blocked for sure (confirmed feeds + database); suspect = nights only a suspect (suddenly empty) feed used to cover; set = both, for display.
+  const f = await feedNights(q), solid = new Set(f.nights);
   const rows = await q(`SELECT check_in::text AS a, check_out::text AS b FROM bookings WHERE ${BLOCKING} AND check_out >= current_date AND id <> $1`, [excludeId || 0]);
-  rows.forEach(r => nightsOf(r.a, r.b).forEach(n => set.add(n)));
-  return { set, feedsOk: f.ok };
+  rows.forEach(r => nightsOf(r.a, r.b).forEach(n => solid.add(n)));
+  return { set: new Set([...solid, ...f.suspect]), solid, suspect: f.suspect, feedsOk: f.ok };
 }
 const clash = (set, a, b) => nightsOf(a, b).some(n => set.has(n));
 
@@ -139,9 +217,10 @@ async function start(q, b, origin) {
   const recent = await q(`SELECT count(*)::int AS n FROM bookings WHERE channel = 'website' AND created_at > now() - interval '1 hour'`);
   if (recent[0].n >= 20) return { status: 429, error: 'busy' };
 
-  const { set, feedsOk } = await blockedNights(q);
+  const { solid, suspect, feedsOk } = await blockedNights(q);
   if (!feedsOk) return UNCONFIRMED();
-  if (clash(set, checkIn, checkOut)) return { status: 409, error: 'taken' };
+  if (clash(solid, checkIn, checkOut)) return { status: 409, error: 'taken' };
+  if (clash(suspect, checkIn, checkOut)) return UNCONFIRMED();   // a feed that covered these nights went suddenly empty: cannot tell they are free
   const ref = 'TJW-' + crypto.randomBytes(6).toString('hex').toUpperCase();
   const ins = await q(`INSERT INTO bookings (channel, stay_option, guest_name, check_in, check_out, guests, amount, currency, deposit, status, notes, email, phone, pay_ref, hold_until)
     VALUES ('website',$1,$2,$3,$4,$5,$6,'NGN',$7,'pending_payment',$8,$9,$10,$11, now() + interval '${HOLD_MIN} minutes') RETURNING id`,
@@ -191,9 +270,10 @@ async function startLink(q, b, origin) {
   if (!b.agree) return { status: 400, error: 'not_agreed' };
   if (!(await constraintReady(q))) return BOOKING_UNAVAILABLE();
   const bk = (await q(`SELECT * FROM bookings WHERE link_token = $1`, [b.link]))[0];
-  const { set, feedsOk } = await blockedNights(q, bk.id);
+  const { solid, suspect, feedsOk } = await blockedNights(q, bk.id);
   if (!feedsOk) return UNCONFIRMED();
-  if (clash(set, v.body.checkIn, v.body.checkOut)) return { status: 409, error: 'taken' };
+  if (clash(solid, v.body.checkIn, v.body.checkOut)) return { status: 409, error: 'taken' };
+  if (clash(suspect, v.body.checkIn, v.body.checkOut)) return UNCONFIRMED();
   const ref = 'TJW-' + crypto.randomBytes(6).toString('hex').toUpperCase();   // a fresh Paystack reference per attempt
   // Keep EVERY reference: a guest may pay on an earlier Paystack page after opening the link again (H2). bookings.pay_ref holds the latest one.
   // Deploy safety: until db/migrations/2026-12-17_booking_pay_refs.sql is applied the table is missing (42P01); checkout then works as before.
@@ -211,6 +291,7 @@ async function startLink(q, b, origin) {
 const refundReply = ref => ({ status: 200, body: { paid: false, refundDue: true, state: 'refund_due', ref } });
 
 const CHECK_NOTE = 'REFUND/CHECK: availability could not be confirmed (calendar feed unavailable)';
+const EMPTY_FEED_NOTE = 'REFUND/CHECK: availability could not be confirmed (a calendar feed that listed these dates now shows none)';
 const SETTLED = ['paid', 'confirmed', 'registered'];   // the statuses covered by the bookings_no_overlap exclusion constraint
 const SETTLED_SQL = SETTLED.map(s => `'${s}'`).join(',');
 
@@ -322,13 +403,18 @@ async function confirm(q, ref) {
     }
     // Another reference already settled (or refunded) this booking: this is a second payment.
     if (bk.pay_ref !== ref && (settled || bk.status === 'refund_due')) return extraPaymentReply(q, bk, ref);
-    const { set, feedsOk } = await blockedNights(q, bk.id);
+    const { solid, suspect, feedsOk } = await blockedNights(q, bk.id);
     const dead = bk.status === 'released' || bk.status === 'cancelled';
-    const late = clash(set, ds(bk.check_in), ds(bk.check_out));
+    const late = clash(solid, ds(bk.check_in), ds(bk.check_out));
+    const suspectHit = clash(suspect, ds(bk.check_in), ds(bk.check_out));   // a feed that covered these nights went suddenly empty
     if (dead || late) {
       // Money has arrived for dates we cannot give this guest: never confirm, tell J to refund.
       const why = dead ? `the booking was already ${bk.status}` : 'the 30-minute hold ran out and the dates now clash with another booking';
       return refundDue(q, bk, ` | REFUND: payment received but ${why}. Not confirmed; refund the guest.`, why + '.', 'Please refund the guest in Paystack and message them.', ref);
+    }
+    if (suspectHit && feedsOk) {
+      return refundDue(q, bk, ' | ' + EMPTY_FEED_NOTE, 'availability could not be confirmed because a calendar that listed these dates now shows no bookings at all.',
+        'Please check the Booking.com, Vrbo and Airbnb calendars for these dates. If they are free, confirm the booking manually; if not, refund the guest in Paystack and message them.', ref);
     }
     if (!feedsOk) {
       // A platform calendar failed, timed out or is stale: we cannot tell the dates are free, so never confirm on a guess.

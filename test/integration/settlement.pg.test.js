@@ -108,6 +108,7 @@ before(async () => {
   // id is serial (integer) like production's bookings.id (N8), so the migrations' foreign keys are tested against the real type.
   await pool.query(`CREATE TABLE bookings (id serial PRIMARY KEY, channel text, stay_option text, guest_name text, check_in date, check_out date, guests int,
     amount numeric, currency text, deposit numeric, status text, notes text, link_token text, created_at timestamptz NOT NULL DEFAULT now())`);
+  await pool.query('CREATE TABLE site_settings (key text PRIMARY KEY, value text NOT NULL)');   // exists in production already (calendar_key); stand-in for the empty-feed guard
   await pool.query(fs.readFileSync(path.join(ROOT, 'api', '_lib', 'schema.sql'), 'utf8'));
   const dir = path.join(ROOT, 'db', 'migrations');
   for (const f of fs.readdirSync(dir).filter(f => f.endsWith('.sql')).sort()) {
@@ -133,7 +134,7 @@ beforeEach(async () => {
   process.env.RESEND_API_KEY = 're_test'; process.env.NOTIFY_TO = 'owner@example.com'; process.env.PAYSTACK_SECRET_KEY = 'sk_test_x';
   delete process.env.ICAL_FEEDS; delete process.env.VERCEL_ENV; B._resetFeeds();
   global.fetch = fakeFetch({ verify: { status: 'success', currency: 'NGN', amount: 525000 * 100 } });
-  await pool.query('TRUNCATE guest_invites, booking_pay_refs, bookings RESTART IDENTITY CASCADE');
+  await pool.query('TRUNCATE guest_invites, booking_pay_refs, bookings, site_settings RESTART IDENTITY CASCADE');
   nextWindow = 0;
 });
 
@@ -301,6 +302,30 @@ test('L5: the refund alert is claimed once in the database', opts, async () => {
   await Promise.all([B.confirm(q, a.pay_ref), B.confirm(q, a.pay_ref), B.confirm(q, a.pay_ref)]);
   assert.equal(refundMails().length, 1);
   assert.ok((await pool.query('SELECT refund_alert_sent_at FROM bookings WHERE id = $1', [a.id])).rows[0].refund_alert_sent_at);
+});
+
+// ---- empty-feed guard: the site_settings state and alert lease against real SQL ----
+test('empty feed: nights are saved under a hashed key, a cold instance sees the feed as suspect, and the alert goes out once across instances', opts, async () => {
+  const FEED = 'https://feed.test/integration.ics', n1 = shift(new Date().toISOString().slice(0, 10), 30), n2 = shift(n1, 2);
+  const cal = ev => ['BEGIN:VCALENDAR', 'VERSION:2.0'].concat(...ev.map(([s, e]) => ['BEGIN:VEVENT', 'DTSTART;VALUE=DATE:' + s.replace(/-/g, ''), 'DTEND;VALUE=DATE:' + e.replace(/-/g, ''), 'END:VEVENT'])).concat('END:VCALENDAR').join('\r\n');
+  process.env.ICAL_FEEDS = FEED;
+  const real = Date.now; let skew = 0; Date.now = () => real() + skew;
+  try {
+    global.fetch = fakeFetch({ feeds: { [FEED]: cal([[n1, n2]]) } }); B._resetFeeds();
+    assert.ok((await B.blockedNights(q)).set.has(n1));
+    const keys = (await pool.query('SELECT key, value FROM site_settings')).rows;
+    assert.ok(keys.some(k => /^feed_nights:[0-9a-f]{16}$/.test(k.key)));
+    assert.ok(!JSON.stringify(keys).includes('feed.test'), 'the URL is never stored');
+    const alertMails = [];
+    for (let i = 0; i < 3; i++) {   // three cold instances in a row, each reading an empty calendar
+      skew += 6 * 60e3; B._resetFeeds(); global.fetch = fakeFetch({ feeds: { [FEED]: cal([]) } });
+      const v = await B.blockedNights(q);
+      assert.ok(v.set.has(n1) && v.suspect.has(n1), 'previous night stays blocked and is suspect');
+      alertMails.push(...global.fetch.calls.emails.filter(e => /calendar/i.test(e.subject)));
+    }
+    assert.equal(alertMails.length, 1, 'one alert across all instances');
+    assert.equal((await pool.query("SELECT count(*)::int AS n FROM site_settings WHERE key LIKE 'feed_alert:%' AND value LIKE 'done:%'")).rows[0].n, 1, 'one done alert lease');
+  } finally { Date.now = real; delete process.env.ICAL_FEEDS; B._resetFeeds(); }
 });
 
 // ---- N2: the confirmation emails (owner alert + guest email) as one lease on bookings.confirmation_sent_at / confirmation_done_at ----

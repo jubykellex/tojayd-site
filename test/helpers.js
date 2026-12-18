@@ -60,6 +60,21 @@ function fakeDb(state) {
     }
     if (/UPDATE bookings SET refund_alert_sent_at = NULL/.test(text)) { const b = find(p[0]); if (b) b.refund_alert_sent_at = null; return []; }
     if (/UPDATE bookings SET refund_alert_done_at = now\(\)/.test(text)) { noDone('refund_alert_done_at'); const b = find(p[0]); if (b) b.refund_alert_done_at = nowMs(); return []; }
+    // site_settings key/value store (empty-feed guard: hashed feed id -> last nights, and its alert lease). state.noSettings = table unavailable (42P01).
+    if (/site_settings/.test(text) && !/'calendar_key'/.test(text)) {
+      if (state.noSettings) { const e = new Error('relation "site_settings" does not exist'); e.code = '42P01'; throw e; }
+      const kv = state.settings = state.settings || new Map();
+      state.settingsSql = (state.settingsSql || []).concat(text);
+      if (/^\s*SELECT value FROM site_settings WHERE key = \$1/.test(text)) return kv.has(p[0]) ? [{ value: kv.get(p[0]) }] : [];
+      if (/^\s*DELETE FROM site_settings/.test(text)) { kv.delete(p[0]); return []; }
+      if (/^\s*UPDATE site_settings SET value = \$2 WHERE key = \$1/.test(text)) { if (kv.has(p[0])) kv.set(p[0], p[1]); return []; }
+      if (/RETURNING key/.test(text)) {   // lease claim: insert, or take over a claim older than the lease (p[2] = cutoff in ms)
+        const cur = kv.get(p[0]);
+        if (cur === undefined || (cur.startsWith('claim:') && Number(cur.slice(6)) < p[2])) { kv.set(p[0], p[1]); return [{ key: p[0] }]; }
+        return [];
+      }
+      if (/^\s*INSERT INTO site_settings/.test(text)) { kv.set(p[0], p[1]); return []; }
+    }
     // N2 confirmation lease (migration 2026-12-17c_confirmation_sent.sql): confirmation_sent_at = claim time, confirmation_done_at = both emails out.
     // state.noConfirmationColumns = migration not applied (42703 on any statement that names them); state.failDoneMark = the done write fails.
     if (/confirmation_(sent|done)_at/.test(text)) {
