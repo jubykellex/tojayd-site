@@ -1,6 +1,6 @@
 import { ChevronLeft, ChevronRight, Plus } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
-import { explain, get, post } from '../lib/api'
+import { ApiError, explain, get, post } from '../lib/api'
 import { addDays, day, dayShort, isoDay, ngn, STAY, todayIso } from '../lib/format'
 import type { Block, Booking, Feed } from '../lib/types'
 import { BookingPill, Drawer, ErrorLine, Field, PageHeader, Panel, PanelHead, Skeleton, useAsync, useToast } from '../ui'
@@ -90,11 +90,11 @@ function BlockRow({ b, onDone }: { b: Block; onDone: () => void }) {
 }
 
 function BlockDrawer({ open, onOpenChange, range, onDone }: { open: boolean; onOpenChange: (o: boolean) => void; range: { checkIn: string; checkOut: string }; onDone: () => void }) {
-  const [f, setF] = useState({ ...range, blockType: 'owner_stay', notes: '' }); const [err, setErr] = useState<string>(); const [busy, setBusy] = useState(false)
+  const [f, setF] = useState({ ...range, blockType: 'owner_stay', notes: '', availabilityOverrideReason: '' }); const [needOverride, setNeedOverride] = useState(false); const [err, setErr] = useState<string>(); const [busy, setBusy] = useState(false)
   useEffect(() => { setF(s => ({ ...s, ...range })); setErr(undefined) }, [range, open])
-  async function submit(e: React.FormEvent) { e.preventDefault(); setBusy(true); setErr(undefined); try { await post({ action: 'calendar_block_create', ...f }); onDone() } catch (x) { setErr(explain(x)) } finally { setBusy(false) } }
+  async function submit(e: React.FormEvent) { e.preventDefault(); setBusy(true); setErr(undefined); try { await post({ action: 'calendar_block_create', ...f }); onDone() } catch (x) { setErr(explain(x)); if (x instanceof ApiError && x.code === 'availability_unconfirmed') setNeedOverride(true) } finally { setBusy(false) } }
   return (
-    <Drawer open={open} onOpenChange={onOpenChange} title="Block dates" description="Check-out day stays free. A block cannot overlap a booking or another block.">
+    <Drawer open={open} onOpenChange={onOpenChange} title="Block dates" description="Check-out day stays free. A block cannot overlap a booking, a platform stay or another block.">
       <form onSubmit={submit} className="space-y-4">
         <div className="grid grid-cols-2 gap-3">
           <Field label="Check-in">{id => <input id={id} type="date" required className="input num" value={f.checkIn} onChange={e => setF({ ...f, checkIn: e.target.value })} />}</Field>
@@ -102,8 +102,9 @@ function BlockDrawer({ open, onOpenChange, range, onDone }: { open: boolean; onO
         </div>
         <Field label="Reason">{id => <select id={id} className="input" value={f.blockType} onChange={e => setF({ ...f, blockType: e.target.value })}>{Object.entries(TYPES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>}</Field>
         <Field label="Internal note" hint="Only you see this. Leave out guest details.">{id => <textarea id={id} className="input" maxLength={300} value={f.notes} onChange={e => setF({ ...f, notes: e.target.value })} />}</Field>
+        {needOverride && <Field label="Platform calendars could not be read: reason to block anyway (required)" hint="Say how you checked. The reason is kept with the block.">{id => <textarea id={id} className="input" maxLength={300} value={f.availabilityOverrideReason} onChange={e => setF({ ...f, availabilityOverrideReason: e.target.value })} />}</Field>}
         <ErrorLine msg={err} />
-        <div className="flex gap-2"><button className="btn btn-primary" disabled={busy}>{busy ? 'Blocking' : 'Block dates'}</button><button type="button" className="btn" onClick={() => onOpenChange(false)}>Cancel</button></div>
+        <div className="flex gap-2"><button className="btn btn-primary" disabled={busy || (needOverride && f.availabilityOverrideReason.trim().length < 5)}>{busy ? 'Blocking' : 'Block dates'}</button><button type="button" className="btn" onClick={() => onOpenChange(false)}>Cancel</button></div>
       </form>
     </Drawer>
   )

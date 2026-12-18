@@ -40,6 +40,8 @@ const MESSAGES: Record<string, string> = {
   overlap_with_paid_booking: 'Those dates overlap a paid stay.',
   overlap_with_booking: 'Those dates overlap another booking or hold.',
   overlap_with_block: 'Those dates overlap an owner block.',
+  overlap_with_ota: 'Those dates overlap an Airbnb or Booking.com stay.',
+  availability_unconfirmed: 'The Airbnb and Booking.com calendars could not be read, so the dates cannot be confirmed free. Check them by hand, then add a reason to continue.',
   overlap: 'Those dates are already taken.',
   min_nights: 'Minimum stay is 2 nights. Add a reason to override.',
   floor_reason_required: 'Below the net floor. Add a reason to continue.',

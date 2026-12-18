@@ -35,14 +35,38 @@ test('ordinary words that merely contain a banned word do not trip the scanner',
   assert.equal(CP.scan('The cache and the cactus are fine. Your accommodation is ready.', false).ok, true);
 });
 
-test('the retired personal number is caught in every common format', () => {
-  for (const t of ['+44 7903 825959', '+447903825959', '07903 825959', '0044 7903 825 959', 'call 7903-825-959', '+44 (0) 7903 825959', 'x​+44 7903 825959'])
+// Synthetic stand-ins only: the real retired number and street are configured server-side and never appear in this repo.
+const SYN_DIGITS = '8005550142', SYN_STREET = 'Zzyx Gardens';
+const withEnv = async (vars, fn) => {
+  const old = Object.fromEntries(Object.keys(vars).map(k => [k, process.env[k]]));
+  Object.assign(process.env, vars);
+  try { return await fn(); } finally { for (const [k, v] of Object.entries(old)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; } }
+};
+
+test('a retired number configured in the environment is caught in every common format', async () => {
+  await withEnv({ RETIRED_PHONE_DIGITS: SYN_DIGITS }, () => {
+    for (const t of ['+234 800 555 0142', '+2348005550142', '0800 555 0142', '0234 800 5550142', 'call 800-555-0142', '+234 (0) 800 555 0142', 'x\u200b+234 800 555 0142'])
+      assert.deepEqual(failed(t), ['retired_number'], t);
+  });
+  assert.equal(CP.scan('0800 555 0142', false).ok, true, 'not configured and not a UK format: nothing to match');
+  assert.equal(CP.scan('0707 006 9822', false).ok, true, 'the business number is never blocked');
+});
+
+test('without any configuration, UK mobile formats are still blocked', () => {
+  for (const t of ['+44 7700 900123', '+447700900123', '07700 900123', '0044 7700 900 123', '+44 (0) 7700 900123', 'call 07700-900-123'])
     assert.deepEqual(failed(t), ['retired_number'], t);
-  assert.equal(CP.scan('0707 006 9822', false).ok, true);
+});
+
+test('street-address-like text is blocked generically, and a configured pattern or address is blocked too', async () => {
+  assert.deepEqual(failed('We are at 12 Example Lane, Sangotedo'), ['street_address']);
+  assert.deepEqual(failed('see 4 Some Long Avenue'), ['street_address']);
+  assert.equal(CP.scan('Check-in 2 to 5 Feb, 3 bedrooms, 4 guests', false).ok, true);
+  await withEnv({ PROPERTY_ADDRESS_PATTERN: 'zzyx\\s+gardens' }, () => assert.deepEqual(failed('Meet at the zzyx   GARDENS gate'), ['street_address']));
+  await withEnv({ PROPERTY_ADDRESS: 'Plot 9, ' + SYN_STREET + ' Estate' }, () => assert.deepEqual(failed('it is plot 9 zzyx gardens estate'), ['street_address']));
 });
 
 test('the street address is blocked until the server finds the booking paid', async () => {
-  const text = 'Your address is 10 Bayo Adetona Close, Sangotedo.';
+  const text = 'Your address is 12 Example Lane, Sangotedo.';
   const unpaid = await S.booking(q, { checkIn: '2027-05-01', checkOut: '2027-05-04', status: 'pending_payment', holdUntil: new Date(Date.now() + 36e5) });
   const paid = await S.booking(q, { checkIn: '2027-06-01', checkOut: '2027-06-04', status: 'paid' });
   const r1 = await c.post({ action: 'compliance_check', text, bookingId: unpaid });
@@ -55,7 +79,7 @@ test('the street address is blocked until the server finds the booking paid', as
 
 test('client-supplied paid flags are ignored', async () => {
   const unpaid = await S.booking(q, { checkIn: '2027-07-01', checkOut: '2027-07-04', status: 'payment_link' });
-  const r = await c.post({ action: 'compliance_check', text: 'We are at 10 bayo adetona close', bookingId: unpaid, paid: true, isPaid: true, status: 'paid', addressReleased: true });
+  const r = await c.post({ action: 'compliance_check', text: 'We are at 12 example lane', bookingId: unpaid, paid: true, isPaid: true, status: 'paid', addressReleased: true });
   assert.equal(r.json.ok, false);
 });
 

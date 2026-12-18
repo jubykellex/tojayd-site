@@ -29,11 +29,11 @@ export function Shell({ route, session, onLock, onPalette, children }: { route: 
   const groups = [...new Set(NAV.map(n => n.group))]
   const active = (to: string) => route === to || (to === 'contacts' && route === 'record')
   return (
-    <div className="flex min-h-full flex-col">
+    <div className="flex min-h-full flex-col md:h-dvh md:overflow-hidden">
       <EnvBanner session={session} />
-      <div className="flex min-h-0 flex-1">
+      <div className="flex min-h-0 flex-1 md:overflow-hidden">
         {/* Sidebar: 240px on wide screens, 64px icon rail below 1280px, gone on phones */}
-        <aside className="sticky top-0 hidden h-screen shrink-0 flex-col border-r border-line bg-stone md:flex md:w-16 xl:w-60" aria-label="Main">
+        <aside className="hidden h-full shrink-0 flex-col border-r border-line bg-stone md:flex md:w-16 xl:w-60" aria-label="Main">
           <div className="flex h-14 items-center px-4 xl:px-5">
             <img src="/logo/lockup-plum.png" alt="TOJAYD" width={509} height={112} className="hidden h-6 w-auto xl:block" />
             <img src="/logo/icon-32.png" alt="TOJAYD" width={32} height={32} className="h-7 w-7 xl:hidden" />
@@ -62,7 +62,7 @@ export function Shell({ route, session, onLock, onPalette, children }: { route: 
           </div>
         </aside>
 
-        <div className="flex min-w-0 flex-1 flex-col">
+        <div className="flex min-w-0 flex-1 flex-col md:overflow-y-auto">
           <header className="flex h-12 items-center justify-between gap-3 border-b border-line bg-ivory px-4 md:hidden">
             <img src="/logo/lockup-plum.png" alt="TOJAYD" width={509} height={112} className="h-5 w-auto" />
             <button onClick={onPalette} className="btn btn-icon" aria-label="Search or jump to"><Search size={16} strokeWidth={1.5} /></button>
@@ -75,7 +75,7 @@ export function Shell({ route, session, onLock, onPalette, children }: { route: 
       <nav aria-label="Main" className="fixed inset-x-0 bottom-0 z-50 grid grid-cols-5 border-t border-line-strong bg-stone pb-[env(safe-area-inset-bottom)] md:hidden">
         {MOBILE.map(to => { const n = NAV.find(x => x.to === to)!; return (
           <a key={to} href={'#/' + to} aria-current={active(to) ? 'page' : undefined} className={'flex h-14 flex-col items-center justify-center gap-0.5 text-[11px] ' + (active(to) ? 'font-semibold text-ink' : 'text-ink-2')}>
-            <n.icon size={18} strokeWidth={1.5} />{n.label.split(' ')[0]}
+            <n.icon size={18} strokeWidth={1.5} />{n.to === 'calendar' ? 'Calendar' : n.label.split(' ')[0]}
           </a>) })}
         <button onClick={() => setMore(true)} className="flex h-14 flex-col items-center justify-center gap-0.5 text-[11px] text-ink-2"><MoreHorizontal size={18} strokeWidth={1.5} />More</button>
       </nav>

@@ -19,7 +19,7 @@ export type Evaluation = {
   floorNgn: number; floorApplies?: boolean; floorBreach?: boolean; needsFloorReason?: boolean; needsMinNightsReason?: boolean
   minNightsOverridden?: boolean; repeatGuest?: boolean; agentCode?: string | null
 }
-export type Availability = { available: boolean; conflicts: number; summary: ('paid_booking' | 'booking' | 'block')[] }
+export type Availability = { available: boolean | null; state: 'free' | 'conflict' | 'unconfirmed'; conflicts: number; summary: ('paid_booking' | 'booking' | 'block' | 'ota')[] }
 export type Check = { code: string; label: string; ok: boolean }
 export type Invite = {
   id: number; token: string; stay_option: string; channel: string; check_in: string; check_out: string; status: 'sent' | 'submitted' | 'verified' | 'cancelled'

@@ -25,7 +25,7 @@ global.__TOJAYD_DB = q;
 const day = n => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
 const orgs = [['Lekki Relocation Partners', 'agent', 'A', 'Ada Okafor', 'ada@lekki-relocation.example.invalid', '+2348000000101', 'qualified', -1], ['Harbour Film Services', 'film_production', 'A', 'Tunde Bello', 'tunde@harbour-film.example.invalid', '+2348000000102', 'replied', -2],
   ['Atlantic Corporate Housing', 'corporate', 'B', 'Chioma Eze', 'chioma@atlantic-housing.example.invalid', '+2348000000103', 'sent', -4], ['Northgate Expat Network', 'expat', 'B', 'Sam Hartley', 'sam@northgate.example.invalid', '+2348000000104', 'drafted', -6],
-  ['Sangotedo Diaspora Club', 'diaspora', 'C', 'Ngozi Adams', 'ngozi@diaspora-club.example.invalid', '+2348000000105', 'new', -9], ['Marina Events Co', 'other', 'C', 'Bayo Thomas', 'bayo@marina-events.example.invalid', '+2348000000106', 'hold', -12],
+  ['Sangotedo Diaspora Club', 'diaspora', 'C', 'Ngozi Adams', 'ngozi@diaspora-club.example.invalid', '+2348000000105', 'new', -9], ['Marina Events Co', 'other', 'C', 'Femi Thomas', 'femi@marina-events.example.invalid', '+2348000000106', 'hold', -12],
   ['Victoria Island Stays', 'agent', 'A', 'Kemi Ade', 'kemi@vi-stays.example.invalid', '+2348000000107', 'new', -1], ['Eko Relocations', 'relocation', 'B', 'Femi Ojo', 'femi@eko-relocations.example.invalid', '+2348000000108', 'sent', -3], ['Bounce Test Ltd', 'other', 'C', 'Old Contact', 'old@bounce-test.example.invalid', '+2348000000109', 'bounced', -20]];
 for (const [org, seg, pri, contact, email, phone, stage, touch] of orgs) {
   const o = (await q(`INSERT INTO crm.organisations (name, name_norm, segment) VALUES ($1,$2,$3) RETURNING id`, [org, org.toLowerCase().replace(/[^a-z0-9 ]/g, ''), seg]))[0].id;
