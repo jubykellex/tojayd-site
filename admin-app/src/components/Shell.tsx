@@ -1,8 +1,17 @@
 import { CalendarDays, FileSignature, Home, KanbanSquare, Lock, MoreHorizontal, Plus, ReceiptText, Search, Users } from 'lucide-react'
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { go } from '../lib/route'
 import type { Session } from '../lib/types'
 import { Drawer } from '../ui'
+import { Tooltip } from './ui/tooltip'
+
+// True below 1280px, where the sidebar is the 64px icon rail and labels live in tooltips.
+function useRail() {
+  const q = '(max-width: 1279.98px)'
+  const [rail, setRail] = useState(() => matchMedia(q).matches)
+  useEffect(() => { const mq = matchMedia(q); const f = () => setRail(mq.matches); mq.addEventListener('change', f); return () => mq.removeEventListener('change', f) }, [])
+  return rail
+}
 
 export const NAV = [
   { to: 'dashboard', label: 'Dashboard', icon: Home, group: 'Workspace' },
@@ -26,6 +35,8 @@ export function EnvBanner({ session }: { session: Session }) {
 
 export function Shell({ route, session, onLock, onPalette, children }: { route: string; session: Session; onLock: () => void; onPalette: () => void; children: ReactNode }) {
   const [more, setMore] = useState(false)
+  const rail = useRail()
+  const tip = (label: string, el: React.ReactElement) => (rail ? <Tooltip label={label}>{el}</Tooltip> : el)
   const groups = [...new Set(NAV.map(n => n.group))]
   const active = (to: string) => route === to || (to === 'contacts' && route === 'record')
   return (
@@ -40,25 +51,25 @@ export function Shell({ route, session, onLock, onPalette, children }: { route: 
           </div>
           <div className="mx-3 border-t border-gold/60" />
           <nav className="flex-1 overflow-y-auto px-2 py-3 xl:px-3">
-            <button onClick={onPalette} className="btn mb-3 w-full justify-between max-xl:px-0 max-xl:justify-center" aria-label="Open command palette">
+            {tip('Search or jump to (⌘K)', <button onClick={onPalette} className="btn mb-3 w-full justify-between max-xl:px-0 max-xl:justify-center" aria-label="Open command palette">
               <span className="flex items-center gap-2 text-ink-2"><Search size={16} strokeWidth={1.5} /><span className="hidden xl:inline">Search or jump to</span></span>
               <span className="kbd hidden xl:inline-flex">⌘K</span>
-            </button>
+            </button>)}
             {groups.map(g => (
               <div key={g} className="mb-3">
                 <p className="meta mb-1 hidden px-2 xl:block">{g}</p>
                 {NAV.filter(n => n.group === g).map(n => (
-                  <a key={n.to} href={'#/' + n.to} aria-current={active(n.to) ? 'page' : undefined} title={n.label}
-                    className={'mb-0.5 flex h-8 items-center gap-2 rounded-[8px] px-2 max-xl:justify-center hover:bg-stone-2 ' + (active(n.to) ? 'bg-stone-2 font-semibold' : 'text-ink-2')}>
+                  <span key={n.to} className="block">{tip(n.label, <a href={'#/' + n.to} aria-current={active(n.to) ? 'page' : undefined} aria-label={n.label}
+                    className={'mb-0.5 flex h-8 items-center gap-2 rounded-[8px] px-2 transition-colors duration-150 max-xl:justify-center hover:bg-stone-2 ' + (active(n.to) ? 'bg-stone-2 font-semibold' : 'text-ink-2')}>
                     <n.icon size={16} strokeWidth={1.5} /><span className="hidden xl:inline">{n.label}</span>
-                  </a>
+                  </a>)}</span>
                 ))}
               </div>
             ))}
           </nav>
           <div className="border-t border-line p-2 xl:p-3">
-            <p className="meta mb-2 hidden px-2 xl:block" title={session.phase2.agents}>Agents: phase 2, nothing runs automatically</p>
-            <button onClick={onLock} className="btn btn-quiet w-full max-xl:px-0" aria-label="Lock"><Lock size={16} strokeWidth={1.5} /><span className="hidden xl:inline">Lock</span></button>
+            <p className="meta mb-2 hidden px-2 xl:block">Nothing sends automatically. You press Send.</p>
+            {tip('Lock', <button onClick={onLock} className="btn btn-quiet w-full max-xl:px-0" aria-label="Lock"><Lock size={16} strokeWidth={1.5} /><span className="hidden xl:inline">Lock</span></button>)}
           </div>
         </aside>
 
@@ -74,7 +85,7 @@ export function Shell({ route, session, onLock, onPalette, children }: { route: 
       {/* Phone bottom bar */}
       <nav aria-label="Main" className="fixed inset-x-0 bottom-0 z-50 grid grid-cols-5 border-t border-line-strong bg-stone pb-[env(safe-area-inset-bottom)] md:hidden">
         {MOBILE.map(to => { const n = NAV.find(x => x.to === to)!; return (
-          <a key={to} href={'#/' + to} aria-current={active(to) ? 'page' : undefined} className={'flex h-14 flex-col items-center justify-center gap-0.5 text-[11px] ' + (active(to) ? 'font-semibold text-ink' : 'text-ink-2')}>
+          <a key={to} href={'#/' + to} aria-current={active(to) ? 'page' : undefined} className={'flex h-14 flex-col items-center justify-center gap-0.5 text-[11px] transition-colors duration-150 ' + (active(to) ? 'font-semibold text-ink' : 'text-ink-2')}>
             <n.icon size={18} strokeWidth={1.5} />{n.to === 'calendar' ? 'Calendar' : n.label.split(' ')[0]}
           </a>) })}
         <button onClick={() => setMore(true)} className="flex h-14 flex-col items-center justify-center gap-0.5 text-[11px] text-ink-2"><MoreHorizontal size={18} strokeWidth={1.5} />More</button>
@@ -85,7 +96,7 @@ export function Shell({ route, session, onLock, onPalette, children }: { route: 
             <a key={to} href={'#/' + to} onClick={() => setMore(false)} className="flex h-11 items-center gap-3 rounded-[8px] px-2 hover:bg-stone"><n.icon size={16} strokeWidth={1.5} />{n.label}</a>) })}
           <button onClick={() => { setMore(false); go('booking') }} className="flex h-11 items-center gap-3 rounded-[8px] px-2 text-left hover:bg-stone"><Plus size={16} strokeWidth={1.5} />New manual booking</button>
           <button onClick={onLock} className="flex h-11 items-center gap-3 rounded-[8px] px-2 text-left hover:bg-stone"><Lock size={16} strokeWidth={1.5} />Lock</button>
-          <p className="meta mt-4">{session.phase2.agents}</p>
+          <p className="meta mt-4">Nothing sends automatically. You press Send.</p>
         </div>
       </Drawer>
     </div>

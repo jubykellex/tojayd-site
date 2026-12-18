@@ -3,7 +3,10 @@ import { useEffect, useMemo, useState } from 'react'
 import { ApiError, explain, get, post } from '../lib/api'
 import { addDays, day, dayShort, isoDay, ngn, STAY, todayIso } from '../lib/format'
 import type { Block, Booking, Feed } from '../lib/types'
-import { BookingPill, Drawer, ErrorLine, Field, PageHeader, Panel, PanelHead, Skeleton, useAsync, useToast } from '../ui'
+import { StepNav, StepPane, useSteps } from '../components/StepForm'
+import { NativeSelect, Input, Textarea } from '../components/ui/input'
+import { Stepper } from '../components/ui/stepper'
+import { BookingPill, Drawer, ErrorLine, Field, PageHeader, Panel, PanelHead, Skeleton, useAsync, useConfirm, useToast } from '../ui'
 
 const TYPES: Record<string, string> = { owner_stay: 'Owner stay', maintenance: 'Maintenance or solar check', direct_hold: 'Direct hold', offline_booking: 'Private offline booking' }
 type Item = { kind: 'paid' | 'hold' | 'block' | 'ota'; label: string; start: string; end: string }
@@ -58,7 +61,7 @@ export function Calendar({ params }: { params: URLSearchParams }) {
               const isOta = ota.has(d)
               return (
                 <button key={d} onClick={() => openFor(d)} aria-label={`${day(d)}${here.length ? ': ' + here.map(h => h.label).join(', ') : isOta ? ': booked on a platform' : ': free'}. Block dates from here`}
-                  className={'relative flex min-h-[64px] flex-col items-stretch gap-1 border-b border-r border-line p-1 text-left hover:bg-stone md:min-h-[92px] md:p-1.5 ' + (inMonth ? '' : 'bg-stone/60 text-ink-3 ') + (d === todayIso() ? 'ring-1 ring-inset ring-gold' : '')}>
+                  className={'relative flex min-h-[64px] flex-col items-stretch gap-1 border-b border-r border-line p-1 text-left transition-colors duration-150 hover:bg-stone md:min-h-[92px] md:p-1.5 ' + (inMonth ? '' : 'bg-stone/60 text-ink-3 ') + (d === todayIso() ? 'ring-1 ring-inset ring-gold' : '')}>
                   <span className="num">{Number(d.slice(8))}</span>
                   {here.map((h, i) => <span key={i} className={'truncate rounded-[4px] border px-1 text-[11px] leading-4 max-md:h-2 max-md:text-transparent ' + tone(h.kind)}>{d === h.start || d === gridStart || d.endsWith('-01') ? h.label : ' '}</span>)}
                   {isOta && here.length === 0 && <span className={'truncate rounded-[4px] border px-1 text-[11px] leading-4 max-md:h-2 max-md:text-transparent ' + tone('ota')}>Platform</span>}
@@ -84,27 +87,51 @@ export function Calendar({ params }: { params: URLSearchParams }) {
 }
 
 function BlockRow({ b, onDone }: { b: Block; onDone: () => void }) {
-  const toast = useToast(); const [busy, setBusy] = useState(false)
-  async function release() { if (!confirm(`Release ${day(b.checkIn)} to ${day(b.checkOut)}? The dates open for booking again.`)) return; setBusy(true); try { await post({ action: 'calendar_block_release', id: b.id }); onDone() } catch (x) { toast(explain(x), 'bad') } finally { setBusy(false) } }
+  const toast = useToast(); const confirm = useConfirm(); const [busy, setBusy] = useState(false)
+  async function release() { if (!(await confirm({ title: 'Release these dates?', body: `${day(b.checkIn)} to ${day(b.checkOut)} open for booking again.`, action: 'Release dates' }))) return; setBusy(true); try { await post({ action: 'calendar_block_release', id: b.id }); onDone() } catch (x) { toast(explain(x), 'bad') } finally { setBusy(false) } }
   return <li className="flex items-center justify-between gap-3 px-4 py-2.5"><span>{b.label}<br /><span className="meta">{day(b.checkIn)} to {day(b.checkOut)}{b.notes ? ', ' + b.notes : ''}</span></span><button className="btn" onClick={release} disabled={busy}>Release</button></li>
 }
 
+const BLOCK_STEPS = ['Dates', 'Reason and note']
+
+// Block dates has four answers (two dates, a reason, a note), so it runs as two short steps.
 function BlockDrawer({ open, onOpenChange, range, onDone }: { open: boolean; onOpenChange: (o: boolean) => void; range: { checkIn: string; checkOut: string }; onDone: () => void }) {
   const [f, setF] = useState({ ...range, blockType: 'owner_stay', notes: '', availabilityOverrideReason: '' }); const [needOverride, setNeedOverride] = useState(false); const [err, setErr] = useState<string>(); const [busy, setBusy] = useState(false)
-  useEffect(() => { setF(s => ({ ...s, ...range })); setErr(undefined) }, [range, open])
-  async function submit(e: React.FormEvent) { e.preventDefault(); setBusy(true); setErr(undefined); try { await post({ action: 'calendar_block_create', ...f }); onDone() } catch (x) { setErr(explain(x)); if (x instanceof ApiError && x.code === 'availability_unconfirmed') setNeedOverride(true) } finally { setBusy(false) } }
+  const s = useSteps(BLOCK_STEPS.length)
+  useEffect(() => { setF(v => ({ ...v, ...range })); setErr(undefined); s.reset() }, [range, open]) // eslint-disable-line react-hooks/exhaustive-deps
+  const datesOk = !!f.checkIn && !!f.checkOut && f.checkOut > f.checkIn
+  async function submit(e: React.FormEvent) {
+    e.preventDefault()
+    if (!s.last) { if (datesOk) s.next(); return }
+    setBusy(true); setErr(undefined)
+    try { await post({ action: 'calendar_block_create', ...f }); onDone() } catch (x) { setErr(explain(x)); if (x instanceof ApiError && x.code === 'availability_unconfirmed') setNeedOverride(true) } finally { setBusy(false) }
+  }
   return (
     <Drawer open={open} onOpenChange={onOpenChange} title="Block dates" description="Check-out day stays free. A block cannot overlap a booking, a platform stay or another block.">
-      <form onSubmit={submit} className="space-y-4">
-        <div className="grid grid-cols-2 gap-3">
-          <Field label="Check-in">{id => <input id={id} type="date" required className="input num" value={f.checkIn} onChange={e => setF({ ...f, checkIn: e.target.value })} />}</Field>
-          <Field label="Check-out">{id => <input id={id} type="date" required className="input num" value={f.checkOut} min={addDays(f.checkIn, 1)} onChange={e => setF({ ...f, checkOut: e.target.value })} />}</Field>
-        </div>
-        <Field label="Reason">{id => <select id={id} className="input" value={f.blockType} onChange={e => setF({ ...f, blockType: e.target.value })}>{Object.entries(TYPES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>}</Field>
-        <Field label="Internal note" hint="Only you see this. Leave out guest details.">{id => <textarea id={id} className="input" maxLength={300} value={f.notes} onChange={e => setF({ ...f, notes: e.target.value })} />}</Field>
-        {needOverride && <Field label="Platform calendars could not be read: reason to block anyway (required)" hint="Say how you checked. The reason is kept with the block.">{id => <textarea id={id} className="input" maxLength={300} value={f.availabilityOverrideReason} onChange={e => setF({ ...f, availabilityOverrideReason: e.target.value })} />}</Field>}
-        <ErrorLine msg={err} />
-        <div className="flex gap-2"><button className="btn btn-primary" disabled={busy || (needOverride && f.availabilityOverrideReason.trim().length < 5)}>{busy ? 'Blocking' : 'Block dates'}</button><button type="button" className="btn" onClick={() => onOpenChange(false)}>Cancel</button></div>
+      <form onSubmit={submit}>
+        <Stepper steps={BLOCK_STEPS} current={s.step} reached={s.reached} onStep={s.go} className="mb-5" />
+        <StepPane step={s.step}>
+          <div className="space-y-4">
+            {s.step === 1 && <>
+              <div className="grid grid-cols-2 gap-3">
+                <Field label="Check-in">{id => <Input id={id} type="date" required value={f.checkIn} onChange={e => setF({ ...f, checkIn: e.target.value })} />}</Field>
+                <Field label="Check-out">{id => <Input id={id} type="date" required value={f.checkOut} min={addDays(f.checkIn, 1)} onChange={e => setF({ ...f, checkOut: e.target.value })} />}</Field>
+              </div>
+              {!datesOk && <p className="meta">Check-out must be after check-in.</p>}
+            </>}
+            {s.step === 2 && <>
+              <Field label="Reason">{id => <NativeSelect id={id} value={f.blockType} onChange={e => setF({ ...f, blockType: e.target.value })}>{Object.entries(TYPES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</NativeSelect>}</Field>
+              <Field label="Internal note" hint="Only you see this. Leave out guest details.">{id => <Textarea id={id} maxLength={300} value={f.notes} onChange={e => setF({ ...f, notes: e.target.value })} />}</Field>
+              {needOverride && <Field label="Platform calendars could not be read: reason to block anyway (required)" hint="Say how you checked. The reason is kept with the block.">{id => <Textarea id={id} maxLength={300} value={f.availabilityOverrideReason} onChange={e => setF({ ...f, availabilityOverrideReason: e.target.value })} />}</Field>}
+              <ErrorLine msg={err} />
+            </>}
+          </div>
+        </StepPane>
+        <StepNav onBack={s.step > 1 ? s.back : undefined}>
+          <button type="button" className="btn" onClick={() => onOpenChange(false)}>Cancel</button>
+          {s.last ? <button className="btn btn-primary" disabled={busy || (needOverride && f.availabilityOverrideReason.trim().length < 5)}>{busy ? 'Blocking' : 'Block dates'}</button>
+            : <button className="btn btn-primary" disabled={!datesOk}>Next: Reason and note</button>}
+        </StepNav>
       </form>
     </Drawer>
   )

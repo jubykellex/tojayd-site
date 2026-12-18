@@ -4,6 +4,9 @@ import { explain, get, post } from '../lib/api'
 import { day, ngn, SEGMENTS, stageLabel, when, STAY } from '../lib/format'
 import { go } from '../lib/route'
 import type { Activity, Lead } from '../lib/types'
+import { Badge } from '../components/ui/badge'
+import { NativeSelect } from '../components/ui/input'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '../components/ui/tabs'
 import { BookingPill, Empty, ErrorLine, PageHeader, Panel, PanelHead, PriorityPill, Skeleton, StagePill, useAsync, useToast } from '../ui'
 
 type Rec = { type: string; record: any; bookings: { id: number; status: string; stay: string; checkIn: string; checkOut: string; agreedRoomTotalNgn: number }[]; activities: Activity[] }
@@ -55,10 +58,10 @@ export function Record({ type, id }: { type: string; id: number }) {
           {lead ? (
             <div className="divide-y divide-line">
               <div className="px-4 py-2.5"><label htmlFor="stage" className="meta">Stage</label>
-                <select id="stage" className="input mt-0.5" value={lead.stage} onChange={e => move(e.target.value)}>{STAGES.map(s => <option key={s} value={s}>{stageLabel(s)}</option>)}</select></div>
+                <NativeSelect id="stage" className="mt-0.5" value={lead.stage} onChange={e => move(e.target.value)}>{STAGES.map(s => <option key={s} value={s}>{stageLabel(s)}</option>)}</NativeSelect></div>
               <Editable label="Priority" value={lead.priority} onSave={patch('priority')} />
               <div className="px-4 py-2.5"><label htmlFor="seg" className="meta">Segment</label>
-                <select id="seg" className="input mt-0.5" value={lead.segment} onChange={e => patch('segment')(e.target.value)}><option value="">Not set</option>{Object.entries(SEGMENTS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></div>
+                <NativeSelect id="seg" className="mt-0.5" value={lead.segment} onChange={e => patch('segment')(e.target.value)}><option value="">Not set</option>{Object.entries(SEGMENTS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</NativeSelect></div>
               <Editable label="Next follow-up" type="date" value={lead.nextFollowUpOn ?? ''} display={day(lead.nextFollowUpOn)} onSave={patch('nextFollowUpOn')} />
               <Editable label="Best channel" value={lead.channel} onSave={patch('channel')} />
               <Editable label="Fit notes" value={lead.fitNotes} onSave={patch('fitNotes')} multiline />
@@ -68,10 +71,11 @@ export function Record({ type, id }: { type: string; id: number }) {
             <div className="divide-y divide-line">{Object.entries(r).filter(([k, v]) => typeof v === 'string' && k !== 'id' && v).map(([k, v]) => <div key={k} className="px-4 py-2.5"><p className="meta">{k.replace(/([A-Z])/g, ' $1').toLowerCase()}</p><p>{String(v)}</p></div>)}</div>)}
         </Panel>
 
-        <div className="min-w-0">
-          <div role="tablist" className="mb-3 flex gap-1 border-b border-line">
-            {(['activity', 'bookings'] as const).map(t => <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)} className={'-mb-px h-9 border-b-2 px-3 ' + (tab === t ? 'border-gold font-semibold' : 'border-transparent text-ink-2')}>{t === 'activity' ? 'Activity timeline' : 'Bookings'}</button>)}
-          </div>
+        <Tabs value={tab} onValueChange={v => setTab(v as 'activity' | 'bookings')} className="min-w-0">
+          <TabsList>
+            {(['activity', 'bookings'] as const).map(t => <TabsTrigger key={t} value={t}>{t === 'activity' ? 'Activity timeline' : 'Bookings'}</TabsTrigger>)}
+          </TabsList>
+          <TabsContent value={tab}>
           {tab === 'activity' ? (
             <>
               <form onSubmit={addNote} className="panel mb-4 p-3">
@@ -85,7 +89,7 @@ export function Record({ type, id }: { type: string; id: number }) {
                 <section key={d} className="mb-4"><h3 className="meta mb-2">{d}</h3>
                   <ol className="panel divide-y divide-line">{items.map(a => (
                     <li key={a.id} className="flex items-start gap-3 px-4 py-3">
-                      <span className="pill mt-0.5 shrink-0">{KIND_LABEL[a.kind] ?? a.kind}</span>
+                      <Badge className="mt-0.5 shrink-0">{KIND_LABEL[a.kind] ?? a.kind}</Badge>
                       <div className="min-w-0 flex-1"><p>{a.summary}</p>{a.body && a.body !== a.summary && <p className="mt-1 whitespace-pre-wrap text-ink-2">{a.body}</p>}</div>
                       <span className="meta shrink-0 num">{when(a.createdAt)}<br />{a.actor === 'owner' ? 'J' : 'Agent'}</span>
                     </li>))}</ol></section>))}
@@ -94,7 +98,8 @@ export function Record({ type, id }: { type: string; id: number }) {
             data!.bookings.length === 0 ? <Panel><Empty title="No bookings linked">Create a manual booking from this record and it shows here.<div className="mt-3"><button className="btn btn-primary" onClick={() => go(`booking?lead=${id}`)}><CalendarPlus size={16} strokeWidth={1.5} />Create booking</button></div></Empty></Panel> : (
               <Panel><ul className="divide-y divide-line">{data!.bookings.map(b => <li key={b.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3"><span>{STAY[b.stay]}, {day(b.checkIn)} to {day(b.checkOut)}</span><span className="flex items-center gap-3"><span className="num">{ngn(b.agreedRoomTotalNgn)}</span><BookingPill status={b.status} /></span></li>)}</ul></Panel>)
           )}
-        </div>
+          </TabsContent>
+        </Tabs>
       </div>
     </>
   )
