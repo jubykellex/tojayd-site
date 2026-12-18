@@ -158,35 +158,84 @@ test.describe('privacy draft', () => {
     });
   }
 
-  test('page is noindex, shows the draft notice and the unresolved placeholders', async ({ page }) => {
+  test('page is noindex, shows the draft notice, the ID sentence and the unresolved placeholders', async ({ page }) => {
     await page.goto('/privacy/');
     await expect(page.locator('meta[name=robots]')).toHaveAttribute('content', 'noindex,nofollow');
     await expect(page.locator('main')).toContainText('Draft, awaiting approval. This privacy notice is not yet approved and will not be published until it is.');
+    await expect(page.locator('main')).toContainText('a photo of your passport or ID');
+    await expect(page.locator('main')).toContainText('We delete copies of ID 30 days after check-out, unless they are needed for a damage or deposit claim, in which case we delete them once it is settled.');
     await expect(page.locator('.unresolved')).toHaveCount(3);
-    await expect(page.locator('main')).toContainText('[For J to confirm: how long booking records and ID copies are kept, and when ID copies are deleted.]');
+    await expect(page.locator('.unresolved').nth(0)).toHaveText('[For J to confirm: how long booking records are kept.]');
+    await expect(page.locator('.unresolved').nth(1)).toHaveText('[For J to confirm the wording about rights under Nigerian data protection law.]');
     await expect(page.locator('main')).toContainText('Last updated: [date of publication]');
     await expect(page.locator('h1')).toHaveCount(1);
+    await expect(page.locator('a[href*="privacy"]')).toHaveCount(0);
   });
-  for (const u of ['/', '/book/', '/corporate-stays/', '/guest-details/', '/stays/entire-home/', '/faq/']) {
-    test(`footer link on ${u}`, async ({ page }) => {
+  // Until J approves the text, nothing on the live site may lead to the draft.
+  for (const u of ['/', '/book/', '/corporate-stays/', '/guest-details/', '/stays/entire-home/', '/faq/', '/policies/', '/privacy/']) {
+    test(`no link to the privacy draft on ${u}`, async ({ page }) => {
       await mockApi(page); await page.goto(u);
-      await expect(page.locator('footer a[href="/privacy/"]')).toHaveCount(1);
+      await expect(page.locator('a[href*="privacy"]')).toHaveCount(0);
+      await expect(page.locator('footer li:empty')).toHaveCount(0);
     });
   }
-  test('linked from the enquiry form and from guest details', async ({ page }) => {
+  test('no link on the enquiry form, guest details or the booking details form', async ({ page }) => {
     await mockApi(page); await page.goto('/book/');
     await page.locator('summary', { hasText: 'Prefer a form?' }).click();
-    await expect(page.locator('#nf a[href="/privacy/"]')).toBeVisible();
+    await expect(page.locator('#nf a[href*="privacy"]')).toHaveCount(0);
+    await expect(page.locator('#nf')).not.toContainText('How we use your details');
     await page.goto('/guest-details/');
-    await expect(page.locator('main a[href="/privacy/"]').first()).toBeVisible();
+    await expect(page.locator('main a[href*="privacy"]')).toHaveCount(0);
+    await expect(page.locator('main')).toContainText('Signing here is as binding as signing on paper.');
   });
-  test('linked from the booking details form when online payment is on', async ({ page }) => {
+  test('no link on the booking details form when online payment is on', async ({ page }) => {
     await page.route('**/api/**', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ...AVAIL, payOnline: true }) }));
     await page.goto(DATES);
     await page.getByRole('button', { name: /Book and pay/ }).click();
-    await expect(page.locator('.pay-f a[href="/privacy/"]')).toBeVisible();
+    await expect(page.locator('.pay-f')).toBeVisible();
+    await expect(page.locator('.pay-f a[href*="privacy"]')).toHaveCount(0);
   });
 });
+
+test.describe('home sticky bar quotes the lowest rate', () => {
+  test.use({ viewport: SMALL });
+  test('says From £35 a night, like the hero', async ({ page }) => {
+    await mockApi(page); await page.goto('/');
+    await expect(page.locator('.mbar .t')).toHaveText(/From\s*£35 a night/);
+  });
+});
+
+// Sticky bar vs the enquiry form: the focused field and the Next button must sit fully above the bar,
+// also on a short viewport (the keyboard-open stand-in) and a standard small phone.
+for (const vp of [{ width: 375, height: 560 }, { width: 375, height: 667 }]) {
+  test.describe(`enquiry form clear of the sticky bar at ${vp.width}x${vp.height}`, () => {
+    test.use({ viewport: vp });
+    test.beforeEach(async ({ page }) => {
+      await mockApi(page); await page.goto(DATES);
+      await page.locator('summary', { hasText: 'Prefer a form?' }).click();
+      await page.waitForTimeout(300);
+    });
+    async function clearOfBar(page) {
+      const bar = await page.evaluate(() => { const r = document.querySelector('.mbar').getBoundingClientRect(); return { top: r.top, vh: innerHeight }; });
+      const f = await page.locator('#nf input[name=name]').boundingBox();
+      const n = await page.locator('#nf [data-nf-next]').boundingBox();
+      const limit = bar.top < bar.vh ? bar.top : bar.vh; // bar tucked away => viewport edge
+      expect(f.y + f.height, 'name field bottom above the bar').toBeLessThanOrEqual(limit);
+      expect(f.y, 'name field top inside the viewport').toBeGreaterThanOrEqual(0);
+      expect(n.y + n.height, 'Next button bottom above the bar').toBeLessThanOrEqual(limit);
+    }
+    test('focused name field and the Next button are fully above the bar', async ({ page }) => {
+      await page.locator('#nf input[name=name]').focus();
+      await page.waitForTimeout(600);
+      await clearOfBar(page);
+    });
+    test('after tapping into the field by touch the layout is the same', async ({ page }) => {
+      await page.locator('#nf input[name=name]').click();
+      await page.waitForTimeout(600);
+      await clearOfBar(page);
+    });
+  });
+}
 
 for (const [label, url, bar] of [['home', '/', '.mbar'], ['/book/', '/book/', '.mbar'], ['corporate', '/corporate-stays/', '.mbar']]) {
   test.describe(`C1 mobile access on ${label}`, () => {
