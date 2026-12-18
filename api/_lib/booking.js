@@ -295,6 +295,8 @@ const EMPTY_FEED_NOTE = 'REFUND/CHECK: availability could not be confirmed (a ca
 const SETTLED = ['paid', 'confirmed', 'registered'];   // the statuses covered by the bookings_no_overlap exclusion constraint
 const SETTLED_SQL = SETTLED.map(s => `'${s}'`).join(',');
 
+// 40P01 deadlock_detected / 40001 serialization_failure: Postgres aborted the statement; nothing was changed.
+const isRetryableDbError = e => !!e && (e.code === '40P01' || e.code === '40001');
 // Postgres raises SQLSTATE 23P01 (exclusion_violation) when the guarded UPDATE to 'paid' would overlap another settled stay.
 // Only that constraint counts as a clash; any other database error is a real failure and must not be mistaken for one.
 const isOverlapViolation = e => !!e && (e.code === '23P01' || e.constraint === 'bookings_no_overlap' || /bookings_no_overlap/.test(String(e.message || '')));
@@ -424,14 +426,33 @@ async function confirm(q, ref) {
     // Never mark a booking paid unless the database can refuse an overlapping one. Nothing is changed: Paystack retries the webhook,
     // and the guest's return page keeps asking until it is created.
     if (!(await constraintReady(q))) return BOOKING_UNAVAILABLE();
-    let up;
-    try {
-      up = await q(`UPDATE bookings SET status = 'paid', paid_at = now(), pay_ref = $2 WHERE id = $1 AND status NOT IN ('paid','confirmed','registered','refund_due','released','cancelled') RETURNING id`, [bk.id, ref]);
-    } catch (e) {
-      if (!isOverlapViolation(e)) throw e;
-      // Another settled stay got these nights first (the database refused ours): refund, never confirm.
+    const settle = () => q(`UPDATE bookings SET status = 'paid', paid_at = now(), pay_ref = $2 WHERE id = $1 AND status NOT IN ('paid','confirmed','registered','refund_due','released','cancelled') RETURNING id`, [bk.id, ref]);
+    // Another settled stay got these nights first (the database refused ours): refund, never confirm.
+    const clashRefund = () => {
       const why = 'another booking for the same dates was confirmed at the same moment';
       return refundDue(q, bk, ` | REFUND: payment received but ${why}. Not confirmed; refund the guest.`, why + '.', 'Please refund the guest in Paystack and message them.', ref);
+    };
+    let up;
+    try { up = await settle(); }
+    catch (e) {
+      // Two overlapping payments at the same moment can make Postgres abort one UPDATE with a deadlock (40P01) or serialization failure (40001)
+      // while it checks the exclusion constraint. The aborted statement rolled back, so one retry is safe; the retry then meets the constraint
+      // (23P01) and takes the normal refund path. Checked before the overlap test so a deadlock is never read as a clash by its message alone.
+      if (isRetryableDbError(e)) {
+        console.error('settlement UPDATE aborted (SQLSTATE ' + e.code + '), retrying once');
+        try { up = await settle(); }
+        catch (e2) {
+          if (isRetryableDbError(e2)) {
+            // Still aborted and the cause is unknown: a deadlock unrelated to an overlap must not mark a valid booking refund_due.
+            // Nothing is changed (pending_payment): answer 5xx so Paystack redelivers the webhook, and the return page keeps the WhatsApp fallback.
+            console.error('settlement UPDATE aborted again (SQLSTATE ' + e2.code + '): failing closed, booking left unchanged');
+            return { status: 503, error: 'settlement_pending' };
+          }
+          if (!isOverlapViolation(e2)) throw e2;
+          return clashRefund();
+        }
+      } else if (isOverlapViolation(e)) return clashRefund();
+      else throw e;
     }
     justPaid = up.length > 0;
     if (!justPaid) {   // the row changed between our read and the UPDATE: look again, and only report paid if it really is
