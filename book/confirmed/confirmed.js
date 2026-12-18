@@ -17,6 +17,8 @@ var tries=0;
       '<p><a class="btn" href="'+esc(j.register)+'">Register your guests</a></p><dl><dt>Stay</dt><dd>'+esc(j.stay)+'</dd><dt>Check-in</dt><dd>'+day(j.checkIn)+', from 2pm</dd><dt>Check-out</dt><dd>'+day(j.checkOut)+', by 11am</dd>'+
       '<dt>Paid</dt><dd>₦'+Number(j.amountNgn).toLocaleString('en-GB')+'</dd><dt>Reference</dt><dd>'+esc(j.ref)+'</dd></dl><p class="small">Paystack has emailed your receipt. Keep this page or the registration link; you can come back to it. Questions: <a class="tlink" href="'+wa+'" target="_blank" rel="noopener">WhatsApp +234 707 006 9822</a>.</p>';
     try{window.plausible&&plausible('booking_paid')}catch(e){}
+  } else if(x.ok&&j.refundDue){ h.textContent='Payment received, but your booking is not confirmed'; lede.textContent='We have your payment, but we could not secure those dates for you.';
+    card.innerHTML='<p>Your booking is <b>not confirmed</b>. Please do not pay again. We will refund you, and we are happy to help you find other dates.</p><p><b>Reference:</b> '+esc(j.ref||ref)+'</p><p><a class="btn" href="'+wa+'" target="_blank" rel="noopener">Message us on WhatsApp</a></p>';
   } else if(x.ok&&!j.paid&&tries++<4){ setTimeout(go,2500); }
   else if(x.ok&&!j.paid){ problem('Paystack says the payment is '+(j.state||'not complete')+'.'); }
   else problem('Something went wrong while checking.');
