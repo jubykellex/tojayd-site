@@ -407,8 +407,9 @@ for (const code of ['40P01', '40001']) {
     ['a different stay option (house-wide)', { status: 'paid', stay_option: 'master' }],
   ]) {
     test(`F6: ${code} x5 and an overlapping ${label} stay exists: refund_due, refund reply, one alert, no invite`, async () => {
-      state = { bookings: [Object.assign(RIVAL(), rival), LOSER()] };
-      const db = fakeDb(state), q = failPaid(db, errs(code, ALL));
+      // the rival settles while our first UPDATE is aborted (a settled rival from the start is caught by the earlier clash check)
+      state = { bookings: [Object.assign(RIVAL(), rival, { status: 'pending_payment' }), LOSER()] };
+      const db = fakeDb(state), q = failPaid(db, errs(code, ALL), () => { state.bookings[0].status = rival.status; });
       const r = await B.confirm(q, REF_B);
       assert.equal(r.status, 200);
       assert.deepEqual(r.body, { paid: false, refundDue: true, state: 'refund_due', ref: REF_B });
@@ -445,8 +446,8 @@ for (const code of ['40P01', '40001']) {
   }
 
   test(`F6: ${code} x5 and the overlap lookup itself aborts with ${code}: fail closed, 503, pending_payment, no alert`, async () => {
-    state = { bookings: [Object.assign(RIVAL(), { status: 'paid' }), LOSER()], overlapLookupError: sqlErr(code) };
-    const db = fakeDb(state), q = failPaid(db, errs(code, ALL));
+    state = { bookings: [Object.assign(RIVAL(), { status: 'pending_payment' }), LOSER()], overlapLookupError: sqlErr(code) };
+    const db = fakeDb(state), q = failPaid(db, errs(code, ALL), rivalPaid(1));
     const r = await B.confirm(q, REF_B);
     assert.equal(r.status, 503);
     assert.equal(r.error, 'settlement_pending');
