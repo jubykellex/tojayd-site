@@ -83,7 +83,10 @@ test('a website guest (invite already has a booking) never reaches the insert, s
 
 test('admin list returns overlap_flag for each invite', async () => {
   const res = { setHeader() {}, end(b) { this.body = JSON.parse(b); } };
-  await require('../api/admin')({ method: 'GET', url: '/api/admin/?action=list', headers: { 'x-admin-key': 'admin-password-for-tests' }, body: {} }, res);
+  // The portal uses session cookies; the test-only injection stands in for a signed-in owner.
+  const nodeEnv = process.env.NODE_ENV; process.env.NODE_ENV = 'test'; global.__TOJAYD_TEST_ADMIN = true;
+  try { await require('../api/admin')({ method: 'GET', url: '/api/admin/?action=list', headers: {}, body: {} }, res); }
+  finally { delete global.__TOJAYD_TEST_ADMIN; if (nodeEnv === undefined) delete process.env.NODE_ENV; else process.env.NODE_ENV = nodeEnv; }
   assert.equal(res.statusCode, 200);
   assert.match(calls.list, /overlap_flag/);
   assert.equal(res.body.invites[0].overlap_flag, true);

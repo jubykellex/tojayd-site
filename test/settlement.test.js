@@ -72,7 +72,13 @@ test('test-price booking: emails and response show 1,000 naira, the booking note
   assert.match(mails.find(m => m.to === 'owner@example.com').html, /TEST PRICE/);
 });
 test('admin bookings list marks test-price rows and does not call a refund_due row a date clash', () => {
-  const src = fs.readFileSync(path.join(__dirname, '..', 'admin', 'admin.js'), 'utf8');
-  assert.match(src, /TEST PRICE/);
+  // The admin page is now the React portal: the same notices live in RegistrationsView.tsx and ui.tsx.
+  const src = fs.readFileSync(path.join(__dirname, '..', 'admin-app', 'src', 'views', 'RegistrationsView.tsx'), 'utf8');
+  assert.match(src, /TEST PRICE \(preview\)/);
+  assert.match(src, /Calendar feed down/);
+  assert.match(src, /Overlap: check/);
+  assert.match(src, /Check for a double booking/);
   assert.ok(!/\/CHECK\/\.test\(b\.notes/.test(src), 'no bare /CHECK/ test that would mislabel feed-unavailable refunds');
+  assert.match(fs.readFileSync(path.join(__dirname, '..', 'admin-app', 'src', 'ui.tsx'), 'utf8'), /refund_due/);
 });
+

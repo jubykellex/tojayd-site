@@ -129,6 +129,7 @@ function fakeDb(state) {
       }
       state.invites.push({ token: p[0], booking_id: p[1] }); return [];
     }
+    if (/FROM calendar_blocks/.test(text)) return state.calendarBlocks || [];   // owner date blocks (admin portal); none unless a test adds some
     throw new Error('fakeDb: unexpected SQL: ' + text.slice(0, 80));
   };
 }
