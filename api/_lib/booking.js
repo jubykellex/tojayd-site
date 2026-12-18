@@ -429,7 +429,13 @@ async function confirm(q, ref) {
     // Never mark a booking paid unless the database can refuse an overlapping one. Nothing is changed: Paystack retries the webhook,
     // and the guest's return page keeps asking until it is created.
     if (!(await constraintReady(q))) return BOOKING_UNAVAILABLE();
-    const settle = () => q(`UPDATE bookings SET status = 'paid', paid_at = now(), pay_ref = $2 WHERE id = $1 AND status NOT IN ('paid','confirmed','registered','refund_due','released','cancelled') RETURNING id`, [bk.id, ref]);
+    // One statement, one round trip. The transaction-scoped advisory lock (released at the statement's COMMIT/ROLLBACK, so safe behind PgBouncer
+    // transaction pooling) makes concurrent settlements enter the GiST exclusion check one at a time: a loser gets 23P01 at once instead of
+    // deadlocking for deadlock_timeout (1s) per contender. It does not replace bookings_no_overlap, which still checks every UPDATE.
+    const settle = () => q(`WITH _lock AS MATERIALIZED (SELECT pg_advisory_xact_lock(84797465))
+      UPDATE bookings SET status = 'paid', paid_at = now(), pay_ref = $2
+      WHERE id = $1 AND status NOT IN ('paid','confirmed','registered','refund_due','released','cancelled') AND EXISTS (SELECT 1 FROM _lock)
+      RETURNING id`, [bk.id, ref]);
     // Another settled stay got these nights first (the database refused ours): refund, never confirm.
     const clashRefund = () => {
       const why = 'another booking for the same dates was confirmed at the same moment';

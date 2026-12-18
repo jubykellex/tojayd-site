@@ -511,3 +511,16 @@ test('F6: the retry pauses grow exponentially, each inside its window', async ()
       assert.ok(seen[i] >= lo && seen[i] <= hi, `pause ${i + 1} was ${seen[i]}, expected ${lo}-${hi}`));
   }
 });
+
+test('F6: the settlement UPDATE takes pg_advisory_xact_lock before updating bookings, in the same single statement', async () => {
+  state = { bookings: [freshBooking()] };
+  const db = fakeDb(state);
+  await B.confirm(db, REF_A);
+  const sql = state.sql.filter(t => PAID.test(t));
+  assert.equal(sql.length, 1, 'one settlement statement (one round trip)');
+  const s = sql[0];
+  assert.match(s, /^\s*WITH _lock AS MATERIALIZED \(SELECT pg_advisory_xact_lock\(84797465\)\)/);
+  assert.ok(s.indexOf('pg_advisory_xact_lock') < s.indexOf("UPDATE bookings SET status = 'paid'"), 'lock comes before the UPDATE');
+  assert.match(s, /AND EXISTS \(SELECT 1 FROM _lock\)/);
+  assert.doesNotMatch(s, /;/, 'a single statement');
+});
