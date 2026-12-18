@@ -35,7 +35,7 @@ const GET = {
   async calendar_feed({ q, qs }) {
     const from = qs.get('from') || today().slice(0, 8) + '01', to = qs.get('to') || addDays(from, 62);
     let ota = [];
-    try { ota = [...(await B.feedNights()).nights]; } catch (e) { /* platform feeds are optional */ }
+    try { ota = [...(await B.feedNights(q)).nights]; } catch (e) { /* platform feeds are optional */ }
     return [200, await CAL.feed(q, from, to, ota)];
   },
   async booking_status({ q, qs }) { return [200, await PL.bookingStatus(q, must(qs.get('id')))]; },

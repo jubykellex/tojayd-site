@@ -48,21 +48,24 @@ async function createManualBooking(q, actor, b, host) {
   if (name.length < 2) throw bad('missing_name');
   if (!e.ok) throw new HttpError(e.blocking && e.blocking[0] === 'min_nights' ? 422 : 400, e.blocking ? e.blocking[0] : e.error, { evaluation: e });
   if (!e.canSave) throw new HttpError(422, e.blocking[0], { evaluation: e });
+  // Platform calendars as well as our own: an unreadable feed fails closed unless the owner gives a written reason.
+  const availOverride = await CAL.guardDates(q, i.checkIn, i.checkOut, b.availabilityOverrideReason);
   const holdMin = int(b.holdMinutes, 15, 10080) || DEFAULT_HOLD_MIN;
   const includeDeposit = b.includeDeposit === true;
   const charge = e.agreedRoomTotalNgn + (includeDeposit ? e.depositNgn : 0);
   const token = S.newToken();
   const floorReason = e.floorBreach ? i.floorReason : null, minReason = e.minNightsOverridden ? i.minReason : null;
-  const reasonCode = floorReason && minReason ? 'floor_and_min_stay_override' : floorReason ? 'floor_override' : minReason ? 'min_stay_override' : 'create';
+  const reasonCode = floorReason && minReason ? 'floor_and_min_stay_override' : floorReason ? 'floor_override' : minReason ? 'min_stay_override' : availOverride ? 'availability_override' : 'create';
+  const bookingNotes = 'Manual booking (admin portal)' + (availOverride ? '. Availability override: ' + availOverride : '');
   const leadId = Number.isInteger(Number(b.leadId)) && Number(b.leadId) > 0 ? Number(b.leadId) : null;
   const aud = A.cteInsert({ actor, action: 'manual_booking_create', entityType: 'booking', reasonCode,
-    metadata: { nights: e.nights, below_floor: e.floorBreach, reason_length: (floorReason || '').length + (minReason || '').length, commission_rate_bps: e.commissionRateBps,
-      repeat_guest: !!e.repeatGuest, min_stay_override: !!minReason, custom_price: e.customPrice } }, 24, 'ins', 'ins.id::text');
+    metadata: { nights: e.nights, below_floor: e.floorBreach, reason_length: (floorReason || '').length + (minReason || '').length + (availOverride || '').length, availability_override: !!availOverride, commission_rate_bps: e.commissionRateBps,
+      repeat_guest: !!e.repeatGuest, min_stay_override: !!minReason, custom_price: e.customPrice } }, 25, 'ins', 'ins.id::text');
   const [, rows] = await q.tx([
     [`SELECT pg_advisory_xact_lock(${CAL.LOCK_KEY})`, []],
     [`WITH ins AS (
         INSERT INTO public.bookings (channel, stay_option, guest_name, check_in, check_out, guests, amount, currency, deposit, status, notes, email, phone, link_token, hold_until)
-        SELECT 'website', $1::text, $2::text, $3::date, $4::date, $5::int, $6::bigint, 'NGN', $7::bigint, 'pending_payment', 'Manual booking (admin portal)', $8::text, $9::text, $10::text, now() + ($11::int * interval '1 minute')
+        SELECT 'website', $1::text, $2::text, $3::date, $4::date, $5::int, $6::bigint, 'NGN', $7::bigint, 'pending_payment', $24::text, $8::text, $9::text, $10::text, now() + ($11::int * interval '1 minute')
         WHERE NOT ${CAL.overlapExists('$3', '$4')} RETURNING id),
       terms AS (
         INSERT INTO crm.booking_terms (booking_id, stay_option, nights, list_room_total_ngn, agreed_room_total_ngn, deposit_ngn, agent_code, guest_phone_e164, guest_email_norm,
@@ -71,7 +74,7 @@ async function createManualBooking(q, actor, b, host) {
       aud AS (${aud.text})
       SELECT id FROM ins`,
     [i.stay, name, i.checkIn, i.checkOut, i.guests, charge, e.depositNgn, i.emailNorm, i.phone, token, holdMin,
-      e.nights, e.listRoomTotalNgn, e.agreedRoomTotalNgn, i.agentCode, i.emailNorm, e.commissionRateBps, e.commissionNgn, e.effectiveNetNightlyNgn, e.floorBreach, floorReason, minReason, leadId,
+      e.nights, e.listRoomTotalNgn, e.agreedRoomTotalNgn, i.agentCode, i.emailNorm, e.commissionRateBps, e.commissionNgn, e.effectiveNetNightlyNgn, e.floorBreach, floorReason, minReason, leadId, bookingNotes,
       ...aud.params]],
   ]);
   if (!rows.length) throw new HttpError(409, (await CAL.whoOverlaps(q, i.checkIn, i.checkOut)) || 'overlap');

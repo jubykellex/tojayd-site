@@ -4,8 +4,8 @@
 
 const SAFE_ID = /^[A-Za-z0-9_-]{1,40}$/;
 const SAFE_NAME = /^[a-z][a-z0-9_.]{0,63}$/;
-const META_KEYS = new Set(['nights', 'below_floor', 'reason_length', 'commission_rate_bps', 'files', 'count', 'from_stage_position', 'to_stage_position', 'repeat_guest', 'min_stay_override', 'custom_price']);
-const REASON_CODES = new Set(['floor_override', 'min_stay_override', 'floor_and_min_stay_override', 'stage_move', 'reopen', 'release', 'create', 'update']);
+const META_KEYS = new Set(['nights', 'below_floor', 'reason_length', 'commission_rate_bps', 'files', 'count', 'from_stage_position', 'to_stage_position', 'repeat_guest', 'min_stay_override', 'custom_price', 'availability_override']);
+const REASON_CODES = new Set(['floor_override', 'min_stay_override', 'floor_and_min_stay_override', 'availability_override', 'stage_move', 'reopen', 'release', 'create', 'update']);
 
 // Whatever goes in, only allowlisted shapes come out.
 function sanitise(e) {
