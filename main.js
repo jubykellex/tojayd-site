@@ -115,9 +115,11 @@ $$('[data-widget]').forEach(function(w){
         if(!shown){shown=true;track('quote_shown',{stay:k,nights:r.nights,total:r.total});}
       } }
     q.innerHTML=h; req.href=waUrl(text(r)); LAST={stay:s.name,ci:ci.value,co:co.value,gu:gu.value,r:r};
-    /* other ways to book */
-    var links=[]; if(C.AIRBNB&&C.AIRBNB[k])links.push(['Book on Airbnb instead',C.AIRBNB[k],'airbnb_click']); if(C.BOOKING_COM&&k==='entire')links.push(['Book on Booking.com instead',C.BOOKING_COM,'bookingcom_click']);
-    if(links.length){also.hidden=false; also.innerHTML='Prefer a platform?'+links.map(function(l){return '<a class="btn line" target="_blank" rel="noopener" data-ev="'+l[2]+'" href="'+l[1]+'">'+l[0]+'</a>'}).join('');} else also.hidden=true;
+    /* other places the house is listed: plain text, listing links kept quiet */
+    var ab=C.AIRBNB&&C.AIRBNB[k], bc=C.BOOKING_COM&&k==='entire'?C.BOOKING_COM:'';
+    var lk=function(name,url,ev){return url?'<a class="tlink" target="_blank" rel="noopener" data-ev="'+ev+'" href="'+url+'">'+name+'</a>':name;};
+    /* shown only for a stay that has a listing on a platform (today the entire home), as before */
+    also.hidden=!(ab||bc); also.innerHTML='Also listed on '+lk('Airbnb',ab,'airbnb_click')+' · '+lk('Booking.com',bc,'bookingcom_click');
     /* Beds24 live availability, when configured */
     var b24=$('#b24'), fr=$('#b24frame');
     if(C.BEDS24_PROPID&&b24&&fr){var u='https://beds24.com/booking2.php?propid='+encodeURIComponent(C.BEDS24_PROPID); var rid=C.BEDS24_ROOMIDS&&C.BEDS24_ROOMIDS[k]; if(rid)u+='&roomid='+encodeURIComponent(rid);
@@ -130,13 +132,47 @@ $$('[data-widget]').forEach(function(w){
   fillGuests(); render();
 });
 
-/* ---------- backup form: opens WhatsApp with everything written out ---------- */
+/* ---------- enquiry form: one question per screen, then opens WhatsApp with everything written out ---------- */
+/* Without JavaScript every field stays on the page (all three steps), so nothing is hidden for good. */
 var nf=$('#nf');
-if(nf) nf.addEventListener('submit',function(e){e.preventDefault(); if(nf.reportValidity&&!nf.reportValidity())return;
-  var v=function(n){return (nf.elements[n]&&nf.elements[n].value||'').trim();}, L=LAST||{};
-  var t='Hello Tojayd, booking request.\nName: '+v('name')+'\nEmail: '+v('email')+(v('phone')?'\nPhone: '+v('phone'):'')+(L.stay?'\nStay: '+L.stay:'')+(L.ci?'\nCheck-in: '+L.ci:'')+(L.co?'\nCheck-out: '+L.co:'')+(L.gu?'\nGuests: '+L.gu:'')
-    +(L.r&&L.r.ok?'\nPrice shown: '+fmt(L.r.total)+' for '+L.r.nights+' nights, plus '+fmt(L.r.deposit)+' deposit':'')+(agent?'\nAgent code: '+agent:'')+(v('message')?'\nNote: '+v('message'):'');
-  track('book_request_form'); window.open(waUrl(t),'_blank','noopener');});
+if(nf){
+  var steps=$$('.nf-s',nf), stepEl=$('[data-nf-step]',nf), barEl=$('[data-nf-bar]',nf), errEl=$('[data-nf-err]',nf),
+      bBack=$('[data-nf-back]',nf), bNext=$('[data-nf-next]',nf), bSend=$('[data-nf-send]',nf), cur=0;
+  var val=function(n){return (nf.elements[n]&&nf.elements[n].value||'').trim();};
+  function nfError(field,msg){ errEl.textContent=msg; errEl.hidden=false;
+    $$('[aria-invalid]',nf).forEach(function(x){x.removeAttribute('aria-invalid');x.removeAttribute('aria-describedby');});
+    if(field){ field.setAttribute('aria-invalid','true'); errEl.id='nf-err'; field.setAttribute('aria-describedby','nf-err'); field.focus(); } }
+  function nfClear(){ errEl.hidden=true; errEl.textContent=''; $$('[aria-invalid]',nf).forEach(function(x){x.removeAttribute('aria-invalid');x.removeAttribute('aria-describedby');}); }
+  /* returns true when step i is fine, otherwise shows the error and moves focus to the field */
+  function nfCheck(i){
+    if(i===0&&!val('name')){ nfError(nf.elements.name,'Please enter your full name.'); return false; }
+    if(i===2){
+      if(val('phone').replace(/\D/g,'').length<7){ nfError(nf.elements.phone,'Please enter a WhatsApp or phone number we can reach you on.'); return false; }
+      if(val('email')&&!nf.elements.email.checkValidity()){ nfError(nf.elements.email,'That email address does not look right. Check it, or leave it blank.'); return false; }
+    }
+    return true; }
+  function nfShow(i,move){
+    cur=i; nfClear();
+    steps.forEach(function(st,j){st.hidden=j!==i;});
+    stepEl.textContent='Step '+(i+1)+' of '+steps.length; stepEl.hidden=false;
+    barEl.hidden=false; $('i',barEl).style.transform='scaleX('+((i+1)/steps.length)+')';
+    bBack.hidden=i===0; bNext.hidden=i===steps.length-1; bSend.hidden=i!==steps.length-1;
+    if(move){ var f=$('input,textarea',steps[i]); if(f)f.focus(); } }
+  nf.classList.add('nf-js'); nfShow(0,false);
+  bNext.addEventListener('click',function(){ if(nfCheck(cur)) nfShow(cur+1,true); });
+  bBack.addEventListener('click',function(){ if(cur>0) nfShow(cur-1,true); });
+  /* Enter on a short field moves on; it never sends from an earlier step */
+  nf.addEventListener('keydown',function(e){ if(e.key!=='Enter'||e.target.tagName!=='INPUT'||cur===steps.length-1)return; e.preventDefault(); bNext.click(); });
+  nf.addEventListener('submit',function(e){ e.preventDefault();
+    if(cur<steps.length-1){ bNext.click(); return; }
+    if(!nfCheck(0)){ nfShow(0,false); nfCheck(0); return; }
+    if(!nfCheck(2)) return;
+    nfClear();
+    var L=LAST||{};
+    var t='Hello Tojayd, booking request.\nName: '+val('name')+(val('email')?'\nEmail: '+val('email'):'')+'\nPhone: '+val('phone')+(L.stay?'\nStay: '+L.stay:'')+(L.ci?'\nCheck-in: '+L.ci:'')+(L.co?'\nCheck-out: '+L.co:'')+(L.gu?'\nGuests: '+L.gu:'')
+      +(L.r&&L.r.ok?'\nPrice shown: '+fmt(L.r.total)+' for '+L.r.nights+' nights, plus '+fmt(L.r.deposit)+' deposit':'')+(agent?'\nAgent code: '+agent:'')+(val('message')?'\nNote: '+val('message'):'');
+    track('book_request_form'); window.open(waUrl(t),'_blank','noopener'); });
+}
 /* ---------- v5: all-photos grid, grouped by room ---------- */
 var ROOMS=[[/^(stairs|living-4)/,'Stairs and hall'],[/^(living|dining)/,'Living and kitchen'],[/^master/,'Master suite'],[/^bed2/,'Bedroom 2'],[/^(bed3|bedroom-small)/,'Bedroom 3'],[/^bed4/,'Bedroom 4'],[/^shower/,'Bathrooms']];
 function roomOf(k){for(var i=0;i<ROOMS.length;i++)if(ROOMS[i][0].test(k))return ROOMS[i][1];return 'More photos';}
@@ -172,8 +208,12 @@ if(lb&&$('[data-photos]')){
 }
 
 /* ---------- v5: mobile booking bar steps aside while the booking box is on screen ---------- */
-var mb=$('.mbar'), bk=$('#book');
+var mb=$('.mbar'), bk=$('#book')||$('.qbar');
 if(mb&&bk&&'IntersectionObserver' in window){ new IntersectionObserver(function(es){es.forEach(function(x){mb.classList.toggle('away',x.isIntersecting);});},{threshold:0.15}).observe(bk); }
+
+/* ---------- the floating WhatsApp button steps aside while the hero booking form is on screen ---------- */
+var wf=$('.wa-float'), hq=$('.qbar');
+if(wf&&hq&&'IntersectionObserver' in window){ new IntersectionObserver(function(es){es.forEach(function(x){wf.classList.toggle('away',x.isIntersecting);});}).observe(hq); }
 
 /* ---------- v5: guest reviews, only when real ones are listed in config.js ---------- */
 var RV=(C.REVIEWS||[]).filter(function(r){return r&&r.quote&&r.name;});
