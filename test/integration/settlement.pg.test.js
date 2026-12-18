@@ -204,14 +204,32 @@ test('B1 ordering: the higher id settles first and the lower id second; the seco
   await B.confirm(q, lo.pay_ref);   // repeat delivery
   assert.equal(refundMails().length, 1);
 });
-test('simultaneous release of both gates: still exactly one paid', opts, async () => {
-  const a = await insert(), b = await insert({ check_in: a.check_in, check_out: a.check_out });
-  const qa = gate(q, PAID), qb = gate(q, PAID);
-  const pa = B.confirm(qa, a.pay_ref), pb = B.confirm(qb, b.pay_ref);
-  await Promise.all([qa.gate.reached, qb.gate.reached]);
-  qa.gate.release(); qb.gate.release();
-  await Promise.all([pa, pb]);
-  assert.equal(await settledCount([a.id, b.id]), 1);
+// F5: releasing both gates together makes the two settlement UPDATEs hit the exclusion-constraint check at the same instant, which is when Postgres
+// can abort one with a deadlock (40P01) instead of 23P01. confirm() retries it once, so neither call may reject (a rejection is a 500 for the guest),
+// and the loser must get the refund reply and the owner alert straight away. Many rounds, so the timing is actually hit.
+test('simultaneous release of both gates, many rounds: neither call throws, exactly one paid, the other refund_due with its refund reply, one invite, one refund alert', opts, async () => {
+  const ROUNDS = 35;
+  for (let round = 0; round < ROUNDS; round++) {
+    await pool.query('TRUNCATE guest_invites, bookings RESTART IDENTITY CASCADE');
+    global.fetch = fakeFetch({ verify: { status: 'success', currency: 'NGN', amount: 525000 * 100 } });
+    const a = await insert({ email: 'a@example.com' }), b = await insert({ email: 'b@example.com', check_in: a.check_in, check_out: a.check_out });
+    const qa = gate(q, PAID), qb = gate(q, PAID);
+    const pa = B.confirm(qa, a.pay_ref), pb = B.confirm(qb, b.pay_ref);
+    await Promise.all([qa.gate.reached, qb.gate.reached]);
+    qa.gate.release(); qb.gate.release();
+    const [ra, rb] = await Promise.all([pa, pb]);   // a rejection here is the bug: the guest would see a 500
+    const msg = 'round ' + round;
+    assert.equal(ra.status, 200, msg); assert.equal(rb.status, 200, msg);
+    const rs = [ra, rb], winners = rs.filter(r => r.body.paid === true), losers = rs.filter(r => r.body.refundDue === true);
+    assert.equal(winners.length, 1, msg); assert.equal(losers.length, 1, msg);
+    const loseRef = winners[0] === ra ? b.pay_ref : a.pay_ref;
+    const [winId, loseId] = winners[0] === ra ? [a.id, b.id] : [b.id, a.id];
+    assert.deepEqual(losers[0].body, { paid: false, refundDue: true, state: 'refund_due', ref: loseRef }, msg);
+    assert.equal(await status(winId), 'paid', msg); assert.equal(await status(loseId), 'refund_due', msg);
+    assert.equal(await settledCount([a.id, b.id]), 1, msg);
+    assert.deepEqual(await invites([a.id, b.id]), [winId], msg);
+    assert.equal(refundMails().length, 1, msg);
+  }
 });
 test('B2: a crash after the UPDATE (invite step) then a retry: the retry settles the same booking, the rival stays refunded', opts, async () => {
   const a = await insert(), b = await insert({ check_in: a.check_in, check_out: a.check_out });
