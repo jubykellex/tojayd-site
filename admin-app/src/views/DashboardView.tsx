@@ -9,10 +9,10 @@ const ACTIVE = ['new', 'drafted', 'sent', 'replied', 'qualified', 'hold', 'bounc
 
 function Stat({ label, value, to }: { label: string; value: number | string; to?: string }) {
   const inner = <><p className="meta">{label}</p><p className="num mt-1 text-[26px] font-semibold leading-8">{value}</p></>
-  return to ? <a href={'#/' + to} className="panel block p-4 hover:bg-stone">{inner}</a> : <div className="panel p-4">{inner}</div>
+  return to ? <a href={'#/' + to} className="panel block p-4 transition-colors duration-150 hover:bg-stone">{inner}</a> : <div className="panel p-4">{inner}</div>
 }
 
-export function Dashboard({ session }: { session: Session }) {
+export function Dashboard(_: { session: Session }) {
   const { data, error, loading } = useAsync(() => get<Dash>('action=dashboard'), [])
   const from = data?.occupancy.from ?? todayIso()
   const days = Array.from({ length: 14 }, (_, i) => addDays(from, i))
@@ -39,7 +39,7 @@ export function Dashboard({ session }: { session: Session }) {
       <Panel className="mt-4">
         <PanelHead title="Next 14 nights" right={<a href="#/calendar" className="btn btn-quiet">Open calendar</a>} />
         {loading ? <Skeleton rows={2} /> : (
-          <div className="overflow-x-auto p-4">
+          <div className="relative overflow-x-auto p-4">
             <ol className="grid min-w-[640px] gap-1" style={{ gridTemplateColumns: 'repeat(14, minmax(0, 1fr))' }}>
               {days.map(d => { const s = state(d); return (
                 <li key={d} title={dayShort(d) + ': ' + s.label} className="text-center">
@@ -72,8 +72,8 @@ export function Dashboard({ session }: { session: Session }) {
       </div>
 
       <Panel className="mt-4">
-        <PanelHead title="Scheduled agents" right={<span className="pill">Phase 2</span>} />
-        <div className="px-4 py-3"><p>{session.phase2.agents}</p><p className="meta mt-1">Approvals and the agent run log arrive with phase 2. Until then every message is one you open and send yourself.</p></div>
+        <PanelHead title="Messages" />
+        <div className="px-4 py-3"><p>Nothing sends automatically.</p><p className="meta mt-1">WhatsApp opens with the message written and you press Send. Email drafts wait for your approval.</p></div>
       </Panel>
     </>
   )
