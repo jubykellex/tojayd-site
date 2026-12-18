@@ -51,6 +51,11 @@ async function blockedNights(q, excludeId) {
   const f = await feedNights(), set = new Set(f.nights);
   const rows = await q(`SELECT check_in::text AS a, check_out::text AS b FROM bookings WHERE ${BLOCKING} AND check_out >= current_date AND id <> $1`, [excludeId || 0]);
   rows.forEach(r => nightsOf(r.a, r.b).forEach(n => set.add(n)));
+  // Owner date blocks (admin portal). A database without the table yet simply has none.
+  try {
+    const blocks = await q(`SELECT check_in::text AS a, check_out::text AS b FROM calendar_blocks WHERE released_at IS NULL AND check_out >= current_date`);
+    blocks.forEach(r => nightsOf(r.a, r.b).forEach(n => set.add(n)));
+  } catch (e) { if (!(e && (e.code === '42P01' || (e.sourceError && e.sourceError.code === '42P01')))) throw e; }
   return { set, feedsOk: f.ok };
 }
 const clash = (set, a, b) => nightsOf(a, b).some(n => set.has(n));
@@ -208,10 +213,14 @@ async function calKey(q) {
 }
 async function ics(q) {
   const rows = await q(`SELECT id, check_in::text AS a, check_out::text AS b FROM bookings WHERE channel = 'website' AND ${BLOCKING} AND check_out >= current_date - 30`);
+  try {
+    const blocks = await q(`SELECT id, check_in::text AS a, check_out::text AS b FROM calendar_blocks WHERE released_at IS NULL AND check_out >= current_date - 30`);
+    blocks.forEach(r => rows.push({ id: 'block-' + r.id, a: r.a, b: r.b }));
+  } catch (e) { if (!(e && (e.code === '42P01' || (e.sourceError && e.sourceError.code === '42P01')))) throw e; }
   const d = s => s.replace(/-/g, ''), now = new Date().toISOString().replace(/[-:]/g, '').slice(0, 15) + 'Z';
   return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Tojayd Stays//Direct bookings//EN', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH']
     .concat(...rows.map(r => ['BEGIN:VEVENT', `UID:tojayd-${r.id}@tojaydlagos.com`, `DTSTAMP:${now}`, `DTSTART;VALUE=DATE:${d(r.a)}`, `DTEND;VALUE=DATE:${d(r.b)}`, 'SUMMARY:Tojayd direct booking', 'END:VEVENT']))
     .concat('END:VCALENDAR').join('\r\n') + '\r\n';
 }
 
-module.exports = { createLink, linkView, startLink, parseIcs, nightsOf, blockedNights, clash, payOn, testMode, signatureOk, start, confirm, calKey, ics, HOLD_MIN, addDays, iso };
+module.exports = { feedNights, createLink, linkView, startLink, parseIcs, nightsOf, blockedNights, clash, payOn, testMode, signatureOk, start, confirm, calKey, ics, HOLD_MIN, addDays, iso };

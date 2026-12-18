@@ -11,6 +11,8 @@ function db() {
     const { neon } = require('@neondatabase/serverless');
     const sql = neon(process.env.DATABASE_URL);
     _sql = (text, params) => sql.query(text, params || []);
+    // Non-interactive transaction: stmts = [[text, params], ...] -> array of row arrays. Used for the advisory-lock overlap checks.
+    _sql.tx = stmts => sql.transaction(stmts.map(([t, p]) => sql.query(t, p || [])));
   }
   return _sql;
 }
@@ -18,7 +20,7 @@ function db() {
 function send(res, status, body) {
   res.statusCode = status;
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
-  res.setHeader('Cache-Control', 'no-store');
+  if (!res.getHeader || !res.getHeader('Cache-Control')) res.setHeader('Cache-Control', 'no-store'); // admin sets 'private, no-store' first
   res.end(JSON.stringify(body));
 }
 const fail = (res, status, error) => send(res, status, { error });
