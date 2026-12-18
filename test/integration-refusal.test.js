@@ -5,6 +5,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { spawnSync } = require('child_process');
 const path = require('path');
+const fs = require('fs');
 
 const FILE = path.join(__dirname, 'integration', 'settlement.pg.test.js');
 const DUMMY_PROD_URL = 'postgresql://dummy:dummy@ep-flat-waterfall-bjy3lw1r-pooler.eu-west-2.aws.neon.tech/tojayd';
@@ -36,4 +37,22 @@ test('production URL refusal also holds when DATABASE_URL equals TEST_DATABASE_U
   assert.match(out, /REFUSING to run/);
   assert.doesNotMatch(out, /TypeError/);
   assert.notEqual(status, 0);
+});
+
+// Regression guard (no database needed). In node:test, `skip: null` still RUNS the body but reports every test as "# SKIP" and hides
+// failures behind exit 0. So when nothing refuses the run, opts.skip must be exactly false, and every refusal must give a non-empty string.
+function evalSkip(SKIP, OK, URL_REFUSAL) {
+  const src = fs.readFileSync(FILE, 'utf8').split('\n').find(l => /^const opts = /.test(l));
+  assert.ok(src, 'settlement.pg.test.js must define `const opts = ...` on one line');
+  return new Function('SKIP', 'OK', 'URL_REFUSAL', src + '; return opts.skip;')(SKIP, OK, URL_REFUSAL);
+}
+test('opts.skip is exactly false (never null/undefined) when nothing refuses the run', () => {
+  assert.strictEqual(evalSkip(false, true, null), false);
+});
+test('opts.skip is a non-empty string for every refusal', () => {
+  for (const [s, ok, u] of [['no url', true, null], [false, false, null], [false, true, 'prod host']]) {
+    const v = evalSkip(s, ok, u);
+    assert.equal(typeof v, 'string');
+    assert.ok(v.length > 0);
+  }
 });

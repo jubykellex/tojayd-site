@@ -139,7 +139,7 @@ beforeEach(async () => {
 });
 
 // A refused run skips every test (the non-zero exit code is already set above), so no test touches the missing pool.
-const opts = { skip: SKIP || (!OK && 'refused: TEST_DB_BRANCH_OK=1 is not set') || (URL_REFUSAL && 'refused by the production URL guard') };
+const opts = { skip: SKIP || (!OK && 'refused: TEST_DB_BRANCH_OK=1 is not set') || (URL_REFUSAL ? 'refused by the production URL guard' : false) };
 
 // ---- the constraint itself ----
 test('migrations created the constraint and it is house-wide', opts, async () => {
