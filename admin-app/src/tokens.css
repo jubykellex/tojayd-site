@@ -4,15 +4,15 @@
 @font-face { font-family: 'JetBrains Mono Variable'; font-style: normal; font-display: swap; font-weight: 100 800; src: url('@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-wght-normal.woff2') format('woff2-variations'); }
 
 @theme {
-  --color-ivory: #FAF8F4;
-  --color-stone: #F4F0E8;
+  --color-ivory: #F6F1E8;
+  --color-stone: #EFE8DC;
   --color-stone-2: #E9E2D4;
   --color-raised: #FFFEFB;
   --color-ink: #1C171B;
   --color-ink-2: #4A444A;
   --color-ink-3: #6A636A;
-  --color-on-ink: #FAF8F4;
-  --color-plum: #4A1642;
+  --color-on-ink: #F6F1E8;
+  --color-plum: #3A2148;
   --color-gold: #B88A38;
   --color-gold-text: #7A5A2B;
   --color-line: rgb(28 23 27 / 0.12);
