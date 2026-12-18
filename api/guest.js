@@ -76,11 +76,29 @@ module.exports = S.handler(async (req, res, q) => {
       }
     } catch (e) {
       // 23P01 = the bookings_no_overlap constraint: these nights are already held by a paid, confirmed or registered stay (for example a platform
-      // guest registering for dates a website guest has paid for). The registration itself is saved; the business row is skipped, and J sees the double booking in admin.
-      console.error('bookings sync', e && e.code === '23P01' ? 'skipped: dates overlap a settled booking (bookings_no_overlap)' : e.message);
+      // guest registering for dates a website guest has paid for). The registration itself is saved and the guest still gets 200; the business row is skipped.
+      // J is told two ways (N4): a flag inside the invite's details (admin lists it, no migration needed) and an email. Both are best effort.
+      if (e && e.code === '23P01') { console.error('bookings sync: skipped, dates overlap a settled booking (bookings_no_overlap)'); await flagOverlap(q, inv); }
+      else console.error('bookings sync', e.message);
     }
     return S.send(res, 200, { ok: true, ref: 'TJ-' + inv.id, document: '/api/document/?b=' + token });
   }
 
   return S.fail(res, 400, 'bad_action');
 });
+
+const OVERLAP_NOTE = 'These dates overlap a booking that is already paid or confirmed. The registration is saved, but no booking row was created. Check for a double booking.';
+// Best effort: nothing here may change the guest's 200 response.
+async function flagOverlap(q, inv) {
+  try {
+    await q(`UPDATE guest_invites SET details = coalesce(details, '{}'::jsonb) || $2::jsonb, updated_at = now() WHERE id = $1`,
+      [inv.id, JSON.stringify({ overlap_flag: true, overlap_note: OVERLAP_NOTE })]);
+  } catch (e) { console.error('overlap flag', e && e.code || 'error'); }
+  try {
+    const N = require('./_lib/notify'), a = G.iso(inv.check_in), b = G.iso(inv.check_out);
+    await N.send(N.OWNER_TO(), `Possible double booking: registration TJ-${inv.id} overlaps a paid stay`, { label: 'Check this booking', heading: `Registration TJ-${inv.id} overlaps another stay`,
+      lines: ['A guest has just registered for dates that are already held by a paid or confirmed booking. Their registration is saved, but no booking row was created, so please check both stays.',
+        N.details([['Registration', 'TJ-' + inv.id], ['Stay', A.STAYS[inv.stay_option]], ['Dates', a + ' to ' + b], ['Booked via', inv.channel]]),
+        N.button(N.SITE + '/admin/', 'Open admin')], sign: false });
+  } catch (e) { console.error('overlap alert', e && e.code || 'error'); }
+}

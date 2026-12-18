@@ -22,7 +22,7 @@ module.exports = S.handler(async (req, res, q) => {
     const action = qs.get('action');
     if (action === 'list') {
       const rows = await q(`SELECT i.id, i.token, i.stay_option, i.channel, i.check_in, i.check_out, i.status, i.created_by, i.guest_name_hint,
-        i.details->>'name' AS guest_name, i.signed_at, i.owner_signed_at, i.ids_deleted_at, i.created_at,
+        i.details->>'name' AS guest_name, coalesce((i.details->>'overlap_flag') = 'true', false) AS overlap_flag, i.signed_at, i.owner_signed_at, i.ids_deleted_at, i.created_at,
         (SELECT count(*) FROM guest_files f WHERE f.invite_id = i.id)::int AS files
         FROM guest_invites i ORDER BY i.created_at DESC LIMIT 200`);
       return S.send(res, 200, { invites: rows.map(r => ({ ...r, check_in: G.iso(r.check_in), check_out: G.iso(r.check_out), long: A.isLongStay(G.iso(r.check_in), G.iso(r.check_out)) })) });

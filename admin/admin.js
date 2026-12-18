@@ -57,7 +57,7 @@ function rows(list){
   var tb=$('[data-rows]');
   if(!list.length){ tb.innerHTML='<tr><td colspan="6">No registrations yet. Use "New booking link" to send one.</td></tr>'; return; }
   tb.innerHTML=list.map(function(i){
-    return '<tr data-id="'+i.id+'" tabindex="0"><td>TJ-'+i.id+'</td><td>'+esc(i.guest_name||i.guest_name_hint||'(not filled in)')+(i.long?'<br><span class="small">Long stay</span>':'')+'</td><td>'+esc(STAY[i.stay_option])+'</td>'+
+    return '<tr data-id="'+i.id+'" tabindex="0"><td>TJ-'+i.id+'</td><td>'+esc(i.guest_name||i.guest_name_hint||'(not filled in)')+(i.long?'<br><span class="small">Long stay</span>':'')+(i.overlap_flag?'<br><span class="flag">Overlap: check</span>':'')+'</td><td>'+esc(STAY[i.stay_option])+'</td>'+
       '<td class="hide-sm">'+day(i.check_in)+' to '+day(i.check_out)+'</td><td><span class="pill '+i.status+'">'+STATUS[i.status]+'</span></td>'+
       '<td class="hide-sm">'+(i.ids_deleted_at?'Deleted':i.files+' file'+(i.files===1?'':'s'))+'</td></tr>';
   }).join('');
@@ -73,6 +73,8 @@ function detail(id){
     var i=j.invite, d=i.details||{}, link=linkFor(i.token), pdf='/api/document/?b='+i.token;
     var kv=function(pairs){ return '<dl class="kv">'+pairs.filter(function(p){return p[1]!==''&&p[1]!=null&&p[1]!==false;}).map(function(p){return '<dt>'+esc(p[0])+'</dt><dd>'+esc(p[1])+'</dd>';}).join('')+'</dl>'; };
     var h='<h2>TJ-'+i.id+': '+esc(d.name||i.guest_name_hint||'Guest')+' <span class="pill '+i.status+'">'+STATUS[i.status]+'</span></h2>';
+    if(d.overlap_flag) h+='<div class="card flag-card" role="status"><h3>Check for a double booking</h3><p>'+esc(d.overlap_note||'These dates overlap a booking that is already paid or confirmed.')+'</p>'+
+      '<p class="small">Compare the dates with the website bookings tab and the platform calendars, then decide which stay stands.</p></div>';
     h+='<div class="card">'+kv([['Stay',STAY[i.stay_option]],['Dates',day(i.check_in)+' to '+day(i.check_out)],['Booked via',i.channel+(i.agent_code?' ('+i.agent_code+')':'')],
       ['Total fee',i.fee_text],['Deposit',i.deposit_text],['Payment',i.payment_text],['Guest link',link]])+
       '<div class="acts"><button class="btn line" data-copy="'+esc(link)+'">Copy guest link</button>'+(i.guest_phone_hint&&i.status==='sent'?'<a class="btn line" target="_blank" rel="noopener" href="'+waGuest(i.guest_phone_hint,link,i)+'">Send link on WhatsApp</a>':'')+'</div></div>';

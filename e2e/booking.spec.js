@@ -74,6 +74,21 @@ test.describe('checkout safety', () => {
     });
   }
 
+  test('booking unavailable (safety guard): clear message, no redirect, button usable again', async ({ page }) => {
+    await mockAvailability(page);
+    const posts = await mockPay(page, 503, { error: 'booking_unavailable', message: 'Online booking is briefly unavailable. No payment has been taken. Please try again later, or book on WhatsApp.' });
+    await choose(page);
+    const form = await openDetailsForm(page);
+    const payUrl = page.url();
+    await form.locator('[data-paybtn]').click();
+
+    await expect(form.locator('[data-perr]')).toContainText('Online booking is briefly unavailable');
+    await expect(form.locator('[data-perr]')).toContainText('No payment has been taken');
+    await expect(form.locator('[data-paybtn]')).toBeEnabled();
+    expect(page.url()).toBe(payUrl);
+    expect(posts).toHaveLength(1);
+  });
+
   test('below the nightly floor: refused online, no redirect, displayed price unchanged', async ({ page }) => {
     await mockAvailability(page);
     const posts = await mockPay(page, 409, { error: 'below_floor' });
