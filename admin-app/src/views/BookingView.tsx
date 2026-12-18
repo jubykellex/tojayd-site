@@ -2,7 +2,7 @@ import { AlertTriangle, Check, Copy, ExternalLink, RefreshCw, X } from 'lucide-r
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ApiError, explain, get, post } from '../lib/api'
 import { addDays, day, ngn, STAY, STAY_GUESTS, todayIso } from '../lib/format'
-import type { Check as CheckT, Evaluation, Lead, Session } from '../lib/types'
+import type { Availability, Check as CheckT, Evaluation, Lead, Session } from '../lib/types'
 import { BookingPill, ErrorLine, Field, PageHeader, Panel, PanelHead, TextField, copyText, useDebounced, useToast } from '../ui'
 
 type Created = { booking: { id: number; token: string; url: string; status: string; holdMinutes: number; chargeNgn: number; includesDeposit: boolean }; evaluation: Evaluation; payment: { mode: 'test' | 'live' | 'off'; ready: boolean } }
@@ -10,8 +10,8 @@ const pct = (bps?: number) => (bps ? bps / 100 + '%' : '0%')
 const first = (n: string) => n.trim().split(/\s+/)[0] || 'there'
 const BIZ = '0707 006 9822'
 
-const TEMPLATES: Record<string, { label: string; build: (c: { name: string; stay: string; a: string; b: string; nights: number; room: string; deposit: string; url: string; charge: string; hold: number }) => string }> = {
-  quote: { label: 'Quote and availability', build: c => `Hello ${first(c.name)}, the ${c.stay} is free from ${c.a} to ${c.b} (${c.nights} nights).\n\nRoom total: ${c.room}\nRefundable deposit: ${c.deposit}, paid separately.\n\nQuiet day and night, with 24/7 solar power. Reply here to go ahead, or call ${BIZ}.` },
+const TEMPLATES: Record<string, { label: string; build: (c: { name: string; stay: string; a: string; b: string; nights: number; room: string; deposit: string; includeDeposit: boolean; available: boolean | null; url: string; charge: string; hold: number }) => string }> = {
+  quote: { label: 'Quote and availability', build: c => `Hello ${first(c.name)}, ${c.available === true ? `the ${c.stay} is free from ${c.a} to ${c.b}` : `here is a quote for the ${c.stay} from ${c.a} to ${c.b}`} (${c.nights} nights).\n\nRoom total: ${c.room}\nRefundable deposit: ${c.deposit}, ${c.includeDeposit ? 'included in the payment link' : 'paid separately'}.\n\nQuiet day and night, with 24/7 solar power. Reply here to go ahead, or call ${BIZ}.` },
   link: { label: 'Payment link', build: c => `Hello ${first(c.name)}, here is your payment link for the ${c.stay}, ${c.a} to ${c.b}:\n${c.url || '[create the booking first to get the link]'}\n\nAmount: ${c.charge}. We hold the dates for ${Math.round(c.hold / 60 * 10) / 10} hours while you pay. Questions? ${BIZ}.` },
   confirmed: { label: 'Stay confirmed', build: c => `Hello ${first(c.name)}, your payment has reached us and your stay is confirmed: ${c.stay}, ${c.a} to ${c.b}.\n\nCheck-in is from 2pm and check-out by 11am. We send the address and the self check-in keypad details the day before you arrive.` },
   before: { label: 'Day before check-in', build: c => `Hello ${first(c.name)}, see you tomorrow. Check-in is from 2pm, with self check-in on a keypad.\n\nAddress: {{address}}\n\nAny problem on the way, message ${BIZ}.` },
@@ -22,7 +22,7 @@ export function Booking({ params, session }: { params: URLSearchParams; session:
   const leadId = Number(params.get('lead')) || null
   const [f, setF] = useState({ guestName: '', guestPhone: '', guestEmail: '', stay: 'entire', checkIn: addDays(todayIso(), 14), checkOut: addDays(todayIso(), 17), guests: '2', agentCode: '', custom: false, customRoomTotalNgn: '', minNightsOverrideReason: '', floorOverrideReason: '', holdMinutes: '120', includeDeposit: false })
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => setF(s => ({ ...s, [k]: e.target.type === 'checkbox' ? (e.target as HTMLInputElement).checked : e.target.value }))
-  const [ev, setEv] = useState<Evaluation | null>(null); const [evErr, setEvErr] = useState<string>()
+  const [ev, setEv] = useState<Evaluation | null>(null); const [avRaw, setAvRaw] = useState<(Availability & { checkIn: string; checkOut: string }) | null>(null); const [evErr, setEvErr] = useState<string>()
   const [created, setCreated] = useState<Created | null>(null); const [err, setErr] = useState<string>(); const [busy, setBusy] = useState(false)
   const [paid, setPaid] = useState<boolean | null>(null)
 
@@ -38,7 +38,7 @@ export function Booking({ params, session }: { params: URLSearchParams; session:
   const debounced = useDebounced(payload, 350)
   useEffect(() => {
     let live = true; setEvErr(undefined)
-    post<{ evaluation: Evaluation }>({ action: 'quote_calc', ...debounced }).then(r => live && setEv(r.evaluation), x => live && setEvErr(explain(x)))
+    post<{ evaluation: Evaluation; availability: Availability | null }>({ action: 'quote_calc', ...debounced }).then(r => { if (live) { setEv(r.evaluation); setAvRaw(r.availability && { ...r.availability, checkIn: debounced.checkIn, checkOut: debounced.checkOut }) } }, x => live && setEvErr(explain(x)))
     return () => { live = false }
   }, [debounced])
 
@@ -52,6 +52,8 @@ export function Booking({ params, session }: { params: URLSearchParams; session:
   }
   async function refreshStatus() { if (!created) return; try { const r = await get<{ paid: boolean }>(`action=booking_status&id=${created.booking.id}`); setPaid(r.paid); toast(r.paid ? 'Paid' : 'Not paid yet') } catch (x) { toast(explain(x), 'bad') } }
 
+  // Only trust availability for the dates now on the form; while a new check is in flight it is unknown, never 'free'.
+  const av = avRaw && avRaw.checkIn === f.checkIn && avRaw.checkOut === f.checkOut ? avRaw : null
   const blocking = ev?.blocking ?? []
   const canCreate = !!ev?.canSave && f.guestName.trim().length >= 2 && !busy && !created
   const shortStay = (ev?.needsMinNightsReason) || ev?.minNightsOverridden
@@ -102,7 +104,7 @@ export function Booking({ params, session }: { params: URLSearchParams; session:
           </div>
 
           {created && <PayLink created={created} paid={paid} onRefresh={refreshStatus} />}
-          <Composer id="compose" f={f} ev={ev} created={created} leadId={leadId} autoOpen={params.get('compose') === '1'} />
+          <Composer id="compose" f={f} ev={ev} av={av} created={created} leadId={leadId} autoOpen={params.get('compose') === '1'} />
         </form>
 
         <aside className="lg:sticky lg:top-6" aria-label="Quote">
@@ -110,12 +112,22 @@ export function Booking({ params, session }: { params: URLSearchParams; session:
             <PanelHead title="Quote and commission" />
             {evErr ? <div className="p-4"><ErrorLine msg={evErr} /></div> : !ev ? <p className="p-4 text-ink-3">Calculating</p> : !ev.ok ? (
               <p className="p-4 text-ink-2">{ev.blocking[0] === 'min_nights' ? 'One night is under the 2-night minimum.' : ev.error === 'too_many_guests' ? 'Too many guests for this stay.' : 'Check the stay and dates.'}</p>
-            ) : <Ledger ev={ev} />}
+            ) : <>{av && !av.available && <AvailabilityWarning av={av} />}<Ledger ev={ev} /></>}
           </Panel>
         </aside>
       </div>
       <p className="meta mt-6">Payments: {session.payments === 'off' ? 'Paystack is not configured here, so the link will not take payment.' : session.payments === 'test' ? 'Paystack test mode.' : 'Paystack live mode.'}</p>
     </>
+  )
+}
+
+const CLASH: Record<string, string> = { paid_booking: 'a paid booking', booking: 'a booking or a payment hold', block: 'a calendar block' }
+function AvailabilityWarning({ av }: { av: Availability }) {
+  return (
+    <div role="alert" className="m-4 mb-0 flex items-start gap-2 rounded-[8px] bg-warn-bg px-3 py-2 text-warn-fg">
+      <AlertTriangle size={16} strokeWidth={1.5} className="mt-0.5 shrink-0" />
+      <p><span className="font-medium">These dates are not free.</span> They overlap {av.summary.map(k => CLASH[k]).join(' and ')}{av.conflicts > 1 ? ` (${av.conflicts} in all)` : ''}. Check the calendar before you quote.</p>
+    </div>
   )
 }
 
@@ -163,14 +175,14 @@ function PayLink({ created, paid, onRefresh }: { created: Created; paid: boolean
   )
 }
 
-function Composer({ id, f, ev, created, leadId, autoOpen }: { id: string; f: { guestName: string; guestPhone: string; stay: string; checkIn: string; checkOut: string }; ev: Evaluation | null; created: Created | null; leadId: number | null; autoOpen: boolean }) {
+function Composer({ id, f, ev, av, created, leadId, autoOpen }: { id: string; f: { guestName: string; guestPhone: string; stay: string; checkIn: string; checkOut: string; includeDeposit: boolean }; ev: Evaluation | null; av: Availability | null; created: Created | null; leadId: number | null; autoOpen: boolean }) {
   const toast = useToast()
   const [tpl, setTpl] = useState(created ? 'link' : 'quote'); const [text, setText] = useState(''); const [edited, setEdited] = useState(false)
   const [checks, setChecks] = useState<CheckT[]>([]); const [opened, setOpened] = useState(false); const [err, setErr] = useState<string>()
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => { if (autoOpen) ref.current?.scrollIntoView({ behavior: 'smooth' }) }, [autoOpen])
   useEffect(() => { if (created) setTpl('link') }, [created])
-  const ctx = { name: f.guestName, stay: STAY[f.stay], a: day(f.checkIn), b: day(f.checkOut), nights: ev?.nights ?? 0, room: ngn(ev?.agreedRoomTotalNgn), deposit: ngn(ev?.depositNgn), url: created?.booking.url ?? '', charge: ngn(created?.booking.chargeNgn ?? ev?.agreedRoomTotalNgn), hold: created?.booking.holdMinutes ?? 120 }
+  const ctx = { name: f.guestName, stay: STAY[f.stay], a: day(f.checkIn), b: day(f.checkOut), nights: ev?.nights ?? 0, room: ngn(ev?.agreedRoomTotalNgn), deposit: ngn(ev?.depositNgn), includeDeposit: f.includeDeposit, available: av ? av.available : null, url: created?.booking.url ?? '', charge: ngn(created?.booking.chargeNgn ?? ev?.agreedRoomTotalNgn), hold: created?.booking.holdMinutes ?? 120 }
   const built = TEMPLATES[tpl].build(ctx)
   const ctxKey = JSON.stringify(ctx) + tpl
   useEffect(() => { if (!edited) setText(built) }, [ctxKey, edited]) // eslint-disable-line react-hooks/exhaustive-deps
