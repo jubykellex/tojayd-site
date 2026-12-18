@@ -9,7 +9,7 @@ const ROOT = path.resolve(__dirname, '..');
 const read = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8');
 const pages = execSync('git ls-files "*.html"', { cwd: ROOT }).toString().trim().split('\n');
 // pay/ is out of scope for this branch (brief), admin/ and links/ have no site footer
-const NO_FOOTER = ['admin/index.html', 'googleadad71d937b6e649.html', 'links/index.html', 'pay/index.html'];
+const NO_FOOTER = ['admin/index.html', 'admin-app/index.html', 'googleadad71d937b6e649.html', 'links/index.html', 'pay/index.html'];
 const withFooter = pages.filter((f) => !NO_FOOTER.includes(f)).concat(['privacy/index.html']);
 
 test('privacy draft page exists, is noindex, shows the draft notice and the placeholders', () => {
