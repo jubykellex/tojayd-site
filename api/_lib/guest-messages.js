@@ -10,7 +10,7 @@ function messageSpecs(booking, invite, env = process.env) {
   const name = first(booking), url = env.CONCIERGE_GUIDE_URL || '<CONCIERGE_GUIDE_URL>';
   return [
     { message_type: 'checkin_day_before', scheduled_for: lagosAt(plus(booking.check_in, -1), 18, 0), requires_id_verified: true,
-      body: `Good evening ${name}, we're looking forward to welcoming you to Sangotedo tomorrow.\n\nCheck-in is from 2:00 PM. Here are your arrival details:\n[Location pin / directions]\n[Entrance code, sent privately]\n\nI've also attached our pocket guide to places to eat, visit and shop around Sangotedo: ${url}\n\nIf you need anything before you arrive, just message us here. Safe journey!\nTojayd Stays`, attachment_url: env.CONCIERGE_GUIDE_URL || null },
+      body: `Good evening ${name}, we're looking forward to welcoming you to Sangotedo tomorrow.\n\nCheck-in is from 2:00 PM. Here are your arrival details:\n[Location pin / directions]\nJubril will message you your private entrance code directly before arrival.\n\nI've also attached our pocket guide to places to eat, visit and shop around Sangotedo: ${url}\n\nIf you need anything before you arrive, just message us here. Safe journey!\nTojayd Stays`, attachment_url: env.CONCIERGE_GUIDE_URL || null },
     { message_type: 'checkout_morning', scheduled_for: lagosAt(booking.check_out, 9, 30), requires_id_verified: false,
       body: `Good morning ${name}, I hope you slept well.\n\nJust a friendly reminder that check-out is at 11:00 AM today. Please leave the keys [where / with whom] when you go.\n\nThank you for staying with us, and safe travels!\nTojayd Stays` },
     { message_type: 'post_stay_review', scheduled_for: lagosAt(plus(booking.check_out, 1), 11, 0), requires_deposit_cleared: true,

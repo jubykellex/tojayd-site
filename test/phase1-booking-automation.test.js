@@ -72,6 +72,8 @@ test('guest messages use exact Lagos instants and enqueue idempotently', async (
   assert.equal(specs[0].scheduled_for.toISOString(), '2027-02-09T17:00:00.000Z');
   assert.equal(specs[1].scheduled_for.toISOString(), '2027-02-13T08:30:00.000Z');
   assert.equal(specs[2].scheduled_for.toISOString(), '2027-02-14T10:00:00.000Z');
+  assert.match(specs[0].body, /Jubril will message you your private entrance code directly before arrival/);
+  assert.doesNotMatch(specs[0].body, /\[Entrance code/);
   const db = sqlLog(); await GM.enqueueBookingMessages(db.q, booking, { id: 9 }, {});
   assert.equal(db.calls.length, 3); assert.ok(db.calls.every(x => /ON CONFLICT \(booking_id,message_type\) DO NOTHING/.test(x.sql)));
 });
