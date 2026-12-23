@@ -33,7 +33,7 @@ $$('[data-tab]').forEach(function(b){ b.addEventListener('click',function(){
   if(b.getAttribute('data-tab')==='list') refresh(); if(b.getAttribute('data-tab')==='web') web(); }); });
 
 /* ---- website bookings ---- */
-var WST={paid:'Paid',pending_payment:'Waiting to pay',payment_link:'Link sent'};
+var WST={paid:'Paid',pending_payment:'Waiting to pay',payment_link:'Link sent',refund_due:'Refund due (not confirmed)'};
 $('[data-testmail]').addEventListener('submit',function(e){ e.preventDefault(); var o=$('[data-testmail-out]'); o.hidden=false; o.textContent='Sending…';
   api('POST','',{action:'test_email',to:this.elements.to.value}).then(function(j){ o.textContent=j.ok?'Sent to '+j.to+' from '+j.from+'. Check the inbox (and spam).':'Not sent: '+j.error; },function(err){ if(err!=='auth') o.textContent='Not sent: '+err; }); });
 $('[data-paylink]').addEventListener('submit',function(e){ e.preventDefault(); var f=this, o=$('[data-paylink-out]');
@@ -47,7 +47,7 @@ function web(){ api('GET','?action=bookings').then(function(j){
   var tb=$('[data-web]');
   if(!j.bookings.length){ tb.innerHTML='<tr><td colspan="6">No website bookings yet.</td></tr>'; return; }
   tb.innerHTML=j.bookings.map(function(b){ return '<tr><td>'+esc(b.pay_ref||'(link)')+(b.link_token&&b.status!=='paid'?'<br><span class="small" style="word-break:break-all">'+esc(location.origin+'/pay/?b='+b.link_token)+'</span>':'')+'</td><td>'+esc(b.guest_name)+'<br><span class="small">'+esc(b.email)+'<br>'+esc(b.phone)+'</span></td><td>'+esc(STAY[b.stay_option])+'</td>'+
-    '<td class="hide-sm">'+day(b.check_in)+' to '+day(b.check_out)+'</td><td>'+esc(WST[b.status]||b.status)+(/CHECK/.test(b.notes||'')?'<br><span class="small">Dates clash: check</span>':'')+'</td>'+
+    '<td class="hide-sm">'+day(b.check_in)+' to '+day(b.check_out)+'</td><td>'+esc(WST[b.status]||b.status)+(/TEST PRICE/.test(b.notes||'')?'<br><span class="small">TEST PRICE (preview)</span>':'')+(b.status==='refund_due'&&/CHECK:/.test(b.notes||'')?'<br><span class="small">Calendar feed down: check calendars, then confirm or refund</span>':'')+'</td>'+
     '<td class="hide-sm">₦'+Number(b.amount).toLocaleString('en-GB')+(b.paid_at?'<br><span class="small">'+when(b.paid_at)+'</span>':'')+'</td></tr>'; }).join('');
 }); }
 
@@ -57,7 +57,7 @@ function rows(list){
   var tb=$('[data-rows]');
   if(!list.length){ tb.innerHTML='<tr><td colspan="6">No registrations yet. Use "New booking link" to send one.</td></tr>'; return; }
   tb.innerHTML=list.map(function(i){
-    return '<tr data-id="'+i.id+'" tabindex="0"><td>TJ-'+i.id+'</td><td>'+esc(i.guest_name||i.guest_name_hint||'(not filled in)')+(i.long?'<br><span class="small">Long stay</span>':'')+'</td><td>'+esc(STAY[i.stay_option])+'</td>'+
+    return '<tr data-id="'+i.id+'" tabindex="0"><td>TJ-'+i.id+'</td><td>'+esc(i.guest_name||i.guest_name_hint||'(not filled in)')+(i.long?'<br><span class="small">Long stay</span>':'')+(i.overlap_flag?'<br><span class="flag">Overlap: check</span>':'')+'</td><td>'+esc(STAY[i.stay_option])+'</td>'+
       '<td class="hide-sm">'+day(i.check_in)+' to '+day(i.check_out)+'</td><td><span class="pill '+i.status+'">'+STATUS[i.status]+'</span></td>'+
       '<td class="hide-sm">'+(i.ids_deleted_at?'Deleted':i.files+' file'+(i.files===1?'':'s'))+'</td></tr>';
   }).join('');
@@ -73,6 +73,8 @@ function detail(id){
     var i=j.invite, d=i.details||{}, link=linkFor(i.token), pdf='/api/document/?b='+i.token;
     var kv=function(pairs){ return '<dl class="kv">'+pairs.filter(function(p){return p[1]!==''&&p[1]!=null&&p[1]!==false;}).map(function(p){return '<dt>'+esc(p[0])+'</dt><dd>'+esc(p[1])+'</dd>';}).join('')+'</dl>'; };
     var h='<h2>TJ-'+i.id+': '+esc(d.name||i.guest_name_hint||'Guest')+' <span class="pill '+i.status+'">'+STATUS[i.status]+'</span></h2>';
+    if(d.overlap_flag) h+='<div class="card flag-card" role="status"><h3>Check for a double booking</h3><p>'+esc(d.overlap_note||'These dates overlap a booking that is already paid or confirmed.')+'</p>'+
+      '<p class="small">Compare the dates with the website bookings tab and the platform calendars, then decide which stay stands.</p></div>';
     h+='<div class="card">'+kv([['Stay',STAY[i.stay_option]],['Dates',day(i.check_in)+' to '+day(i.check_out)],['Booked via',i.channel+(i.agent_code?' ('+i.agent_code+')':'')],
       ['Total fee',i.fee_text],['Deposit',i.deposit_text],['Payment',i.payment_text],['Guest link',link]])+
       '<div class="acts"><button class="btn line" data-copy="'+esc(link)+'">Copy guest link</button>'+(i.guest_phone_hint&&i.status==='sent'?'<a class="btn line" target="_blank" rel="noopener" href="'+waGuest(i.guest_phone_hint,link,i)+'">Send link on WhatsApp</a>':'')+'</div></div>';

@@ -16,9 +16,12 @@ module.exports = S.handler(async (req, res, q) => {
     await q('DELETE FROM guest_files WHERE invite_id = $1', [r.id]);
     await q('UPDATE guest_invites SET ids_deleted_at = now(), updated_at = now() WHERE id = $1', [r.id]);
   }
+  // Confirmation emails that never went out (a crash after "paid"): website bookings paid in the last 7 days only.
+  let confirmations = 0;
+  try { confirmations = await B.backfillConfirmations(q); } catch (e) { console.error('confirmation backfill', e && e.code || 'error'); }
   let reminded = 0, digest = false;
   try { reminded = await remind(q); digest = await summary(q); } catch (e) { console.error('daily', e.message); }
-  return S.send(res, 200, { deleted: due.length, reminded, digest });
+  return S.send(res, 200, { deleted: due.length, confirmations, reminded, digest });
 });
 
 const N = require('./_lib/notify');

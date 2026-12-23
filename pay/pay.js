@@ -5,7 +5,9 @@ var qs=new URLSearchParams(location.search), tok=qs.get('b')||'', card=document.
 var esc=function(t){return String(t==null?'':t).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})};
 function day(s){return new Date(s+'T00:00:00Z').toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'long',year:'numeric',timeZone:'UTC'})}
 var ERR={missing_details:'Please fill in your name, a valid email and your phone number.',not_agreed:'Please tick to agree to the house rules and policies.',
-  taken:'Sorry, these dates are no longer available. Please message us on WhatsApp.',already_paid:'This link has already been paid.',payment_unavailable:'Payment is not available right now. Please try again shortly.'};
+  taken:'Sorry, these dates are no longer available. Please message us on WhatsApp.',already_paid:'This link has already been paid.',payment_unavailable:'Payment is not available right now. Please try again shortly.',
+  availability_unconfirmed:"We can't confirm availability for those dates right now. Please try again in a few minutes, or book on WhatsApp.",
+  booking_unavailable:'Online booking is briefly unavailable. No payment has been taken. Please try again later, or book on WhatsApp.'};
 function bad(msg){ h.textContent='This payment link is not available'; lede.textContent=msg; card.innerHTML='<p>Please message us on <a class="tlink" href="https://wa.me/2347070069822" target="_blank" rel="noopener">WhatsApp +234 707 006 9822</a> for a new link.</p>'; }
 if(!/^[\w-]{20,40}$/.test(tok)) return bad('The link looks incomplete.');
 fetch('/api/pay/?link='+encodeURIComponent(tok)).then(function(r){return r.json().then(function(j){if(!r.ok)throw j;return j})}).then(function(v){
