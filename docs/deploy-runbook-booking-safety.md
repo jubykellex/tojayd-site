@@ -69,6 +69,7 @@ Migrations are applied by hand. All are safe to run again.
    4. `2026-12-17b_alert_leases.sql` (**must come after** `booking_pay_refs` and `refund_alert_sent`)
    5. `2026-12-17c_confirmation_sent.sql` (marks every existing paid booking, including id 4, as already confirmed, so **nothing is re-sent**)
    6. `20261223_phase1_booking_automation.sql` (additive Phase 1 queue and sync tables; staging or branch only until J separately approves production migration)
+   7. `20261223_turnover_checks.sql` (additive Phase 2 turnover checklist and PIN rate-limit tables)
 4. **J approval required.** If any website booking was paid after step 3.5 and before the merge, run the catch-up statement from the header of `2026-12-17c_confirmation_sent.sql` once, immediately before merging (otherwise that guest could get a second confirmation email from the cron).
 5. **J approval required.** Only **then** merge PR #13 to `main`. Vercel deploys `main` automatically. `bookings_no_overlap` must exist before or together with this deploy; without it the new code answers 503 on checkout and confirmation.
 
@@ -95,6 +96,13 @@ Use obviously fake data on the Paystack **test** key only if a preview is availa
 3. **Data-loss caveats** (also in the header of each file): dropping `booking_pay_refs` forgets older payment-link references; dropping the lease or confirmation columns forgets which emails were already sent; dropping the unique index allows a second guest invite for one booking again; dropping the constraint reopens the double-payment race. The `btree_gist` extension is left installed.
 
 Each block is the content of the matching file in `db/rollbacks/`.
+
+### 4.0 `20261223_turnover_checks`
+
+```sql
+DROP TABLE IF EXISTS turnover_pin_attempts;
+DROP TABLE IF EXISTS turnover_checks;
+```
 
 ### 4.1 `20261223_phase1_booking_automation`
 

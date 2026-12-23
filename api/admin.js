@@ -20,6 +20,16 @@ module.exports = S.handler(async (req, res, q) => {
 
   if (req.method === 'GET') {
     const action = qs.get('action');
+    if (action === 'turnover') {
+      const rows = await q(`SELECT id,stay_key,guest_name,stay_dates,check_in_date::text AS check_in_date,check_out_date::text AS check_out_date,rooms_booked,check_type,checked_by,checklist,counts,notes,video_sent,photo_mime,photo_name,photo_size,created_at,(photo_data_b64 IS NOT NULL) AS has_photo FROM turnover_checks ORDER BY created_at DESC LIMIT 500`);
+      return S.send(res,200,{stays:require('./_lib/turnover').groupAndDiffChecks(rows),total:rows.length});
+    }
+    if (action === 'turnover_photo') {
+      const rows=await q('SELECT photo_data_b64,photo_mime FROM turnover_checks WHERE id=$1',[id]);
+      if(!rows[0]||!rows[0].photo_data_b64)return S.fail(res,404,'not_found');
+      res.statusCode=200;res.setHeader('Content-Type',rows[0].photo_mime);res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Cache-Control','private, no-store');
+      return res.end(Buffer.from(rows[0].photo_data_b64,'base64'));
+    }
     if (action === 'list') {
       const rows = await q(`SELECT i.id, i.token, i.stay_option, i.channel, i.check_in, i.check_out, i.status, i.created_by, i.guest_name_hint,
         i.details->>'name' AS guest_name, coalesce((i.details->>'overlap_flag') = 'true', false) AS overlap_flag, i.signed_at, i.owner_signed_at, i.ids_deleted_at, i.created_at,

@@ -50,6 +50,9 @@ body{background:var(--ivory)}
 .ad .tabs{display:flex;gap:var(--s3);flex-wrap:wrap}
 .ad .tabs button{background:none;border:0;border-bottom:2px solid transparent;padding:var(--s2) 0;font:600 .9375rem var(--sans);cursor:pointer;color:var(--ink-3)}
 .ad .tabs button[aria-pressed=true]{color:var(--ink);border-color:var(--ink)}
+.ad .turn-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--s4)}.ad .turn-side{border:1px solid var(--line);border-radius:var(--r);padding:var(--s4);background:var(--ivory)}.ad .turn-side h4{font:600 1.15rem var(--serif);margin:0 0 var(--s3)}.ad .turn-side p{margin:var(--s2) 0}.ad .turn-status{display:inline-block;border-radius:99px;padding:6px 10px;background:var(--ivory-2);font-size:.75rem;font-weight:700}.ad .diff{border-left:4px solid var(--gold);padding:var(--s3) var(--s4);background:var(--ivory-2);margin:var(--s4) 0}.ad .turn-counts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px 14px;font-size:.83rem}.ad .turn-modal{position:fixed;inset:0;z-index:50;display:grid;place-items:center;padding:20px;background:rgba(20,18,20,.78);opacity:0;transition:opacity 200ms ease-out}.ad .turn-modal.open{opacity:1}.ad .turn-dialog{position:relative;max-width:min(100%,1000px);max-height:90vh;background:var(--ivory);padding:48px 18px 18px;border-radius:var(--r);transform:translateY(10px);transition:transform 200ms ease-out}.ad .turn-modal.open .turn-dialog{transform:translateY(0)}.ad .turn-dialog img{display:block;max-width:100%;max-height:calc(90vh - 70px);object-fit:contain}.ad .turn-close{position:absolute;right:10px;top:8px;min-height:44px;min-width:70px}
+@media(max-width:640px){.ad .turn-grid{grid-template-columns:1fr}.ad .turn-counts{grid-template-columns:1fr}}
+@media(prefers-reduced-motion:reduce){.ad .turn-modal,.ad .turn-dialog{transition:none}}
 @media (max-width:640px){.ad .hide-sm{display:none}.ad .kv{grid-template-columns:1fr}.ad .kv dt{margin-top:var(--s2)}}
 </style>
 </head>
@@ -68,7 +71,7 @@ body{background:var(--ivory)}
  </section>
 
  <section data-app hidden>
-  <div class="tabs" role="group" aria-label="View"><button type="button" data-tab="list" aria-pressed="true">Registrations</button><button type="button" data-tab="new" aria-pressed="false">New booking link</button><button type="button" data-tab="web" aria-pressed="false">Website bookings</button><button type="button" data-logout style="margin-left:auto">Lock</button></div>
+  <div class="tabs" role="group" aria-label="View"><button type="button" data-tab="list" aria-pressed="true">Guest registrations</button><button type="button" data-tab="turnover" aria-pressed="false">Turnover checks</button><button type="button" data-tab="new" aria-pressed="false">New booking link</button><button type="button" data-tab="web" aria-pressed="false">Website bookings</button><button type="button" data-logout style="margin-left:auto">Lock</button></div>
 
   <div data-view="list">
    <h2>Registrations</h2>
@@ -100,6 +103,10 @@ body{background:var(--ivory)}
    <h3 style="margin-top:var(--s6)">Calendar link for Airbnb, Booking.com and Vrbo</h3>
    <p class="small">Import this link once on each platform, so a website booking blocks those dates there too. Keep it private.</p>
    <div class="card"><p style="word-break:break-all" data-cal>Loading…</p><button class="btn line" type="button" data-copy-cal>Copy calendar link</button></div>
+  </div>
+
+  <div data-view="turnover" hidden>
+   <h2>Turnover checks</h2><p class="small">Before arrival and after check-out records for each stay.</p><div data-turnover><div class="card">Loading turnover checks…</div></div>
   </div>
 
   <div data-view="new" hidden>

@@ -30,7 +30,7 @@ function open(){ api('GET','?action=list').then(function(j){ sessionStorage.setI
 $$('[data-tab]').forEach(function(b){ b.addEventListener('click',function(){
   $$('[data-tab]').forEach(function(x){x.setAttribute('aria-pressed',String(x===b));});
   $$('[data-view]').forEach(function(v){v.hidden=v.getAttribute('data-view')!==b.getAttribute('data-tab');});
-  if(b.getAttribute('data-tab')==='list') refresh(); if(b.getAttribute('data-tab')==='web') web(); }); });
+  if(b.getAttribute('data-tab')==='list') refresh(); if(b.getAttribute('data-tab')==='web') web(); if(b.getAttribute('data-tab')==='turnover') turnover(); }); });
 
 /* ---- website bookings ---- */
 var WST={paid:'Paid',pending_payment:'Waiting to pay',payment_link:'Link sent',refund_due:'Refund due (not confirmed)'};
@@ -138,6 +138,24 @@ $('[data-new]').addEventListener('submit',function(e){
 });
 $('[data-new-out]').addEventListener('click',function(e){ var c=e.target.closest('[data-copy2]'); if(!c) return; var t=c.getAttribute('data-copy2');
   (navigator.clipboard?navigator.clipboard.writeText(t):Promise.reject()).then(function(){c.textContent='Copied';},function(){window.prompt('Copy the link:',t);}); });
+
+/* ---- turnover comparison ---- */
+var turnoverBlob='';
+var TURN_COUNTS=[['keys_remotes','Keys & remotes'],['plates_glasses','Plates, bowls, mugs & glasses'],['cutlery','Cutlery'],['bath_towels','Bath towels'],['hand_towels','Hand towels']];
+function turnover(){ var host=$('[data-turnover]'); host.innerHTML='<div class="card">Loading turnover checks…</div>';
+  api('GET','?action=turnover').then(function(j){ if(!j.stays.length){host.innerHTML='<div class="card">No turnover checks yet.</div>';return;} host.innerHTML=j.stays.map(renderStay).join(''); },function(e){ if(e!=='auth') host.innerHTML='<div class="card err">Could not load turnover checks.</div>'; }); }
+function nTick(c){ return Object.keys(c||{}).filter(function(k){return c[k]===true;}).length; }
+function statusStay(s){ if(s.before&&s.after&&(s.count_diffs.length||s.regressed_items.length||s.before.notes||s.after.notes||s.before.has_photo||s.after.has_photo))return'Flagged differences';if(s.before&&s.after)return'Ready to review';if(s.before)return'Awaiting after check-out';return'Awaiting before arrival'; }
+function renderSide(r,title){ if(!r)return'<section class="turn-side"><h4>'+title+'</h4><p class="small">No check submitted yet.</p></section>';
+ var counts='<div class="turn-counts">'+TURN_COUNTS.map(function(c){return'<span>'+esc(c[1])+': <b>'+esc(r.counts&&r.counts[c[0]]!=null?r.counts[c[0]]:0)+'</b></span>';}).join('')+'</div>';
+ return'<section class="turn-side"><h4>'+title+'</h4><p><b>Checked by:</b> '+esc(r.checked_by)+'</p><p><b>Checked:</b> '+esc(when(r.created_at))+'</p><p><b>Checklist:</b> '+nTick(r.checklist)+'/31</p>'+counts+'<p><b>60-second video:</b> '+(r.video_sent?'Sent':'Not sent')+'</p><p><b>Notes:</b> '+esc(r.notes||'None')+'</p>'+(r.has_photo?'<button type="button" class="btn line" data-turn-photo="'+Number(r.id)+'">View damage photo</button>':'')+'</section>'; }
+function renderStay(s){ var flagged=!!(s.count_diffs.length||s.regressed_items.length||(s.before&&s.before.notes)||(s.after&&s.after.notes)||(s.before&&s.before.has_photo)||(s.after&&s.after.has_photo));
+ var diff='';if(flagged){var bits=[];s.count_diffs.forEach(function(d){bits.push(esc(d.label)+': '+esc(d.before)+' → '+esc(d.after)+' ('+(d.diff>0?'+':'')+esc(d.diff)+')');});s.regressed_items.forEach(function(i){bits.push('Unchecked after check-out: '+esc(i.label));});[s.before,s.after].forEach(function(r){if(r&&r.notes)bits.push('Notes attached: '+esc(r.notes));if(r&&r.has_photo)bits.push('Damage photo attached');});diff='<div class="diff"><b>Deposit review</b><ul>'+bits.map(function(x){return'<li>'+x+'</li>';}).join('')+'</ul></div>';}
+ return'<article class="card"><div class="top"><div><h3>'+esc(s.guest_name)+'</h3><p>'+esc(s.stay_dates)+' · '+esc(s.rooms_booked)+'</p></div><span class="turn-status">'+statusStay(s)+'</span></div>'+diff+'<div class="turn-grid">'+renderSide(s.before,'Before arrival')+renderSide(s.after,'After check-out')+'</div></article>'; }
+function closeTurnModal(){var modal=$('[data-turn-modal]');if(!modal)return;modal.classList.remove('open');setTimeout(function(){if(modal.parentNode)modal.parentNode.removeChild(modal);if(turnoverBlob){URL.revokeObjectURL(turnoverBlob);turnoverBlob='';}},210);document.removeEventListener('keydown',turnEsc);}
+function turnEsc(e){if(e.key==='Escape')closeTurnModal();}
+function viewTurnPhoto(id){fetch('/api/admin/?action=turnover_photo&id='+encodeURIComponent(id),{headers:{'x-admin-key':pw}}).then(function(r){if(r.status===401){lock('Wrong password.');throw'auth';}if(!r.ok)throw 0;return r.blob();}).then(function(blob){turnoverBlob=URL.createObjectURL(blob);var modal=document.createElement('div');modal.className='turn-modal';modal.setAttribute('data-turn-modal','');modal.innerHTML='<div class="turn-dialog" role="dialog" aria-modal="true" aria-label="Turnover damage photo"><button type="button" class="btn line turn-close">Close</button><img src="'+turnoverBlob+'" alt="Turnover damage or missing item"></div>';document.querySelector('.ad').appendChild(modal);requestAnimationFrame(function(){modal.classList.add('open');});modal.addEventListener('click',function(e){if(e.target===modal)closeTurnModal();});$('.turn-close',modal).addEventListener('click',closeTurnModal);document.addEventListener('keydown',turnEsc);},function(e){if(e!=='auth')alert('Could not load the turnover photo.');});}
+$('[data-turnover]').addEventListener('click',function(e){var b=e.target.closest('[data-turn-photo]');if(b)viewTurnPhoto(Number(b.dataset.turnPhoto));});
 
 if(pw) open();
 })();

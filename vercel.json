@@ -12,7 +12,7 @@
       ]
     },
     {
-      "source": "/(api|admin)/(.*)",
+      "source": "/(api|admin|turnover)/(.*)",
       "headers": [
         {
           "key": "X-Robots-Tag",
