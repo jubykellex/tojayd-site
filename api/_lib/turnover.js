@@ -37,17 +37,19 @@ function stayKey(guestName, checkIn, checkOut, stayDates) {
   return [guestName, checkIn, checkOut, stayDates].map(x=>String(x||'').trim().toLocaleLowerCase('en-GB').replace(/\s+/g,' ')).join('|');
 }
 function validISODate(v) { if (!isDate(v)) return false; const d=new Date(v+'T00:00:00Z'); return !Number.isNaN(d.getTime()) && d.toISOString().slice(0,10)===v; }
+function formatStayDates(a,b) { const fmt=v=>new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'}).format(new Date(v+'T00:00:00Z'));const x=fmt(a),y=fmt(b);return a.slice(0,4)===b.slice(0,4)?x.replace(/ \d{4}$/,'')+' – '+y:x+' – '+y; }
 function validateSubmission(body) {
   const errors=[]; const b=body||{};
   if (!['before_arrival','after_checkout'].includes(b.checkType)) errors.push('check_type');
   if (typeof b.guestName!=='string'||!b.guestName.trim()||b.guestName.length>120) errors.push('guest_name');
   if (!validISODate(b.checkIn)||!validISODate(b.checkOut)||b.checkOut<b.checkIn) errors.push('stay_dates');
+  if (validISODate(b.checkIn)&&validISODate(b.checkOut)&&b.checkOut>=b.checkIn&&(typeof b.stayDates!=='string'||b.stayDates!==formatStayDates(b.checkIn,b.checkOut))) errors.push('stay_dates_display');
   if (!['1','2','3','Entire home'].includes(b.roomsBooked)) errors.push('rooms_booked');
   if (typeof b.checkedBy!=='string'||!b.checkedBy.trim()||b.checkedBy.length>120) errors.push('checked_by');
   if (!b.checklist||typeof b.checklist!=='object'||Array.isArray(b.checklist)) errors.push('checklist');
   else if (Object.keys(b.checklist).some(k=>!CHECKS.some(c=>c.key===k)) || CHECKS.some(c=>typeof b.checklist[c.key]!=='boolean')) errors.push('checklist');
   if (!b.counts||typeof b.counts!=='object'||Array.isArray(b.counts)) errors.push('counts');
-  else if (Object.keys(b.counts).some(k=>!COUNTS.some(c=>c.key===k)) || COUNTS.some(c=>!Number.isInteger(Number(b.counts[c.key]))||Number(b.counts[c.key])<0||Number(b.counts[c.key])>99)) errors.push('counts');
+  else if (Object.keys(b.counts).some(k=>!COUNTS.some(c=>c.key===k)) || COUNTS.some(c=>typeof b.counts[c.key]!=='number'||!Number.isInteger(b.counts[c.key])||b.counts[c.key]<0||b.counts[c.key]>99)) errors.push('counts');
   if (typeof b.notes!=='string'||b.notes.length>3000) errors.push('notes');
   if (typeof b.videoSent!=='boolean') errors.push('video_sent');
   let photo=null;
@@ -59,7 +61,7 @@ function validateSubmission(body) {
     if (p.dataB64 && !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(p.dataB64)) errors.push('photo_data');
     if (!errors.some(e=>e.startsWith('photo'))) photo={mime:p.mime,name:String(p.name||'turnover-photo').slice(0,160),size:buf.length,dataB64:p.dataB64};
   }
-  return errors.length?{ok:false,errors}:{ok:true,value:{guestName:b.guestName.trim(),checkIn:b.checkIn,checkOut:b.checkOut,stayDates:String(b.stayDates||'').slice(0,80),roomsBooked:b.roomsBooked,checkType:b.checkType,checkedBy:b.checkedBy.trim(),checklist:b.checklist,counts:Object.fromEntries(COUNTS.map(c=>[c.key,Number(b.counts[c.key])])),notes:b.notes.trim(),videoSent:b.videoSent,photo}};
+  return errors.length?{ok:false,errors}:{ok:true,value:{guestName:b.guestName.trim(),checkIn:b.checkIn,checkOut:b.checkOut,stayDates:b.stayDates,roomsBooked:b.roomsBooked,checkType:b.checkType,checkedBy:b.checkedBy.trim(),checklist:b.checklist,counts:Object.fromEntries(COUNTS.map(c=>[c.key,b.counts[c.key]])),notes:b.notes.trim(),videoSent:b.videoSent,photo}};
 }
 function groupAndDiffChecks(rows) {
   const groups=new Map();
