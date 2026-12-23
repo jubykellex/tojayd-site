@@ -56,6 +56,8 @@ body{background:var(--ivory)}
 .ad .pw-alt summary{cursor:pointer;font-weight:600;font-size:.9375rem;min-height:32px;display:flex;align-items:center}
 .ad .tabs .tab-link{align-self:center;font:600 .9375rem var(--sans);color:var(--ink-3);text-decoration:underline;text-underline-offset:3px}
 .ad [data-magic-send][disabled]{opacity:.6;cursor:progress}
+.ad .team-acts{display:flex;flex-wrap:wrap;gap:var(--s2)}.ad .team-acts button{min-height:40px;padding:6px 12px;font-size:.85rem}
+.ad [data-owner-only][hidden]{display:none}
 @media (max-width:640px){.ad .hide-sm{display:none}.ad .kv{grid-template-columns:1fr}.ad .kv dt{margin-top:var(--s2)}}
 </style>
 </head>
@@ -64,25 +66,43 @@ body{background:var(--ivory)}
  <div class="top"><img src="/logo/lockup-plum.png" alt="TOJAYD" width="509" height="112"><span class="small" data-who></span></div>
 
  <section data-login>
-  <h1>Guest registrations</h1>
-  <p class="small">Owner access only.</p>
-  <div class="card" style="max-width:420px" data-magic-card>
-   <button class="btn" type="button" data-magic-send style="width:100%;min-height:48px">Send sign-in link to tojaydlagos@gmail.com</button>
-   <p class="small" data-magic-out role="status" aria-live="polite" style="margin:var(--s3) 0 0">The link arrives in the Tojayd inbox and works for 15 minutes.</p>
+  <h1>Staff Portal</h1>
+  <p class="small">Sign in with your email and password.</p>
+  <form class="card" data-login-form style="max-width:420px" autocomplete="on">
+   <label class="fld"><span>Email</span><input type="email" name="email" autocomplete="username" autocapitalize="none" spellcheck="false" inputmode="email" required></label>
+   <label class="fld"><span>Password</span><input type="password" name="password" autocomplete="current-password" required></label>
+   <button class="btn" type="submit" style="width:100%;min-height:48px">Sign in</button>
+   <p class="err" data-login-err role="alert" hidden></p>
+  </form>
+  <div style="max-width:420px">
+   <button class="btn line" type="button" data-owner-setup style="width:100%;min-height:44px">First time or forgot password? Email owner setup link</button>
+   <p class="small" data-owner-setup-out role="status" aria-live="polite" style="margin:var(--s2) 0 0"></p>
+   <details class="small" style="margin-top:var(--s3)" data-emergency>
+    <summary style="cursor:pointer">Owner emergency password</summary>
+    <form data-emergency-form style="margin-top:var(--s3)">
+     <label class="fld"><span>Emergency password</span><input type="password" name="pw" autocomplete="off" required></label>
+     <button class="btn line" type="submit">Open</button>
+    </form>
+   </details>
   </div>
-  <details class="card pw-alt" style="max-width:420px" data-pw-alt>
-   <summary>Or sign in with password</summary>
-   <form data-login-form style="margin-top:var(--s4)">
-    <label class="fld"><span>Password</span><input type="password" name="pw" autocomplete="current-password" required></label>
-    <button class="btn line" type="submit">Open</button>
-    <p class="err" data-login-err hidden></p>
-   </form>
-  </details>
   <p class="small"><a href="/turnover/">Turnover checklist</a></p>
  </section>
 
+ <section data-setup hidden>
+  <h1>Set your portal password</h1>
+  <p class="small" data-setup-who>Choose a password of at least 8 characters.</p>
+  <form class="card" data-setup-form style="max-width:420px">
+   <input type="email" name="username" autocomplete="username" data-setup-email hidden>
+   <label class="fld"><span>New password</span><input type="password" name="password" autocomplete="new-password" minlength="8" required></label>
+   <label class="fld"><span>Confirm password</span><input type="password" name="confirm" autocomplete="new-password" minlength="8" required></label>
+   <button class="btn" type="submit" style="width:100%;min-height:48px">Save password and sign in</button>
+   <p class="err" data-setup-err role="alert" hidden></p>
+  </form>
+  <p class="small" data-setup-back hidden><a href="/admin/">Back to sign in</a></p>
+ </section>
+
  <section data-app hidden>
-  <div class="tabs" role="group" aria-label="View"><button type="button" data-tab="list" aria-pressed="true">Guest registrations</button><button type="button" data-tab="turnover" aria-pressed="false">Turnover checks</button><button type="button" data-tab="new" aria-pressed="false">New booking link</button><button type="button" data-tab="web" aria-pressed="false">Website bookings</button><a class="tab-link" href="/turnover/" style="margin-left:auto">Turnover checklist</a><button type="button" data-logout>Lock</button></div>
+  <div class="tabs" role="group" aria-label="View"><button type="button" data-tab="list" aria-pressed="true">Guest registrations</button><button type="button" data-tab="turnover" aria-pressed="false">Turnover checks</button><button type="button" data-tab="new" aria-pressed="false">New booking link</button><button type="button" data-tab="web" aria-pressed="false">Website bookings</button><button type="button" data-tab="team" data-owner-only aria-pressed="false">Team</button><a class="tab-link" href="/turnover/" style="margin-left:auto">Turnover checklist</a><button type="button" data-logout>Lock</button></div>
 
   <div data-view="list">
    <h2>Registrations</h2>
@@ -140,6 +160,22 @@ body{background:var(--ivory)}
     <p class="err" data-new-err hidden></p>
    </form>
    <div data-new-out></div>
+  </div>
+  <div data-view="team" hidden>
+   <h2>Team</h2>
+   <p class="small">Each person signs in with their own email and password. Use "Copy setup link" to send someone a one-time link on WhatsApp. The link lets them choose their password and works for 7 days.</p>
+   <div class="card" style="padding:var(--s3) var(--s5);overflow-x:auto"><table><thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Status</th><th class="hide-sm">Last sign-in</th><th>Actions</th></tr></thead><tbody data-team><tr><td colspan="6">Loading…</td></tr></tbody></table></div>
+   <div class="card" data-setup-link hidden><p class="small" style="margin:0 0 var(--s2)" data-setup-link-who></p><p class="link" data-setup-link-url></p><div class="acts"><button class="btn" type="button" data-copy-setup>Copy setup link</button></div></div>
+   <h3 style="margin-top:var(--s6)">Add staff member</h3>
+   <form class="card" data-team-add>
+    <div class="grid">
+     <label class="fld"><span>Name</span><input name="name" required></label>
+     <label class="fld"><span>Email</span><input type="email" name="email" required></label>
+     <label class="fld"><span>Role</span><select name="role"><option value="staff">Staff</option><option value="ops">Operations</option></select></label>
+    </div>
+    <button class="btn" type="submit">Add and create setup link</button>
+    <p class="err" data-team-err hidden></p>
+   </form>
   </div>
  </section>
 </main>

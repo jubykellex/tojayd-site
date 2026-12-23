@@ -4,8 +4,8 @@
 var $=function(s,r){return (r||document).querySelector(s)}, $$=function(s,r){return Array.prototype.slice.call((r||document).querySelectorAll(s))};
 var esc=function(t){return String(t==null?'':t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');};
 var KEY='tojayd_admin', EXP='tojayd_admin_exp', pw=sessionStorage.getItem(KEY)||'', blobUrls=[];
-// An email sign-in session key (starts ms.) lasts 12 hours.
-if(pw.indexOf('ms.')===0 && Number(sessionStorage.getItem(EXP)||0)<Date.now()){ sessionStorage.removeItem(KEY); sessionStorage.removeItem(EXP); pw=''; }
+// A signed-in session key (ps. account session, or older ms. link session) expires after 12 hours.
+if((pw.indexOf('ps.')===0||pw.indexOf('ms.')===0) && Number(sessionStorage.getItem(EXP)||0)<Date.now()){ sessionStorage.removeItem(KEY); sessionStorage.removeItem(EXP); pw=''; }
 var STAY={entire:'Entire home',three:'3 bedrooms',two:'2 bedrooms',master:'Master suite'};
 var LABEL={photo_id:'Photo ID',passport:'Passport photo page',visa:'Visa or permit',selfie:'Selfie',employment:'Company letter',other:'Other'};
 var STATUS={sent:'Waiting for guest',submitted:'Signed by guest',verified:'Countersigned',cancelled:'Cancelled'};
@@ -13,7 +13,7 @@ var OWNER='Oluwafunke Aderinde';
 
 function api(method,query,body){
   return fetch('/api/admin/'+(query||''),{method:method,headers:Object.assign({'x-admin-key':pw},body?{'Content-Type':'application/json'}:{}),body:body?JSON.stringify(body):undefined})
-    .then(function(r){ if(r.status===401){ lock('Wrong password.'); throw 'auth'; }
+    .then(function(r){ if(r.status===401){ lock('Your session has ended. Please sign in again.'); throw 'auth'; }
       return r.json().catch(function(){return {};}).then(function(j){ if(!r.ok) throw (j.error||'http_'+r.status); return j; }); });
 }
 function day(iso){ if(!iso) return ''; return new Date(String(iso).slice(0,10)+'T00:00:00Z').toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'}); }
@@ -21,18 +21,61 @@ function when(t){ return t?new Date(t).toLocaleString('en-GB',{day:'numeric',mon
 function linkFor(token){ return location.origin+'/guest-details/?b='+token; }
 
 /* ---- login ---- */
-function lock(msg){ pw=''; sessionStorage.removeItem(KEY); sessionStorage.removeItem(EXP); $('[data-app]').hidden=true; $('[data-login]').hidden=false;
+var me=null;
+function portal(body,auth){ return fetch('/api/portal-login/',{method:'POST',headers:Object.assign({'Content-Type':'application/json'},auth?{'x-admin-key':pw}:{}),body:JSON.stringify(body)})
+  .then(function(r){ return r.json().catch(function(){return {};}).then(function(j){ return {s:r.status,j:j}; }); }); }
+function show(sel){ ['[data-login]','[data-setup]','[data-app]'].forEach(function(x){ $(x).hidden = x!==sel; }); }
+function lock(msg){ pw=''; me=null; sessionStorage.removeItem(KEY); sessionStorage.removeItem(EXP); show('[data-login]'); $('[data-who]').textContent='';
   var e=$('[data-login-err]'); e.hidden=!msg; e.textContent=msg||''; }
-$('[data-login-form]').addEventListener('submit',function(e){ e.preventDefault(); pw=this.elements.pw.value; this.elements.pw.value=''; open(); });
+function saveSession(j){ pw=j.session; sessionStorage.setItem(KEY,pw); sessionStorage.setItem(EXP,String(j.expires_at||0)); }
+$('[data-login-form]').addEventListener('submit',function(e){ e.preventDefault(); var f=this, btn=$('button[type=submit]',f); btn.disabled=true;
+  var err=$('[data-login-err]'); err.hidden=true;
+  portal({action:'login',email:f.elements.email.value,password:f.elements.password.value}).then(function(x){ btn.disabled=false;
+    if(x.s===200&&x.j.session){ f.elements.password.value=''; saveSession(x.j); open(); return; }
+    if(x.s===429){ lock('Too many attempts. Please wait a few minutes and try again.'); return; }
+    if(x.j.error==='password_not_set'){ lock('No password has been set for this account yet. Use the setup link you were sent, or ask Jubril for one.'); return; }
+    if(x.s===401){ lock('Wrong email or password.'); return; }
+    lock('Could not sign in just now. Try again.'); },function(){ btn.disabled=false; lock('Could not connect. Try again.'); }); });
+$('[data-emergency-form]').addEventListener('submit',function(e){ e.preventDefault(); pw=this.elements.pw.value; this.elements.pw.value=''; open(); });
 $('[data-logout]').addEventListener('click',function(){ lock(); });
-function open(){ api('GET','?action=list').then(function(j){ sessionStorage.setItem(KEY,pw); $('[data-login]').hidden=true; $('[data-app]').hidden=false; rows(j.invites); },
-  function(e){ if(e==='admin_not_configured'||e==='not_configured') lock('The admin password or database is not set up on Vercel yet.'); else if(e!=='auth') lock('Could not connect. Try again.'); }); }
+function loadMe(){ return portal({action:'me'},true).then(function(x){ me=(x.s===200&&x.j.user)||null;
+  $('[data-who]').textContent = me ? 'Signed in as '+me.name : '';
+  $$('[data-owner-only]').forEach(function(el){ el.hidden = !(me && me.role==='owner'); }); }); }
+function open(){ api('GET','?action=list').then(function(j){ sessionStorage.setItem(KEY,pw); show('[data-app]'); rows(j.invites); loadMe(); },
+  function(e){ if(e==='admin_not_configured'||e==='not_configured') lock('The portal is not set up on Vercel yet.'); else if(e==='auth') lock('Your session has ended. Please sign in again.'); else lock('Could not connect. Try again.'); }); }
+
+/* ---- owner setup link by email ---- */
+$('[data-owner-setup]').addEventListener('click',function(){ var btn=this, o=$('[data-owner-setup-out]'); btn.disabled=true; o.classList.remove('err'); o.textContent='Sending the setup link…';
+  portal({action:'request_owner_setup'}).then(function(x){
+    if(x.s===200&&x.j.ok){ o.textContent='Sent. The 30-minute setup link is in '+(x.j.sent_to||'the owner inbox')+'. Open it to choose your password.'; return; }
+    btn.disabled=false; o.classList.add('err');
+    if(x.s===429){ var m=Math.max(1,Math.ceil((x.j.retry_after||60)/60)); o.textContent='A setup link was sent recently. Check the inbox, or wait about '+m+' minute'+(m>1?'s':'')+' and try again.'; return; }
+    o.textContent='The setup email could not be sent just now. Try again later, or use the owner emergency password.';
+  },function(){ btn.disabled=false; o.classList.add('err'); o.textContent='Could not connect. Try again.'; }); });
+
+/* ---- set password from a setup link ---- */
+var setupToken='';
+function setupError(msg){ var e=$('[data-setup-err]'); e.hidden=!msg; e.textContent=msg||''; }
+function startSetup(token){ setupToken=token; show('[data-setup]');
+  portal({action:'setup_info',token:token}).then(function(x){
+    if(x.s===200&&x.j.ok){ $('[data-setup-who]').textContent='For '+x.j.name+' ('+x.j.email+'). Choose a password of at least 8 characters.'; $('[data-setup-email]').value=x.j.email; return; }
+    $('[data-setup-form]').hidden=true; $('[data-setup-back]').hidden=false; $('[data-setup-who]').textContent='This setup link has expired or has already been used. Ask for a new one.';
+  },function(){ setupError('Could not connect. Try again.'); }); }
+$('[data-setup-form]').addEventListener('submit',function(e){ e.preventDefault(); var f=this, p1=f.elements.password.value, p2=f.elements.confirm.value;
+  if(p1.length<8){ setupError('Use at least 8 characters.'); return; }
+  if(p1!==p2){ setupError('The two passwords do not match.'); return; }
+  setupError(''); var btn=$('button[type=submit]',f); btn.disabled=true;
+  portal({action:'complete_setup',token:setupToken,password:p1}).then(function(x){ btn.disabled=false;
+    if(x.s===200&&x.j.session){ f.reset(); setupToken=''; try{ history.replaceState(null,'',location.pathname); }catch(e){} saveSession(x.j); open(); return; }
+    if(x.j.error==='password_too_short'){ setupError('Use at least 8 characters.'); return; }
+    if(x.s===401){ f.hidden=true; $('[data-setup-back]').hidden=false; setupError('This setup link has expired or has already been used. Ask for a new one.'); return; }
+    setupError('Could not save the password. Try again.'); },function(){ btn.disabled=false; setupError('Could not connect. Try again.'); }); });
 
 /* ---- tabs ---- */
 $$('[data-tab]').forEach(function(b){ b.addEventListener('click',function(){
   $$('[data-tab]').forEach(function(x){x.setAttribute('aria-pressed',String(x===b));});
   $$('[data-view]').forEach(function(v){v.hidden=v.getAttribute('data-view')!==b.getAttribute('data-tab');});
-  if(b.getAttribute('data-tab')==='list') refresh(); if(b.getAttribute('data-tab')==='web') web(); if(b.getAttribute('data-tab')==='turnover') turnover(); }); });
+  if(b.getAttribute('data-tab')==='list') refresh(); if(b.getAttribute('data-tab')==='web') web(); if(b.getAttribute('data-tab')==='turnover') turnover(); if(b.getAttribute('data-tab')==='team') team(); }); });
 
 /* ---- website bookings ---- */
 var WST={paid:'Paid',pending_payment:'Waiting to pay',payment_link:'Link sent',refund_due:'Refund due (not confirmed)'};
@@ -156,36 +199,42 @@ function renderStay(s){ var flagged=!!(s.count_diffs.length||s.regressed_items.l
  return'<article class="card"><div class="top"><div><h3>'+esc(s.guest_name)+'</h3><p>'+esc(s.stay_dates)+' · '+esc(s.rooms_booked)+'</p></div><span class="turn-status">'+statusStay(s)+'</span></div>'+diff+'<div class="turn-grid">'+renderSide(s.before,'Before arrival')+renderSide(s.after,'After check-out')+'</div></article>'; }
 function closeTurnModal(){var modal=$('[data-turn-modal]');if(!modal)return;modal.classList.remove('open');setTimeout(function(){if(modal.parentNode)modal.parentNode.removeChild(modal);if(turnoverBlob){URL.revokeObjectURL(turnoverBlob);turnoverBlob='';}},210);document.removeEventListener('keydown',turnEsc);}
 function turnEsc(e){if(e.key==='Escape')closeTurnModal();}
-function viewTurnPhoto(id){fetch('/api/admin/?action=turnover_photo&id='+encodeURIComponent(id),{headers:{'x-admin-key':pw}}).then(function(r){if(r.status===401){lock('Wrong password.');throw'auth';}if(!r.ok)throw 0;return r.blob();}).then(function(blob){turnoverBlob=URL.createObjectURL(blob);var modal=document.createElement('div');modal.className='turn-modal';modal.setAttribute('data-turn-modal','');modal.innerHTML='<div class="turn-dialog" role="dialog" aria-modal="true" aria-label="Turnover damage photo"><button type="button" class="btn line turn-close">Close</button><img src="'+turnoverBlob+'" alt="Turnover damage or missing item"></div>';document.querySelector('.ad').appendChild(modal);requestAnimationFrame(function(){modal.classList.add('open');});modal.addEventListener('click',function(e){if(e.target===modal)closeTurnModal();});$('.turn-close',modal).addEventListener('click',closeTurnModal);document.addEventListener('keydown',turnEsc);},function(e){if(e!=='auth')alert('Could not load the turnover photo.');});}
+function viewTurnPhoto(id){fetch('/api/admin/?action=turnover_photo&id='+encodeURIComponent(id),{headers:{'x-admin-key':pw}}).then(function(r){if(r.status===401){lock('Your session has ended. Please sign in again.');throw'auth';}if(!r.ok)throw 0;return r.blob();}).then(function(blob){turnoverBlob=URL.createObjectURL(blob);var modal=document.createElement('div');modal.className='turn-modal';modal.setAttribute('data-turn-modal','');modal.innerHTML='<div class="turn-dialog" role="dialog" aria-modal="true" aria-label="Turnover damage photo"><button type="button" class="btn line turn-close">Close</button><img src="'+turnoverBlob+'" alt="Turnover damage or missing item"></div>';document.querySelector('.ad').appendChild(modal);requestAnimationFrame(function(){modal.classList.add('open');});modal.addEventListener('click',function(e){if(e.target===modal)closeTurnModal();});$('.turn-close',modal).addEventListener('click',closeTurnModal);document.addEventListener('keydown',turnEsc);},function(e){if(e!=='auth')alert('Could not load the turnover photo.');});}
 $('[data-turnover]').addEventListener('click',function(e){var b=e.target.closest('[data-turn-photo]');if(b)viewTurnPhoto(Number(b.dataset.turnPhoto));});
 
-/* ---- email sign-in link ---- */
-function magicOut(msg,isErr){ var o=$('[data-magic-out]'); o.textContent=msg; o.classList.toggle('err',!!isErr); }
-$('[data-magic-send]').addEventListener('click',function(){
-  var b=this; b.disabled=true; magicOut('Sending the sign-in link…');
-  fetch('/api/portal-login/',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'})
-    .then(function(r){ return r.json().catch(function(){return {};}).then(function(j){ return {s:r.status,j:j}; }); })
-    .then(function(x){
-      if(x.s===200&&x.j.ok){ magicOut('Sent. Open the Tojayd inbox (tojaydlagos@gmail.com) and tap "Open the portal". The link works for 15 minutes.'); return; }
-      b.disabled=false;
-      if(x.s===429){ var m=Math.max(1,Math.ceil((x.j.retry_after||60)/60)); magicOut('A link was sent recently. Please wait about '+m+' minute'+(m>1?'s':'')+' and check the inbox, or sign in with the password.',true); return; }
-      if(x.j.error==='email_not_configured'||x.j.error==='admin_not_configured'){ magicOut('Email sign-in is not set up yet. Please sign in with the password.',true); return; }
-      if(x.j.error==='email_failed'){ magicOut('The email could not be sent just now. Try again, or sign in with the password.',true); return; }
-      magicOut('Could not send the link. Try again, or sign in with the password.',true);
-    },function(){ b.disabled=false; magicOut('Could not connect. Try again, or sign in with the password.',true); });
-});
-function linkFailed(msg){ magicOut(msg,true); try{ history.replaceState(null,'',location.pathname); }catch(e){} }
+/* ---- team (owner only) ---- */
+var ROLE={owner:'Owner',ops:'Operations',staff:'Staff'};
+function team(){ return portal({action:'team_list'},true).then(function(x){ var tb=$('[data-team]');
+  if(x.s!==200){ tb.innerHTML='<tr><td colspan="6">Could not load the team.</td></tr>'; return; }
+  tb.innerHTML=x.j.users.map(function(u){ var owner=u.role==='owner';
+    return '<tr data-uid="'+u.id+'"><td>'+esc(u.name)+'</td><td>'+esc(u.email)+'</td><td>'+esc(ROLE[u.role]||u.role)+'</td><td>'+(u.active?(u.has_password?'Active':'Password not set yet'):'Switched off')+'</td><td class="hide-sm">'+esc(u.last_login_at?when(u.last_login_at):'Never')+'</td><td><div class="team-acts">'+
+      (u.active?'<button type="button" class="btn line" data-team-link="'+u.id+'" data-name="'+esc(u.name)+'">'+(u.has_password?'Copy reset link':'Copy setup link')+'</button>':'')+
+      (owner?'':'<button type="button" class="btn line" data-team-active="'+u.id+'" data-to="'+(u.active?'0':'1')+'">'+(u.active?'Switch off':'Switch on')+'</button>')+'</div></td></tr>'; }).join('');
+}); }
+function showSetupLink(name,url){ var box=$('[data-setup-link]'); box.hidden=false; $('[data-setup-link-who]').textContent='One-time setup link for '+name+'. It works for 7 days. Send it on WhatsApp; do not share it anywhere else.';
+  $('[data-setup-link-url]').textContent=url; var c=$('[data-copy-setup]'); c.textContent='Copy setup link';
+  c.onclick=function(){ if(navigator.clipboard) navigator.clipboard.writeText(url).then(function(){ c.textContent='Copied'; },function(){ c.textContent='Press and hold the link to copy'; }); };
+  if(navigator.clipboard) navigator.clipboard.writeText(url).then(function(){ c.textContent='Copied'; },function(){});
+  box.scrollIntoView({behavior:'smooth',block:'nearest'}); }
+$('[data-team]').addEventListener('click',function(e){ var b=e.target.closest('button'); if(!b) return;
+  if(b.dataset.teamLink){ b.disabled=true; portal({action:'team_setup_link',id:Number(b.dataset.teamLink)},true).then(function(x){ b.disabled=false; if(x.s===200) showSetupLink(b.dataset.name,x.j.setup_url); else alert('Could not create the setup link.'); }); }
+  if(b.dataset.teamActive){ var to=b.dataset.to==='1'; if(!to && !confirm('Switch off this account? They will not be able to sign in.')) return;
+    portal({action:'team_set_active',id:Number(b.dataset.teamActive),active:to},true).then(function(){ team(); }); } });
+$('[data-team-add]').addEventListener('submit',function(e){ e.preventDefault(); var f=this, err=$('[data-team-err]'); err.hidden=true;
+  portal({action:'team_add',name:f.elements.name.value,email:f.elements.email.value,role:f.elements.role.value},true).then(function(x){
+    if(x.s===200){ showSetupLink(x.j.user.name,x.j.setup_url); f.reset(); team(); return; }
+    err.hidden=false; err.textContent = x.j.error==='email_exists' ? 'That email already has an account.' : x.j.error==='bad_email' ? 'Enter a valid email address.' : 'Could not add this person.'; }); });
+
+/* ---- start ---- */
 (function(){
-  if(/[?&]ml_error=1/.test(location.search)){ linkFailed('That sign-in link has expired or is not valid. Send a new one below.'); return; }
-  var m=/[?&]ml=([^&#]+)/.exec(location.search);
-  if(m){
-    var token=''; try{ token=decodeURIComponent(m[1]); }catch(e){}
-    magicOut('Signing you in…');
+  var m=/[?&]setup=([^&#]+)/.exec(location.search);
+  if(m){ var t=''; try{ t=decodeURIComponent(m[1]); }catch(e){} startSetup(t); return; }
+  if(/[?&]ml=/.test(location.search)){
+    var mm=/[?&]ml=([^&#]+)/.exec(location.search), token=''; try{ token=decodeURIComponent(mm[1]); }catch(e){}
     fetch('/api/portal-login/?action=verify&format=json&token='+encodeURIComponent(token))
-      .then(function(r){ return r.json().catch(function(){return {};}).then(function(j){ if(!r.ok||!j.session) throw (j.error||'bad'); return j; }); })
-      .then(function(j){ pw=j.session; sessionStorage.setItem(KEY,pw); sessionStorage.setItem(EXP,String(j.expires_at||0));
-        try{ history.replaceState(null,'',location.pathname); }catch(e){} open(); },
-        function(e){ linkFailed(e==='link_invalid_or_expired'?'That sign-in link has expired or is not valid. Send a new one below.':'Could not use that sign-in link. Send a new one below.'); });
+      .then(function(r){ return r.json().catch(function(){return {};}).then(function(j){ if(!r.ok||!j.session) throw 0; return j; }); })
+      .then(function(j){ saveSession(j); try{ history.replaceState(null,'',location.pathname); }catch(e){} open(); },
+        function(){ lock('That sign-in link has expired. Please sign in with your email and password.'); try{ history.replaceState(null,'',location.pathname); }catch(e){} });
     return;
   }
   if(pw) open();

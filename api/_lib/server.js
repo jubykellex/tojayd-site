@@ -49,9 +49,24 @@ async function isAdmin(req) {
   if (want.length < 10) return false;
   const a = crypto.createHash('sha256').update(got).digest(), b = crypto.createHash('sha256').update(want).digest();
   const ok = crypto.timingSafeEqual(a, b);
-  if (ok) return true;
-  // Or a signed session key issued by an email sign-in link (api/portal-login.js).
-  if (got.startsWith('ms.') && require('./magic').checkSession(got)) return true;
+  if (ok) { req.portalUser = { role: 'owner', name: 'Owner (emergency password)', emergency: true }; return true; }
+  // Or a signed session for a portal account (email + password). The account must still be active.
+  if (got.startsWith('ps.')) {
+    const claims = require('./portal-auth').readUserSession(got);
+    if (claims) {
+      const q = db();
+      if (q) {
+        try {
+          const rows = await q('SELECT id, email, name, role, active FROM portal_users WHERE id = $1', [claims.uid]);
+          if (rows[0] && rows[0].active) { req.portalUser = rows[0]; return true; }
+        } catch (e) { console.error('portal session check failed'); }
+      }
+    }
+    await new Promise(r => setTimeout(r, 700));
+    return false;
+  }
+  // Or a signed session key issued by an older email sign-in link (api/portal-login.js).
+  if (got.startsWith('ms.') && require('./magic').checkSession(got)) { req.portalUser = { role: 'owner', name: 'Owner' }; return true; }
   await new Promise(r => setTimeout(r, 700)); // slow down guessing
   return false;
 }
