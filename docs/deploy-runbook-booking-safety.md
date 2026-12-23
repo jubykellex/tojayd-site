@@ -7,6 +7,7 @@ Plain steps, in order. **Every production step needs J's approval.** Nothing her
 - **`bookings_no_overlap` must exist before, or together with, the code deploy.** It is the database rule that stops two payments for the same nights both being confirmed.
 - The new code **checks for it at runtime** (a fail-closed guard). If the constraint is missing, or the check itself fails, then checkout and payment confirmation answer **503 `booking_unavailable`**: no hold is created, no payment is started, and a payment that arrives is **not** marked paid (Paystack retries the webhook). So deploying the code first does not double-book, but it **stops online booking** until the constraint exists. Merge only after step 2c.
 - The other migrations are backward compatible: the code copes if they are missing (see each file's header), but apply all of them before merging.
+- Phase 1 automation uses its own additive migration (`20261223_phase1_booking_automation.sql`). It adds the Beds24 sync log, scheduled message queue and nullable booking sync/deposit fields. It is safe to apply on a Neon branch for review; this runbook does not authorise production application.
 - Merging `fix/booking-safety` to `main` deploys to production automatically (Vercel). Do not merge until the steps below are done.
 
 ### Locking, and when to run it (N10) — run outside checkout peak times
@@ -67,10 +68,11 @@ Migrations are applied by hand. All are safe to run again.
    3. `2026-12-17_refund_alert_sent.sql`
    4. `2026-12-17b_alert_leases.sql` (**must come after** `booking_pay_refs` and `refund_alert_sent`)
    5. `2026-12-17c_confirmation_sent.sql` (marks every existing paid booking, including id 4, as already confirmed, so **nothing is re-sent**)
+   6. `20261223_phase1_booking_automation.sql` (additive Phase 1 queue and sync tables; staging or branch only until J separately approves production migration)
 4. **J approval required.** If any website booking was paid after step 3.5 and before the merge, run the catch-up statement from the header of `2026-12-17c_confirmation_sent.sql` once, immediately before merging (otherwise that guest could get a second confirmation email from the cron).
 5. **J approval required.** Only **then** merge PR #13 to `main`. Vercel deploys `main` automatically. `bookings_no_overlap` must exist before or together with this deploy; without it the new code answers 503 on checkout and confirmation.
 
-There are no new environment variables.
+Phase 1 environment variables and safe defaults are listed in `.env.example`. Beds24 runs in `dry_run` unless explicitly switched to `live`; guest messages remain in `draft` unless explicitly switched to `live`.
 
 ## 3. Post-deploy smoke checks
 
@@ -94,14 +96,26 @@ Use obviously fake data on the Paystack **test** key only if a preview is availa
 
 Each block is the content of the matching file in `db/rollbacks/`.
 
-### 4.1 `2026-12-17c_confirmation_sent`
+### 4.1 `20261223_phase1_booking_automation`
+
+```sql
+DROP TABLE IF EXISTS scheduled_guest_messages;
+DROP TABLE IF EXISTS beds24_sync_log;
+ALTER TABLE bookings DROP COLUMN IF EXISTS deposit_cleared_at;
+ALTER TABLE bookings DROP COLUMN IF EXISTS deposit_cleared;
+ALTER TABLE bookings DROP COLUMN IF EXISTS beds24_sync_state;
+ALTER TABLE bookings DROP COLUMN IF EXISTS beds24_synced_at;
+ALTER TABLE bookings DROP COLUMN IF EXISTS beds24_booking_id;
+```
+
+### 4.2 `2026-12-17c_confirmation_sent`
 
 ```sql
 ALTER TABLE bookings DROP COLUMN IF EXISTS confirmation_sent_at;
 ALTER TABLE bookings DROP COLUMN IF EXISTS confirmation_done_at;
 ```
 
-### 4.2 `2026-12-17b_alert_leases`
+### 4.3 `2026-12-17b_alert_leases`
 
 ```sql
 ALTER TABLE bookings DROP COLUMN IF EXISTS refund_alert_done_at;
@@ -114,25 +128,25 @@ END
 $$;
 ```
 
-### 4.3 `2026-12-17_refund_alert_sent`
+### 4.4 `2026-12-17_refund_alert_sent`
 
 ```sql
 ALTER TABLE bookings DROP COLUMN IF EXISTS refund_alert_sent_at;
 ```
 
-### 4.4 `2026-12-17b_guest_invites_unique_booking`
+### 4.5 `2026-12-17b_guest_invites_unique_booking`
 
 ```sql
 DROP INDEX IF EXISTS guest_invites_booking_unique;
 ```
 
-### 4.5 `2026-12-17_booking_pay_refs`
+### 4.6 `2026-12-17_booking_pay_refs`
 
 ```sql
 DROP TABLE IF EXISTS booking_pay_refs;
 ```
 
-### 4.6 `2026-12-17_bookings_no_overlap`
+### 4.7 `2026-12-17_bookings_no_overlap`
 
 ```sql
 ALTER TABLE bookings DROP CONSTRAINT IF EXISTS bookings_no_overlap;
