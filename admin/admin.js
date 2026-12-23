@@ -3,7 +3,9 @@
 'use strict';
 var $=function(s,r){return (r||document).querySelector(s)}, $$=function(s,r){return Array.prototype.slice.call((r||document).querySelectorAll(s))};
 var esc=function(t){return String(t==null?'':t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');};
-var KEY='tojayd_admin', pw=sessionStorage.getItem(KEY)||'', blobUrls=[];
+var KEY='tojayd_admin', EXP='tojayd_admin_exp', pw=sessionStorage.getItem(KEY)||'', blobUrls=[];
+// An email sign-in session key (starts ms.) lasts 12 hours.
+if(pw.indexOf('ms.')===0 && Number(sessionStorage.getItem(EXP)||0)<Date.now()){ sessionStorage.removeItem(KEY); sessionStorage.removeItem(EXP); pw=''; }
 var STAY={entire:'Entire home',three:'3 bedrooms',two:'2 bedrooms',master:'Master suite'};
 var LABEL={photo_id:'Photo ID',passport:'Passport photo page',visa:'Visa or permit',selfie:'Selfie',employment:'Company letter',other:'Other'};
 var STATUS={sent:'Waiting for guest',submitted:'Signed by guest',verified:'Countersigned',cancelled:'Cancelled'};
@@ -19,7 +21,7 @@ function when(t){ return t?new Date(t).toLocaleString('en-GB',{day:'numeric',mon
 function linkFor(token){ return location.origin+'/guest-details/?b='+token; }
 
 /* ---- login ---- */
-function lock(msg){ pw=''; sessionStorage.removeItem(KEY); $('[data-app]').hidden=true; $('[data-login]').hidden=false;
+function lock(msg){ pw=''; sessionStorage.removeItem(KEY); sessionStorage.removeItem(EXP); $('[data-app]').hidden=true; $('[data-login]').hidden=false;
   var e=$('[data-login-err]'); e.hidden=!msg; e.textContent=msg||''; }
 $('[data-login-form]').addEventListener('submit',function(e){ e.preventDefault(); pw=this.elements.pw.value; this.elements.pw.value=''; open(); });
 $('[data-logout]').addEventListener('click',function(){ lock(); });
@@ -157,5 +159,35 @@ function turnEsc(e){if(e.key==='Escape')closeTurnModal();}
 function viewTurnPhoto(id){fetch('/api/admin/?action=turnover_photo&id='+encodeURIComponent(id),{headers:{'x-admin-key':pw}}).then(function(r){if(r.status===401){lock('Wrong password.');throw'auth';}if(!r.ok)throw 0;return r.blob();}).then(function(blob){turnoverBlob=URL.createObjectURL(blob);var modal=document.createElement('div');modal.className='turn-modal';modal.setAttribute('data-turn-modal','');modal.innerHTML='<div class="turn-dialog" role="dialog" aria-modal="true" aria-label="Turnover damage photo"><button type="button" class="btn line turn-close">Close</button><img src="'+turnoverBlob+'" alt="Turnover damage or missing item"></div>';document.querySelector('.ad').appendChild(modal);requestAnimationFrame(function(){modal.classList.add('open');});modal.addEventListener('click',function(e){if(e.target===modal)closeTurnModal();});$('.turn-close',modal).addEventListener('click',closeTurnModal);document.addEventListener('keydown',turnEsc);},function(e){if(e!=='auth')alert('Could not load the turnover photo.');});}
 $('[data-turnover]').addEventListener('click',function(e){var b=e.target.closest('[data-turn-photo]');if(b)viewTurnPhoto(Number(b.dataset.turnPhoto));});
 
-if(pw) open();
+/* ---- email sign-in link ---- */
+function magicOut(msg,isErr){ var o=$('[data-magic-out]'); o.textContent=msg; o.classList.toggle('err',!!isErr); }
+$('[data-magic-send]').addEventListener('click',function(){
+  var b=this; b.disabled=true; magicOut('Sending the sign-in link…');
+  fetch('/api/portal-login/',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'})
+    .then(function(r){ return r.json().catch(function(){return {};}).then(function(j){ return {s:r.status,j:j}; }); })
+    .then(function(x){
+      if(x.s===200&&x.j.ok){ magicOut('Sent. Open the Tojayd inbox (tojaydlagos@gmail.com) and tap "Open the portal". The link works for 15 minutes.'); return; }
+      b.disabled=false;
+      if(x.s===429){ var m=Math.max(1,Math.ceil((x.j.retry_after||60)/60)); magicOut('A link was sent recently. Please wait about '+m+' minute'+(m>1?'s':'')+' and check the inbox, or sign in with the password.',true); return; }
+      if(x.j.error==='email_not_configured'||x.j.error==='admin_not_configured'){ magicOut('Email sign-in is not set up yet. Please sign in with the password.',true); return; }
+      if(x.j.error==='email_failed'){ magicOut('The email could not be sent just now. Try again, or sign in with the password.',true); return; }
+      magicOut('Could not send the link. Try again, or sign in with the password.',true);
+    },function(){ b.disabled=false; magicOut('Could not connect. Try again, or sign in with the password.',true); });
+});
+function linkFailed(msg){ magicOut(msg,true); try{ history.replaceState(null,'',location.pathname); }catch(e){} }
+(function(){
+  if(/[?&]ml_error=1/.test(location.search)){ linkFailed('That sign-in link has expired or is not valid. Send a new one below.'); return; }
+  var m=/[?&]ml=([^&#]+)/.exec(location.search);
+  if(m){
+    var token=''; try{ token=decodeURIComponent(m[1]); }catch(e){}
+    magicOut('Signing you in…');
+    fetch('/api/portal-login/?action=verify&format=json&token='+encodeURIComponent(token))
+      .then(function(r){ return r.json().catch(function(){return {};}).then(function(j){ if(!r.ok||!j.session) throw (j.error||'bad'); return j; }); })
+      .then(function(j){ pw=j.session; sessionStorage.setItem(KEY,pw); sessionStorage.setItem(EXP,String(j.expires_at||0));
+        try{ history.replaceState(null,'',location.pathname); }catch(e){} open(); },
+        function(e){ linkFailed(e==='link_invalid_or_expired'?'That sign-in link has expired or is not valid. Send a new one below.':'Could not use that sign-in link. Send a new one below.'); });
+    return;
+  }
+  if(pw) open();
+})();
 })();

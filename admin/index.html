@@ -53,6 +53,9 @@ body{background:var(--ivory)}
 .ad .turn-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--s4)}.ad .turn-side{border:1px solid var(--line);border-radius:var(--r);padding:var(--s4);background:var(--ivory)}.ad .turn-side h4{font:600 1.15rem var(--serif);margin:0 0 var(--s3)}.ad .turn-side p{margin:var(--s2) 0}.ad .turn-status{display:inline-block;border-radius:99px;padding:6px 10px;background:var(--ivory-2);font-size:.75rem;font-weight:700}.ad .diff{border-left:4px solid var(--gold);padding:var(--s3) var(--s4);background:var(--ivory-2);margin:var(--s4) 0}.ad .turn-counts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px 14px;font-size:.83rem}.ad .turn-modal{position:fixed;inset:0;z-index:50;display:grid;place-items:center;padding:20px;background:rgba(20,18,20,.78);opacity:0;transition:opacity 200ms ease-out}.ad .turn-modal.open{opacity:1}.ad .turn-dialog{position:relative;max-width:min(100%,1000px);max-height:90vh;background:var(--ivory);padding:48px 18px 18px;border-radius:var(--r);transform:translateY(10px);transition:transform 200ms ease-out}.ad .turn-modal.open .turn-dialog{transform:translateY(0)}.ad .turn-dialog img{display:block;max-width:100%;max-height:calc(90vh - 70px);object-fit:contain}.ad .turn-close{position:absolute;right:10px;top:8px;min-height:44px;min-width:70px}
 @media(max-width:640px){.ad .turn-grid{grid-template-columns:1fr}.ad .turn-counts{grid-template-columns:1fr}}
 @media(prefers-reduced-motion:reduce){.ad .turn-modal,.ad .turn-dialog{transition:none}}
+.ad .pw-alt summary{cursor:pointer;font-weight:600;font-size:.9375rem;min-height:32px;display:flex;align-items:center}
+.ad .tabs .tab-link{align-self:center;font:600 .9375rem var(--sans);color:var(--ink-3);text-decoration:underline;text-underline-offset:3px}
+.ad [data-magic-send][disabled]{opacity:.6;cursor:progress}
 @media (max-width:640px){.ad .hide-sm{display:none}.ad .kv{grid-template-columns:1fr}.ad .kv dt{margin-top:var(--s2)}}
 </style>
 </head>
@@ -63,15 +66,23 @@ body{background:var(--ivory)}
  <section data-login>
   <h1>Guest registrations</h1>
   <p class="small">Owner access only.</p>
-  <form class="card" data-login-form style="max-width:420px">
-   <label class="fld"><span>Password</span><input type="password" name="pw" autocomplete="current-password" required></label>
-   <button class="btn" type="submit">Open</button>
-   <p class="err" data-login-err hidden></p>
-  </form>
+  <div class="card" style="max-width:420px" data-magic-card>
+   <button class="btn" type="button" data-magic-send style="width:100%;min-height:48px">Send sign-in link to tojaydlagos@gmail.com</button>
+   <p class="small" data-magic-out role="status" aria-live="polite" style="margin:var(--s3) 0 0">The link arrives in the Tojayd inbox and works for 15 minutes.</p>
+  </div>
+  <details class="card pw-alt" style="max-width:420px" data-pw-alt>
+   <summary>Or sign in with password</summary>
+   <form data-login-form style="margin-top:var(--s4)">
+    <label class="fld"><span>Password</span><input type="password" name="pw" autocomplete="current-password" required></label>
+    <button class="btn line" type="submit">Open</button>
+    <p class="err" data-login-err hidden></p>
+   </form>
+  </details>
+  <p class="small"><a href="/turnover/">Turnover checklist</a></p>
  </section>
 
  <section data-app hidden>
-  <div class="tabs" role="group" aria-label="View"><button type="button" data-tab="list" aria-pressed="true">Guest registrations</button><button type="button" data-tab="turnover" aria-pressed="false">Turnover checks</button><button type="button" data-tab="new" aria-pressed="false">New booking link</button><button type="button" data-tab="web" aria-pressed="false">Website bookings</button><button type="button" data-logout style="margin-left:auto">Lock</button></div>
+  <div class="tabs" role="group" aria-label="View"><button type="button" data-tab="list" aria-pressed="true">Guest registrations</button><button type="button" data-tab="turnover" aria-pressed="false">Turnover checks</button><button type="button" data-tab="new" aria-pressed="false">New booking link</button><button type="button" data-tab="web" aria-pressed="false">Website bookings</button><a class="tab-link" href="/turnover/" style="margin-left:auto">Turnover checklist</a><button type="button" data-logout>Lock</button></div>
 
   <div data-view="list">
    <h2>Registrations</h2>
