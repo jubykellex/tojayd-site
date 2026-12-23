@@ -513,6 +513,17 @@ async function extraPaymentReply(q, bk, ref) {
 // One invite per booking, even when two deliveries get here together. Migration 2026-12-17b_guest_invites_unique_booking.sql adds a unique index on
 // guest_invites(booking_id): the losing INSERT does nothing (ON CONFLICT DO NOTHING) and both calls read back the same surviving token.
 // Before that migration is applied the code still works; only a truly simultaneous pair could then leave a second row.
+function buildGuestInviteUrl({ siteUrl, token, bookingRef, stayOption, checkIn, checkOut }) {
+  const base = String(siteUrl || process.env.SITE_URL || process.env.URL || 'https://tojaydlagos.com').replace(/\/+$/, '');
+  const params = new URLSearchParams();
+  if (/^TJW-[0-9A-F]{12}$/.test(String(bookingRef || ''))) params.set('ref', bookingRef);
+  if (/^(entire|three|two|master)$/.test(String(stayOption || ''))) params.set('stay', stayOption);
+  if (S.isDate(checkIn)) params.set('in', checkIn);
+  if (S.isDate(checkOut)) params.set('out', checkOut);
+  params.set('via', 'direct');
+  params.set('b', String(token || ''));
+  return base + '/guest-details/?' + params.toString();
+}
 async function ensureInvite(q, bk) {
   const pick = async () => (await q(`SELECT token FROM guest_invites WHERE booking_id = $1 ORDER BY id LIMIT 1`, [bk.id]))[0];
   let inv = await pick();
@@ -530,10 +541,15 @@ async function ensureInvite(q, bk) {
 // The booking is paid: make the guest's registration link (once) and make sure the confirmation emails go out.
 async function settledReply(q, bk, justPaid) {
   const inv = await ensureInvite(q, bk);
+  // Phase 1 hooks are additive and best effort: an unapplied migration must never change the settled payment response.
+  const register = buildGuestInviteUrl({ siteUrl: process.env.SITE_URL || process.env.URL, token: inv.token, bookingRef: bk.pay_ref,
+    stayOption: bk.stay_option, checkIn: ds(bk.check_in), checkOut: ds(bk.check_out) });
+  try { await require('./beds24').syncBookingToBeds24(q, bk); } catch (_) {}
+  try { await require('./guest-messages').enqueueBookingMessages(q, bk, inv); } catch (_) {}
   // A failure here must never hide the booking from a guest who has paid: log it (no personal data) and let the next delivery or the cron retry.
   try { await sendConfirmation(q, bk, inv, justPaid); } catch (e) { console.error('confirmation emails', e && e.code || 'error'); }
   return { status: 200, body: { paid: true, ref: bk.pay_ref, stay: P.STAYS[bk.stay_option].name, checkIn: ds(bk.check_in),
-    checkOut: ds(bk.check_out), amountNgn: Number(bk.amount), name: bk.guest_name, register: '/guest-details/?b=' + inv.token } };
+    checkOut: ds(bk.check_out), amountNgn: Number(bk.amount), name: bk.guest_name, register } };
 }
 
 // N2: the owner "New paid booking" alert and the guest confirmation, as ONE lease (see alertOnce) on bookings.confirmation_sent_at / confirmation_done_at.
@@ -565,7 +581,7 @@ async function sendConfirmation(q, bk, inv, justPaid) {
       heading: `Thank you, ${(bk.guest_name || '').split(' ')[0] || 'and welcome'}. Your stay is booked.`,
       lines: ['Your payment has reached us. Here are your booking details:', N.details(kv),
         N.sub('One more step'), 'Please register your guests before you arrive. It takes about 5 minutes: your details, a photo of your passport or ID, and a signature on the house rules. We send the address and door code once it is done.',
-        N.button(N.SITE + '/guest-details/?b=' + inv.token, 'Register your guests'),
+        N.button(buildGuestInviteUrl({ siteUrl: N.SITE, token: inv.token, bookingRef: bk.pay_ref, stayOption: bk.stay_option, checkIn: a, checkOut: b }), 'Register your guests'),
         'Your ID is only used to confirm who is staying and is deleted 30 days after check-out. Questions? Reply to this email or message us on WhatsApp.'] }, 'tojaydlagos@gmail.com');
   });
 }
@@ -604,4 +620,4 @@ async function ics(q) {
     .concat('END:VCALENDAR').join('\r\n') + '\r\n';
 }
 
-module.exports = { FLOOR_NGN_PER_NIGHT, testPriceOn, _resetFeeds, _resetGuard, _setSettlePause, backfillConfirmations, feedMaxAgeMin, BLOCKING, createLink, linkView, startLink, parseIcs, nightsOf, blockedNights, clash, payOn, testMode, signatureOk, start, confirm, calKey, ics, HOLD_MIN, addDays, iso };
+module.exports = { FLOOR_NGN_PER_NIGHT, testPriceOn, _resetFeeds, _resetGuard, _setSettlePause, backfillConfirmations, feedMaxAgeMin, BLOCKING, createLink, linkView, startLink, parseIcs, nightsOf, blockedNights, clash, payOn, testMode, signatureOk, start, confirm, buildGuestInviteUrl, calKey, ics, HOLD_MIN, addDays, iso };

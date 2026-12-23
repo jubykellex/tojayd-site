@@ -14,6 +14,13 @@
 <link rel="stylesheet" href="/style.css">
 <style>
 .gd{max-width:720px}
+.gd .wizard-progress{display:flex;justify-content:space-between;gap:var(--s3);align-items:center;background:var(--white);border:1px solid var(--line);border-radius:var(--r);padding:var(--s3) var(--s4);margin:0 0 var(--s5);font-size:var(--fs-meta)}
+.gd .wizard-track{height:5px;background:var(--line);border-radius:99px;overflow:hidden;margin:0 0 var(--s5)}
+.gd .wizard-track span{display:block;height:100%;width:0;background:var(--gold);transition:width 180ms ease}
+.gd fieldset.wizard-hidden{display:none}
+.gd .wizard-nav{display:flex;justify-content:space-between;gap:var(--s3);margin:var(--s5) 0}
+.gd .wizard-nav button[hidden]{display:none}
+@media(prefers-reduced-motion:reduce){.gd .wizard-track span{transition:none}}
 .gd fieldset{border:0;border-top:1px solid var(--gold);margin:0 0 var(--s7);padding:var(--s5) 0 0}
 .gd legend{font:600 1.75rem/1.2 var(--serif);padding:0;margin-bottom:var(--s4);float:left;width:100%}
 .gd legend+*{clear:left}
@@ -80,6 +87,8 @@
 <section style="padding-top:0" aria-label="Guest details form"><div class="wrap">
 <form class="gd" id="gd" novalidate>
  <div class="fixed" data-fixed hidden></div>
+ <div class="wizard-progress" data-progress aria-live="polite"><span data-step-label>Step 1</span><span data-step-count></span></div>
+ <div class="wizard-track" aria-hidden="true"><span data-step-track></span></div>
 
  <fieldset>
   <legend>1. Your stay</legend>
@@ -235,7 +244,11 @@
  </fieldset>
 
  <div class="actions">
-  <button class="btn" type="submit" data-submit>Sign and send</button>
+ <div class="wizard-nav" data-wizard-nav>
+  <button class="btn line" type="button" data-step-back hidden>Back</button>
+  <button class="btn" type="button" data-step-next>Next</button>
+  <button class="btn" type="submit" data-submit hidden>Sign and send</button>
+ </div>
  </div>
  <p class="err" data-err role="alert" hidden></p>
 </form>
@@ -267,6 +280,6 @@
  <p class="legal">Tojayd Stays, Sangotedo, Lagos. © 2026 Tojayd.</p>
 </div></footer>
 <script src="/config.js"></script><script src="/pricing.js"></script><script src="/main.js" defer></script>
-<script src="/guest-details/form.js" defer></script>
+<script src="/guest-details/prefill.js" defer></script><script src="/guest-details/form.js" defer></script>
 </body>
 </html>

@@ -9,9 +9,9 @@ var $=function(s,r){return (r||document).querySelector(s)}, $$=function(s,r){ret
 var esc=function(t){return String(t==null?'':t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');};
 var val=function(n){var el=f.elements[n]; if(!el) return ''; if(el instanceof RadioNodeList||el.length&&el[0]&&el[0].type==='radio'){var c=$('input[name="'+n+'"]:checked',f);return c?c.value:'';} if(el.type==='checkbox') return el.checked?'yes':''; return String(el.value||'').trim();};
 
-var API='/api/guest/', qs=new URLSearchParams(location.search);
-var token=/^[\w-]{20,40}$/.test(qs.get('b')||'')?qs.get('b'):null;
-var online=false, terms=null, invite=null, files=[], busy=0;
+var API='/api/guest/', qs=new URLSearchParams(location.search), prefill=window.TOJAYDGuestPrefill?window.TOJAYDGuestPrefill.parsePrefill(qs):{};
+var token=prefill.token||null;
+var online=false, terms=null, invite=null, files=[], busy=0, wizardIndex=0;
 
 /* Stay keys used in links and by the server, and the labels in the form. */
 var STAY={entire:'Entire home',three:'3 bedrooms',two:'2 bedrooms',master:'Master suite'};
@@ -21,9 +21,7 @@ function viaKey(){var i=f.elements.via.selectedIndex; return VIA[i-1]||'direct';
 
 /* Prefill from the link we send, e.g. /guest-details/?stay=entire&in=2026-12-19&out=2027-01-05&via=airbnb
    Only stay facts go in links, never personal details. */
-if(STAY[qs.get('stay')]) f.elements.stay.value=STAY[qs.get('stay')];
-if(/^\d{4}-\d{2}-\d{2}$/.test(qs.get('in')||'')) f.elements.arrive.value=qs.get('in');
-if(/^\d{4}-\d{2}-\d{2}$/.test(qs.get('out')||'')) f.elements.depart.value=qs.get('out');
+if(window.TOJAYDGuestPrefill) window.TOJAYDGuestPrefill.applyPrefill(f,prefill);
 if(VIA.indexOf(qs.get('via'))>=0) f.elements.via.selectedIndex=VIA.indexOf(qs.get('via'))+1;
 if(qs.get('agent')) f.elements.agent.value=qs.get('agent').replace(/[^\w -]/g,'').slice(0,30);
 
@@ -71,6 +69,7 @@ function update(){
   $('[data-idlist]').innerHTML=idHtml(items);
   if(online){ renderUploads(items); if(ext) renderDoc(); }
   f.elements.depart.min=val('arrive')||'';
+  updateWizard();
 }
 
 /* ---------- Online mode: uploads ---------- */
@@ -220,7 +219,26 @@ function message(ref,pdfUrl){
   return L.join('\n');
 }
 
-var errEl=$('[data-err]'), lastText='', submitBtn=$('[data-submit]');
+var errEl=$('[data-err]'), lastText='', submitBtn=$('[data-submit]'), stepBack=$('[data-step-back]'), stepNext=$('[data-step-next]');
+function activeSteps(){return $$('fieldset',f).filter(function(el){return !el.hidden;});}
+function updateWizard(){
+  var list=activeSteps(); if(!list.length) return;
+  wizardIndex=Math.max(0,Math.min(wizardIndex,list.length-1));
+  list.forEach(function(el,i){el.classList.toggle('wizard-hidden',i!==wizardIndex);});
+  var legend=$('legend',list[wizardIndex]), label=legend?legend.textContent.replace(/^\s*\d+\.\s*/,'').trim():'Your details';
+  $('[data-step-label]').textContent='Step '+(wizardIndex+1)+': '+label;
+  $('[data-step-count]').textContent='of '+list.length;
+  $('[data-step-track]').style.width=((wizardIndex+1)/list.length*100)+'%';
+  stepBack.hidden=wizardIndex===0; stepNext.hidden=wizardIndex===list.length-1; submitBtn.hidden=wizardIndex!==list.length-1;
+}
+function moveStep(delta){
+  var list=activeSteps(), field=list[wizardIndex]; if(!field) return;
+  if(delta>0&&!field.reportValidity()) return;
+  wizardIndex=Math.max(0,Math.min(wizardIndex+delta,list.length-1)); updateWizard();
+  var now=activeSteps()[wizardIndex]; if(now){ now.setAttribute('tabindex','-1'); now.focus(); }
+}
+stepBack.addEventListener('click',function(){moveStep(-1);});
+stepNext.addEventListener('click',function(){moveStep(1);});
 function fail(msg,el){ errEl.textContent=msg; errEl.hidden=false; if(el){ el.focus(); if(el.scrollIntoView) el.scrollIntoView({block:'center'}); } }
 var norm=function(s){return s.toLowerCase().replace(/[^a-z]/g,'');};
 
@@ -235,6 +253,7 @@ function serverError(e){
 
 f.addEventListener('submit',function(e){
   e.preventDefault(); errEl.hidden=true; update();
+  if(wizardIndex<activeSteps().length-1) return moveStep(1);
   if(!f.reportValidity()) return;
   if(nights()<2) return fail('Please check your dates: the departure date must be at least 2 nights after arrival.',f.elements.depart);
   if(norm(val('sign'))!==norm(val('name'))) return fail('Please type your full name to sign, the same as in "About you".',f.elements.sign);
