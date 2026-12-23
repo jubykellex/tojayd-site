@@ -64,3 +64,13 @@ test('WhatsApp summary includes Message 2 headings, per-item marks, counts and v
   const summary=require('../turnover/summary');const items=T.CHECKS.map(c=>[c.key,c.section,c.label]),counts=T.COUNTS.map(c=>[c.key,c.label]);const data=goodBody();data.checklist[items[1][0]]=false;
   const text=summary({id:41},data,items,counts);assert.match(text,/TOJAYD TURNOVER CHECK · Before arrival/);assert.match(text,/Check ID: TC-41/);assert.match(text,/✅ Keys and remotes collected \/ handed over/);assert.match(text,/❌ Wi-Fi router on and internet tested/);assert.match(text,/Keys & remotes: 4/);assert.match(text,/60-second video: Sent/);
 });
+
+test('23 Dec inventory update: legacy starter_pack accepted, missing throws tolerated, unknown keys still rejected',()=>{
+  assert.equal(T.CHECKS.length,31);assert.ok(T.CHECKS.some(c=>c.key==='throws'));assert.ok(!T.CHECKS.some(c=>c.key==='starter_pack'));
+  const b=goodBody();b.checklist.starter_pack=true;let v=T.validateSubmission(b);assert.equal(v.ok,true);assert.equal(v.value.checklist.starter_pack,true);
+  const o=goodBody();delete o.checklist.throws;o.checklist.starter_pack=false;v=T.validateSubmission(o);assert.equal(v.ok,true);assert.equal(v.value.checklist.throws,false);
+  const u=goodBody();u.checklist.made_up=true;assert.ok(T.validateSubmission(u).errors.includes('checklist'));
+  const m=goodBody();delete m.checklist.wifi_tested;assert.ok(T.validateSubmission(m).errors.includes('checklist'));
+  const labels=T.CHECKS.map(c=>c.label).join('|');for(const t of ['Throws: 7 throws','Cutlery set (9 counts)','AC (1 split and 4 wall panels AC)','Bath towel — 1 each in every room (total of 6 towels)','Hand towel — 1 each in the rooms & 1 in the kitchen (total of 5 towels)'])assert.ok(labels.includes(t),t);
+  assert.ok(!labels.includes('Starter pack'));
+});
