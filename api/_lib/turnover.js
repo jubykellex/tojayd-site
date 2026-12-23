@@ -1,0 +1,76 @@
+'use strict';
+const crypto = require('crypto');
+const { clientIp, isDate } = require('./server');
+
+const CHECKS = [
+  ['keys_handed','Keys & access','Keys and remotes collected / handed over'], ['wifi_tested','Keys & access','Wi-Fi router on and internet tested'],
+  ['smart_tv','Keys & access','Smart TV on, remote working, guest accounts signed out'], ['ac_remotes','Keys & access','AC remotes working (living room + bedrooms)'],
+  ['solar_inverter','Keys & access','Solar inverter showing normal, no warning lights'], ['fire_extinguisher','Keys & access','Fire extinguisher in place, gauge in the green'],
+  ['sofa_cushions','Living & dining','Sofa cushions and throws in place'], ['dining_set','Living & dining','Dining chairs and table clean and set'],
+  ['decor_intact','Living & dining','Decorative pieces in place, none broken'], ['welcome_cards','Living & dining','Welcome card and A6 stand card in place, Wi-Fi written in'],
+  ['starter_pack','Living & dining','Starter pack set out (water, tea, coffee, sugar)'], ['appliances','Kitchen','Kettle, microwave, blender, toaster'],
+  ['pots_pans','Kitchen','Pots and pans'], ['plates_glasses','Kitchen','Plates, bowls, mugs and glasses'], ['cutlery_set','Kitchen','Cutlery set'],
+  ['fridge_clean','Kitchen','Fridge and freezer clean and empty of guest food'], ['hob_gas_off','Kitchen','Hob clean, gas knobs fully off'], ['dish_supplies','Kitchen','Dish soap, sponge, kitchen towel'],
+  ['fresh_linens','Bedrooms','Fresh white linens on each booked bed'], ['pillows_cushions','Bedrooms','Pillows and throw cushions'], ['hangers_wardrobe','Bedrooms','Hangers in wardrobe, nothing left behind'],
+  ['bedside_lamps','Bedrooms','Bedside lamps working'], ['ac_cooling','Bedrooms','AC cooling checked'], ['windows_locked','Bedrooms','Windows closed and locked'], ['unused_rooms_locked','Bedrooms','Bedrooms not booked: locked, keys kept back'],
+  ['bath_towels','Bathrooms','Bath towels: 2 per guest'], ['hand_towels','Bathrooms','Hand towels: 1 per guest'], ['toilet_rolls','Bathrooms','Toilet rolls: 2 spare per bathroom'],
+  ['soap_shower_gel','Bathrooms','Hand soap and shower gel topped up'], ['water_pressure_hot','Bathrooms','Water pressure and hot water working'], ['mirrors_drains','Bathrooms','Mirrors clean, drains running clear']
+].map(([key, section, label]) => ({ key, section, label }));
+const COUNTS = [
+  { key:'keys_remotes', label:'Keys & remotes' }, { key:'plates_glasses', label:'Plates, bowls, mugs & glasses' },
+  { key:'cutlery', label:'Cutlery' }, { key:'bath_towels', label:'Bath towels' }, { key:'hand_towels', label:'Hand towels' }
+];
+const failed = new Map();
+const resetRateLimit = () => failed.clear();
+function rateState(ip, now = Date.now()) { const s = failed.get(ip); if (!s || now - s.start >= 900000) return { start: now, n: 0 }; return s; }
+async function verifyPin(req, pinFromBody) {
+  const want = process.env.TURNOVER_PIN || '';
+  if (want.length < 4) return { status:503, error:'turnover_not_configured' };
+  const ip = clientIp(req) || 'unknown', state = rateState(ip);
+  if (state.n >= 5) return { status:429, error:'too_many_attempts', retryAfterSeconds:Math.max(1,Math.ceil((900000-(Date.now()-state.start))/1000)) };
+  const got = typeof pinFromBody === 'string' ? pinFromBody : '';
+  const ok = crypto.timingSafeEqual(crypto.createHash('sha256').update(got).digest(), crypto.createHash('sha256').update(want).digest());
+  if (!ok) { if (!state.n) state.start = Date.now(); state.n++; failed.set(ip,state); await new Promise(r=>setTimeout(r,700)); return { status:401,error:'wrong_pin' }; }
+  failed.delete(ip); return { status:200, ok:true };
+}
+function stayKey(guestName, checkIn, checkOut, stayDates) {
+  return [guestName, checkIn, checkOut, stayDates].map(x=>String(x||'').trim().toLocaleLowerCase('en-GB').replace(/\s+/g,' ')).join('|');
+}
+function validISODate(v) { if (!isDate(v)) return false; const d=new Date(v+'T00:00:00Z'); return !Number.isNaN(d.getTime()) && d.toISOString().slice(0,10)===v; }
+function validateSubmission(body) {
+  const errors=[]; const b=body||{};
+  if (!['before_arrival','after_checkout'].includes(b.checkType)) errors.push('check_type');
+  if (typeof b.guestName!=='string'||!b.guestName.trim()||b.guestName.length>120) errors.push('guest_name');
+  if (!validISODate(b.checkIn)||!validISODate(b.checkOut)||b.checkOut<b.checkIn) errors.push('stay_dates');
+  if (!['1','2','3','Entire home'].includes(b.roomsBooked)) errors.push('rooms_booked');
+  if (typeof b.checkedBy!=='string'||!b.checkedBy.trim()||b.checkedBy.length>120) errors.push('checked_by');
+  if (!b.checklist||typeof b.checklist!=='object'||Array.isArray(b.checklist)) errors.push('checklist');
+  else if (Object.keys(b.checklist).some(k=>!CHECKS.some(c=>c.key===k)) || CHECKS.some(c=>typeof b.checklist[c.key]!=='boolean')) errors.push('checklist');
+  if (!b.counts||typeof b.counts!=='object'||Array.isArray(b.counts)) errors.push('counts');
+  else if (Object.keys(b.counts).some(k=>!COUNTS.some(c=>c.key===k)) || COUNTS.some(c=>!Number.isInteger(Number(b.counts[c.key]))||Number(b.counts[c.key])<0||Number(b.counts[c.key])>99)) errors.push('counts');
+  if (typeof b.notes!=='string'||b.notes.length>3000) errors.push('notes');
+  if (typeof b.videoSent!=='boolean') errors.push('video_sent');
+  let photo=null;
+  if (b.photo) {
+    const p=b.photo, allow=['image/jpeg','image/png','image/webp'];
+    if (!allow.includes(p.mime)) errors.push('photo_mime');
+    let buf; try { buf=Buffer.from(String(p.dataB64||''),'base64'); } catch { buf=Buffer.alloc(0); }
+    if (!buf.length||buf.length>2*1024*1024) errors.push('photo_size');
+    if (p.dataB64 && !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(p.dataB64)) errors.push('photo_data');
+    if (!errors.some(e=>e.startsWith('photo'))) photo={mime:p.mime,name:String(p.name||'turnover-photo').slice(0,160),size:buf.length,dataB64:p.dataB64};
+  }
+  return errors.length?{ok:false,errors}:{ok:true,value:{guestName:b.guestName.trim(),checkIn:b.checkIn,checkOut:b.checkOut,stayDates:String(b.stayDates||'').slice(0,80),roomsBooked:b.roomsBooked,checkType:b.checkType,checkedBy:b.checkedBy.trim(),checklist:b.checklist,counts:Object.fromEntries(COUNTS.map(c=>[c.key,Number(b.counts[c.key])])),notes:b.notes.trim(),videoSent:b.videoSent,photo}};
+}
+function groupAndDiffChecks(rows) {
+  const groups=new Map();
+  rows.forEach(r=>{const key=r.stay_key;if(!groups.has(key))groups.set(key,{stay_key:key,guest_name:r.guest_name,stay_dates:r.stay_dates,rooms_booked:r.rooms_booked,checks:[]});groups.get(key).checks.push(r);});
+  return [...groups.values()].map(g=>{
+    const before=g.checks.filter(x=>x.check_type==='before_arrival').sort((a,b)=>new Date(b.created_at)-new Date(a.created_at))[0]||null;
+    const after=g.checks.filter(x=>x.check_type==='after_checkout').sort((a,b)=>new Date(b.created_at)-new Date(a.created_at))[0]||null;
+    const count_diffs=[],regressed_items=[];
+    if(before&&after){ for(const c of COUNTS){const a=Number(before.counts?.[c.key]||0),b=Number(after.counts?.[c.key]||0);if(a!==b)count_diffs.push({key:c.key,label:c.label,before:a,after:b,diff:b-a});}
+      for(const c of CHECKS)if(before.checklist?.[c.key]===true&&after.checklist?.[c.key]===false)regressed_items.push({key:c.key,label:c.label}); }
+    return {...g,before,after,count_diffs,regressed_items};
+  }).sort((a,b)=>new Date(b.after?.created_at||b.before?.created_at||0)-new Date(a.after?.created_at||a.before?.created_at||0));
+}
+module.exports={CHECKS,COUNTS,stayKey,verifyPin,validateSubmission,groupAndDiffChecks,resetRateLimit};

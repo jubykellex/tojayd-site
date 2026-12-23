@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow"><meta name="theme-color" content="#F6F2EA">
+<title>Turnover check | Tojayd</title>
+<link rel="preload" href="/fonts/Montserrat.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/CormorantGaramond.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/turnover/turnover.css">
+</head>
+<body>
+<main class="shell">
+  <header class="mast"><a class="wordmark" href="/" aria-label="Tojayd home">TOJAYD <span>STAYS</span></a><span class="eyebrow">Turnover check</span></header>
+  <section class="panel gate" data-gate>
+    <p class="eyebrow">Staff access</p><h1>Open the turnover check</h1><p class="muted">Enter your passcode to begin. Your check stays open on this device.</p>
+    <form data-pin-form><label for="pin">Passcode</label><div class="pin-row"><input id="pin" name="pin" type="password" inputmode="numeric" autocomplete="one-time-code" required><button type="button" class="icon-btn" data-show-pin aria-label="Show passcode">Show</button></div><p class="error" data-pin-error hidden></p><button class="button primary wide" type="submit">Continue</button></form>
+  </section>
+  <section class="workspace" data-form hidden>
+    <div class="form-head"><div><p class="eyebrow">Housekeeping record</p><h1>Turnover check</h1></div><span class="step-label" data-step-label>Step 1 of 6</span></div>
+    <div class="progress-track" role="progressbar" aria-label="Form progress" aria-valuemin="1" aria-valuemax="6" aria-valuenow="1"><span data-progress></span></div>
+    <form data-turnover-form novalidate>
+      <section class="step panel" data-step="1"><p class="eyebrow">Stay details</p><h2>Stay & check details</h2>
+        <fieldset><legend>Check type <b>*</b></legend><div class="choice-row" data-choice="checkType"><button type="button" data-value="before_arrival">Before arrival</button><button type="button" data-value="after_checkout">After check-out</button></div></fieldset>
+        <label>Guest name <b>*</b><input name="guestName" maxlength="120" autocomplete="name" required></label>
+        <div class="field-grid"><label>Check-in date <b>*</b><input type="date" name="checkIn" required></label><label>Check-out date <b>*</b><input type="date" name="checkOut" required></label></div>
+        <fieldset><legend>Rooms booked <b>*</b></legend><div class="choice-row compact" data-choice="roomsBooked"><button type="button" data-value="1">1</button><button type="button" data-value="2">2</button><button type="button" data-value="3">3</button><button type="button" data-value="Entire home">Entire home</button></div></fieldset>
+        <label>Checked by <b>*</b><input name="checkedBy" maxlength="120" autocomplete="name" required></label>
+      </section>
+      <section class="step panel" data-step="2" hidden><p class="eyebrow">Access & equipment</p><h2>Keys, access & tech</h2><div data-section="Keys & access"></div><div class="count-card" data-count="keys_remotes"></div></section>
+      <section class="step panel" data-step="3" hidden><p class="eyebrow">Shared spaces</p><h2>Living & dining + kitchen</h2><div data-section="Living & dining"></div><div data-section="Kitchen"></div><div class="count-card" data-count="plates_glasses"></div><div class="count-card" data-count="cutlery"></div></section>
+      <section class="step panel" data-step="4" hidden><p class="eyebrow">Sleeping spaces</p><h2>Bedrooms <span class="subhead">(booked rooms)</span></h2><div data-section="Bedrooms"></div></section>
+      <section class="step panel" data-step="5" hidden><p class="eyebrow">Washrooms</p><h2>Bathrooms <span class="subhead">(4 ensuites + guest toilet)</span></h2><div data-section="Bathrooms"></div><div class="count-card" data-count="bath_towels"></div><div class="count-card" data-count="hand_towels"></div></section>
+      <section class="step panel" data-step="6" hidden><p class="eyebrow">Final record</p><h2>Notes, photo & video</h2><label>Anything missing, damaged, or needing restock <span class="muted">(optional)</span><textarea name="notes" rows="4" maxlength="3000"></textarea></label>
+        <label class="upload-label">Photo of damage or missing items <span class="muted">(optional)</span><input type="file" accept="image/*" data-photo-input></label><div class="photo-preview" data-photo-preview hidden><img data-photo-img alt="Selected turnover photo preview" width="140" height="140"><button class="button secondary" type="button" data-remove-photo>Remove photo</button></div>
+        <label class="video-check"><input type="checkbox" name="videoSent"><span><strong>60-second walkthrough video sent to House WhatsApp (0707 006 9822)</strong><a href="https://wa.me/2347070069822" target="_blank" rel="noopener noreferrer">Open House WhatsApp</a></span></label>
+        <p class="error" data-submit-error hidden></p><button class="button primary wide" type="submit" data-submit>Save turnover check</button>
+      </section>
+      <nav class="form-nav"><button type="button" class="button secondary" data-back disabled>Back</button><button type="button" class="button primary" data-next>Next</button></nav>
+    </form>
+  </section>
+  <section class="workspace" data-confirm hidden></section>
+  <footer>Internal housekeeping record · Keep guest information private</footer>
+</main>
+<script src="/turnover/summary.js" defer></script><script src="/turnover/turnover.js" defer></script>
+</body></html>
