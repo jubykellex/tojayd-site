@@ -1,6 +1,6 @@
 'use strict';
 const crypto = require('crypto');
-const { clientIp, isDate } = require('./server');
+const { clientIp, isDate, db } = require('./server');
 
 const CHECKS = [
   ['keys_handed','Keys & access','Keys and remotes collected / handed over'], ['wifi_tested','Keys & access','Wi-Fi router on and internet tested'],
@@ -21,17 +21,64 @@ const COUNTS = [
   { key:'cutlery', label:'Cutlery' }, { key:'bath_towels', label:'Bath towels' }, { key:'hand_towels', label:'Hand towels' }
 ];
 const failed = new Map();
-const resetRateLimit = () => failed.clear();
+let attemptsTableMissing = false;
+let loggedMissingAttemptsTable = false;
+const resetRateLimit = () => { failed.clear(); attemptsTableMissing = false; loggedMissingAttemptsTable = false; };
 function rateState(ip, now = Date.now()) { const s = failed.get(ip); if (!s || now - s.start >= 900000) return { start: now, n: 0 }; return s; }
+function missingAttemptsTable(error) { return error?.code === '42P01' || /relation ["']?turnover_pin_attempts["']? does not exist/i.test(String(error?.message || '')); }
+async function attemptState(q, ipHash) {
+  const rows = await q('SELECT failures, window_start FROM turnover_pin_attempts WHERE ip_hash=$1', [ipHash]);
+  return rows[0] || null;
+}
+async function recordFailure(q, ipHash) {
+  const rows = await q(`INSERT INTO turnover_pin_attempts (ip_hash,failures,window_start) VALUES ($1,1,now())
+    ON CONFLICT (ip_hash) DO UPDATE SET
+      failures=CASE WHEN turnover_pin_attempts.window_start <= now()-interval '15 minutes' THEN 1 ELSE turnover_pin_attempts.failures+1 END,
+      window_start=CASE WHEN turnover_pin_attempts.window_start <= now()-interval '15 minutes' THEN now() ELSE turnover_pin_attempts.window_start END
+    RETURNING failures,window_start`, [ipHash]);
+  return rows[0];
+}
+async function clearFailures(q, ipHash) { await q('DELETE FROM turnover_pin_attempts WHERE ip_hash=$1', [ipHash]); }
 async function verifyPin(req, pinFromBody) {
   const want = process.env.TURNOVER_PIN || '';
   if (want.length < 4) return { status:503, error:'turnover_not_configured' };
-  const ip = clientIp(req) || 'unknown', state = rateState(ip);
-  if (state.n >= 5) return { status:429, error:'too_many_attempts', retryAfterSeconds:Math.max(1,Math.ceil((900000-(Date.now()-state.start))/1000)) };
+  const ipHash = crypto.createHash('sha256').update(clientIp(req) || 'unknown').digest('hex');
+  const q = db();
+  if (!q) return { status:503, error:'turnover_rate_limit_unavailable' };
+  let state;
+  if (attemptsTableMissing) {
+    try { await q('SELECT 1'); state = rateState(ipHash); }
+    catch { return { status:503, error:'turnover_rate_limit_unavailable' }; }
+  }
+  else {
+    try { state = await attemptState(q, ipHash); }
+    catch (error) {
+      if (!missingAttemptsTable(error)) return { status:503, error:'turnover_rate_limit_unavailable' };
+      attemptsTableMissing = true;
+      if (!loggedMissingAttemptsTable) { console.warn('turnover_pin_attempts table is missing; using in-memory PIN limiter until migration runs'); loggedMissingAttemptsTable = true; }
+      state = rateState(ipHash);
+    }
+  }
+  const now = Date.now(), start = state ? new Date(state.window_start || state.start).getTime() : now, failures = Number(state?.failures ?? state?.n ?? 0);
+  if (failures >= 5 && now - start < 900000) return { status:429, error:'too_many_attempts', retryAfterSeconds:Math.max(1,Math.ceil((900000-(now-start))/1000)) };
   const got = typeof pinFromBody === 'string' ? pinFromBody : '';
   const ok = crypto.timingSafeEqual(crypto.createHash('sha256').update(got).digest(), crypto.createHash('sha256').update(want).digest());
-  if (!ok) { if (!state.n) state.start = Date.now(); state.n++; failed.set(ip,state); await new Promise(r=>setTimeout(r,700)); return { status:401,error:'wrong_pin' }; }
-  failed.delete(ip); return { status:200, ok:true };
+  if (!ok) {
+    if (attemptsTableMissing) { if (!failures) state = { start:now, n:0 }; state.n++; failed.set(ipHash,state); }
+    else {
+      try { await recordFailure(q, ipHash); }
+      catch (error) {
+        if (!missingAttemptsTable(error)) return { status:503, error:'turnover_rate_limit_unavailable' };
+        attemptsTableMissing = true;
+        if (!loggedMissingAttemptsTable) { console.warn('turnover_pin_attempts table is missing; using in-memory PIN limiter until migration runs'); loggedMissingAttemptsTable = true; }
+        state = rateState(ipHash, now); if (!state.n) state.start = now; state.n++; failed.set(ipHash,state);
+      }
+    }
+    await new Promise(r=>setTimeout(r,700)); return { status:401,error:'wrong_pin' };
+  }
+  if (attemptsTableMissing) failed.delete(ipHash);
+  else { try { await clearFailures(q, ipHash); } catch (error) { if (missingAttemptsTable(error)) { attemptsTableMissing=true; failed.delete(ipHash); } else return { status:503,error:'turnover_rate_limit_unavailable' }; } }
+  return { status:200, ok:true };
 }
 function stayKey(guestName, checkIn, checkOut, stayDates) {
   return [guestName, checkIn, checkOut, stayDates].map(x=>String(x||'').trim().toLocaleLowerCase('en-GB').replace(/\s+/g,' ')).join('|');
@@ -59,6 +106,12 @@ function validateSubmission(body) {
     let buf; try { buf=Buffer.from(String(p.dataB64||''),'base64'); } catch { buf=Buffer.alloc(0); }
     if (!buf.length||buf.length>2*1024*1024) errors.push('photo_size');
     if (p.dataB64 && !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(p.dataB64)) errors.push('photo_data');
+    if (buf.length && ['image/jpeg','image/png','image/webp'].includes(p.mime)) {
+      const validSignature = p.mime==='image/jpeg' ? buf.length>=3&&buf[0]===0xff&&buf[1]===0xd8&&buf[2]===0xff
+        : p.mime==='image/png' ? buf.length>=8&&buf.subarray(0,8).equals(Buffer.from([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a]))
+        : buf.length>=12&&buf.toString('ascii',0,4)==='RIFF'&&buf.toString('ascii',8,12)==='WEBP';
+      if (!validSignature) errors.push('photo_data');
+    }
     if (!errors.some(e=>e.startsWith('photo'))) photo={mime:p.mime,name:String(p.name||'turnover-photo').slice(0,160),size:buf.length,dataB64:p.dataB64};
   }
   return errors.length?{ok:false,errors}:{ok:true,value:{guestName:b.guestName.trim(),checkIn:b.checkIn,checkOut:b.checkOut,stayDates:b.stayDates,roomsBooked:b.roomsBooked,checkType:b.checkType,checkedBy:b.checkedBy.trim(),checklist:b.checklist,counts:Object.fromEntries(COUNTS.map(c=>[c.key,b.counts[c.key]])),notes:b.notes.trim(),videoSent:b.videoSent,photo}};

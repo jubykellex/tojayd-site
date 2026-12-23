@@ -8,16 +8,35 @@ const realPin=process.env.TURNOVER_PIN,realAdmin=process.env.ADMIN_PASSWORD;
 test.after(()=>{if(realPin===undefined)delete process.env.TURNOVER_PIN;else process.env.TURNOVER_PIN=realPin;if(realAdmin===undefined)delete process.env.ADMIN_PASSWORD;else process.env.ADMIN_PASSWORD=realAdmin;delete global.__TOJAYD_DB;T.resetRateLimit();});
 
 test('PIN configuration, wrong PIN lockout, and correct PIN',async()=>{
-  const fn=require('../api/turnover');delete process.env.TURNOVER_PIN;T.resetRateLimit();let r=await call(fn,{body:{action:'verify_pin',pin:'test-passcode'}});assert.equal(r.statusCode,503);assert.match(r.body,/turnover_not_configured/);
-  process.env.TURNOVER_PIN='test-passcode';T.resetRateLimit();r=await call(fn,{body:{action:'verify_pin',pin:'wrong'}});assert.equal(r.statusCode,401);
-  for(let i=1;i<5;i++){r=await call(fn,{body:{action:'verify_pin',pin:'wrong'}});assert.equal(r.statusCode,401);}
-  r=await call(fn,{body:{action:'verify_pin',pin:'wrong'}});assert.equal(r.statusCode,429);assert.match(r.body,/too_many_attempts/);assert.ok(JSON.parse(r.body).retryAfterSeconds>0);
-  T.resetRateLimit();r=await call(fn,{body:{action:'verify_pin',pin:'test-passcode'}});assert.equal(r.statusCode,200);assert.deepEqual(JSON.parse(r.body),{ok:true});
+  const fn=require('../api/turnover');const attempts=new Map();let now=Date.now();const oldNow=Date.now;Date.now=()=>now;
+  global.__TOJAYD_DB=async(sql,params)=>{const key=params[0];if(sql.startsWith('SELECT failures')){const a=attempts.get(key);return a?[{failures:a.failures,window_start:new Date(a.start).toISOString()}]:[];}if(sql.startsWith('INSERT INTO turnover_pin_attempts')){const a=attempts.get(key),expired=!a||now-a.start>=900000,next=expired?{failures:1,start:now}:{failures:a.failures+1,start:a.start};attempts.set(key,next);return[{failures:next.failures,window_start:new Date(next.start).toISOString()}];}if(sql.startsWith('DELETE FROM turnover_pin_attempts')){attempts.delete(key);return [];}throw new Error('unexpected query');};
+  try {
+    delete process.env.TURNOVER_PIN;T.resetRateLimit();let r=await call(fn,{body:{action:'verify_pin',pin:'test-passcode'}});assert.equal(r.statusCode,503);assert.match(r.body,/turnover_not_configured/);
+    process.env.TURNOVER_PIN='test-passcode';T.resetRateLimit();r=await call(fn,{body:{action:'verify_pin',pin:'wrong'}});assert.equal(r.statusCode,401);
+    const hash=require('crypto').createHash('sha256').update('198.51.100.5').digest('hex');assert.ok(attempts.has(hash));assert.equal(attempts.has('198.51.100.5'),false);
+    for(let i=1;i<5;i++){r=await call(fn,{body:{action:'verify_pin',pin:'wrong'}});assert.equal(r.statusCode,401);}
+    r=await call(fn,{body:{action:'verify_pin',pin:'wrong'}});assert.equal(r.statusCode,429);assert.match(r.body,/too_many_attempts/);assert.ok(JSON.parse(r.body).retryAfterSeconds>0);
+    now+=900001;r=await call(fn,{body:{action:'verify_pin',pin:'wrong'}});assert.equal(r.statusCode,401,'expired window accepts a new failure');assert.equal(attempts.get(hash).failures,1);
+    r=await call(fn,{body:{action:'verify_pin',pin:'test-passcode'}});assert.equal(r.statusCode,200);assert.deepEqual(JSON.parse(r.body),{ok:true});assert.equal(attempts.has(hash),false,'success clears persisted failures');
+  } finally { Date.now=oldNow; }
+});
+
+test('PIN limiter fails closed when the DB is unavailable and falls back once for a missing table',async()=>{
+  const fn=require('../api/turnover');process.env.TURNOVER_PIN='test-passcode';T.resetRateLimit();global.__TOJAYD_DB=null;
+  let r=await call(fn,{body:{action:'verify_pin',pin:'wrong'}});assert.equal(r.statusCode,503);assert.match(r.body,/turnover_rate_limit_unavailable/);
+  let warnings=0;const oldWarn=console.warn;console.warn=()=>{warnings++;};
+  try {
+    global.__TOJAYD_DB=async(sql)=>{if(sql==='SELECT 1')return[{'?column?':1}];const e=new Error('relation "turnover_pin_attempts" does not exist');e.code='42P01';throw e;};
+    for(let i=0;i<5;i++){r=await call(fn,{body:{action:'verify_pin',pin:'wrong'}});assert.equal(r.statusCode,401);}
+    r=await call(fn,{body:{action:'verify_pin',pin:'wrong'}});assert.equal(r.statusCode,429);assert.equal(warnings,1);
+    global.__TOJAYD_DB=async()=>{throw new Error('database unavailable');};r=await call(fn,{body:{action:'verify_pin',pin:'wrong'}});assert.equal(r.statusCode,503);
+  } finally {console.warn=oldWarn;}
 });
 
 test('submission validation accepts a valid JPEG and rejects bad MIME and oversized photos',()=>{
   assert.equal(T.CHECKS.length,31);assert.equal(T.COUNTS.length,5);
-  const b=goodBody();b.photo={mime:'image/jpeg',name:'damage.jpg',dataB64:Buffer.from('small-image').toString('base64')};assert.equal(T.validateSubmission(b).ok,true);
+  const b=goodBody();b.photo={mime:'image/jpeg',name:'damage.jpg',dataB64:Buffer.from([0xff,0xd8,0xff,0xdb,0x00,0x43]).toString('base64')};assert.equal(T.validateSubmission(b).ok,true);
+  b.photo={mime:'image/jpeg',name:'text.jpg',dataB64:Buffer.from('plain text').toString('base64')};assert.ok(T.validateSubmission(b).errors.includes('photo_data'));
   b.photo.mime='image/svg+xml';assert.ok(T.validateSubmission(b).errors.includes('photo_mime'));
   b.photo={mime:'image/jpeg',name:'big.jpg',dataB64:Buffer.alloc(2*1024*1024+1).toString('base64')};assert.ok(T.validateSubmission(b).errors.includes('photo_size'));
 });

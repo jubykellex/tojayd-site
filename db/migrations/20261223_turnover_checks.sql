@@ -21,3 +21,8 @@ CREATE TABLE IF NOT EXISTS turnover_checks (
 );
 CREATE INDEX IF NOT EXISTS turnover_checks_stay_key_idx ON turnover_checks(stay_key, check_type, created_at DESC);
 CREATE INDEX IF NOT EXISTS turnover_checks_created_idx ON turnover_checks(created_at DESC);
+CREATE TABLE IF NOT EXISTS turnover_pin_attempts (
+  ip_hash text PRIMARY KEY,
+  failures int NOT NULL DEFAULT 0,
+  window_start timestamptz NOT NULL
+);
