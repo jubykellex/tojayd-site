@@ -85,7 +85,7 @@ p{margin:0 0 var(--s4);text-wrap:pretty}
   .menu{display:block}
   .hdr .cta{margin-left:auto}
 }
-@media (max-width:420px){.hdr .logo img{height:26px}.hdr .cta{padding:0 var(--s4)}}
+@media (max-width:420px){.hdr .bar{gap:var(--s2);padding:0 16px}.hdr .logo img{height:26px}.hdr .cta{padding:0 14px}.hdr .menu{padding:var(--s2)}}
 
 /* sections */
 section{padding:var(--s10) 0}
