@@ -111,6 +111,16 @@ function setup(w,A,blocked){
   if(pf) pf.addEventListener('submit',function(e){ e.preventDefault(); var er=$('[data-perr]',pf), btn=$('[data-paybtn]',pf); er.hidden=true;
     if(pf.reportValidity&&!pf.reportValidity()) return;
     btn.disabled=true; var old=btn.textContent; btn.textContent='Opening secure payment…'; step(3);
+    try{
+      var picked=[].slice.call(document.querySelectorAll('input[name=concierge]:checked'));
+      if(picked.length){
+        var payload={name:pf.elements.name.value,email:pf.elements.email.value,phone:pf.elements.phone.value,
+          stay:stay(),checkIn:ci.value,checkOut:co.value,guests:+gu.value,source:'book',
+          message:''};
+        if(window.tojaydEnquiryPayload) payload=window.tojaydEnquiryPayload(payload);
+        fetch('/api/hooks/?kind=enquiry',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}).catch(function(){});
+      }
+    }catch(x){}
     fetch('/api/pay/',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({stay:stay(),checkIn:ci.value,checkOut:co.value,guests:+gu.value,
       name:pf.elements.name.value,email:pf.elements.email.value,phone:pf.elements.phone.value,agree:pf.elements.agree.checked})})
     .then(function(r){return r.json().then(function(j){if(!r.ok)throw j;return j})})
