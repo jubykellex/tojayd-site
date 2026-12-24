@@ -70,6 +70,7 @@ function update(){
   if(online){ renderUploads(items); if(ext) renderDoc(); }
   f.elements.depart.min=val('arrive')||'';
   updateWizard();
+  updateReady();
 }
 
 /* ---------- Online mode: uploads ---------- */
@@ -230,6 +231,36 @@ function updateWizard(){
   $('[data-step-count]').textContent='of '+list.length;
   $('[data-step-track]').style.width=((wizardIndex+1)/list.length*100)+'%';
   stepBack.hidden=wizardIndex===0; stepNext.hidden=wizardIndex===list.length-1; submitBtn.hidden=wizardIndex!==list.length-1;
+  updateReady();
+}
+function idReady(){
+  if(val('idOnWhatsApp')) return true;
+  if(!online) return !!val('ng');
+  var items=idItems(val('ng'),needsExtendedChecks(nights(),val('via')))||[];
+  if(!items.length) return false;
+  return items.every(function(it){ return it.optional || files.some(function(x){ return x.kind===it.kind; }); });
+}
+function updateReady(done){
+  var rail=document.querySelector('[data-ready-rail]'); if(!rail) return;
+  var m1=!!(val('stay')&&val('via')&&val('arrive')&&val('depart'));
+  var m2=!!(val('name')&&val('ng')&&val('dob')&&val('phone')&&val('email')&&val('address')&&idReady());
+  var m3=!!(val('purpose')&&val('visitors')&&val('adults')&&val('ecName')&&val('ecPhone'));
+  var m4=!!done;
+  var flags=[m1,m2,m3,m4];
+  var current=1;
+  for(var i=0;i<flags.length;i++){ if(!flags[i]){ current=i+1; break; } if(i===flags.length-1) current=4; }
+  var doneCount=flags.filter(Boolean).length;
+  var fill=document.querySelector('[data-ready-fill]');
+  if(fill) fill.style.transform='scaleX('+(doneCount/4)+')';
+  var labels=['1. Booking Reference','2. Guest & ID Details','3. Arrival Time & Preferences','4. Ready for Check-in'];
+  var compact=document.querySelector('[data-ready-compact]');
+  if(compact) compact.textContent=labels[current-1];
+  Array.prototype.forEach.call(rail.querySelectorAll('[data-ready-step]'),function(li){
+    var n=+li.getAttribute('data-ready-step');
+    li.classList.toggle('is-done', flags[n-1]);
+    li.classList.toggle('is-on', n===current && !flags[n-1]);
+    if(n===current) li.setAttribute('aria-current','step'); else li.removeAttribute('aria-current');
+  });
 }
 function moveStep(delta){
   var list=activeSteps(), field=list[wizardIndex]; if(!field) return;
@@ -280,7 +311,8 @@ function showDone(ref,pdfUrl,idOnWa){
   var text=val('name')?message(ref,pdfUrl):'TOJAYD GUEST DETAILS ('+ref+')\nI have signed my guest registration online.\nSigned copy: '+pdfUrl;
   $('[data-wa]').href='https://wa.me/'+WA+'?text='+encodeURIComponent(text);
   if(idOnWa){ $('[data-wa-ids]').hidden=false; $('[data-idlist-wa]').innerHTML=idHtml(idItems(val('ng'),needsExtendedChecks(nights(),val('via')))); }
-  done.hidden=false; done.focus(); done.scrollIntoView({behavior:'smooth',block:'start'});
+  done.hidden=false; done.focus(); done.scrollIntoView({behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'start'});
+  updateReady(true);
 }
 
 function sendOffline(){
@@ -288,7 +320,8 @@ function sendOffline(){
   var url='https://wa.me/'+WA+'?text='+encodeURIComponent(lastText);
   var w=window.open(url,'_blank','noopener'); if(!w) location.href=url;
   var done=$('[data-done]'); $('[data-idlist-done]').innerHTML=idHtml(idItems(val('ng'),needsExtendedChecks(nights(),val('via'))));
-  done.hidden=false; done.focus(); done.scrollIntoView({behavior:'smooth',block:'start'});
+  done.hidden=false; done.focus(); done.scrollIntoView({behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'start'});
+  updateReady(true);
 }
 $('[data-copy]').addEventListener('click',function(){ var b=this;
   (navigator.clipboard?navigator.clipboard.writeText(lastText):Promise.reject()).then(function(){b.textContent='Copied';},function(){window.prompt('Copy your details:',lastText);}); });

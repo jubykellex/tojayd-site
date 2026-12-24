@@ -959,3 +959,61 @@ footer .legal .staff:hover,footer .legal .staff:focus-visible{opacity:1;text-dec
   .scroll-progress i,.slide,.lb,.lb figure,.pg,.viz-plan .room,.amen li,.amen .i,.book-rail .fill i,.avail-live,.has-cbar .cbar,.has-mbar .mbar{transition:none;animation:none}
   .slide.is-out{opacity:1;transform:none}
 }
+
+/* ---------- Wave 4A: guest readiness, concierge PDF, stay pages ---------- */
+.guide-print-row{display:flex;flex-wrap:wrap;gap:var(--s3);align-items:center}
+.guide-print-row .btn{gap:var(--s2)}
+
+.ready-rail{background:var(--white);border:1px solid var(--line);border-radius:var(--r2);padding:var(--s5);margin:0 0 var(--s6)}
+.ready-rail h2{font-size:var(--fs-h3);margin:0 0 var(--s4)}
+.ready-rail .fill{height:4px;background:var(--ivory-2);border-radius:99px;overflow:hidden;margin:0 0 var(--s5)}
+.ready-rail .fill i{display:block;height:100%;width:100%;background:var(--gold);transform:scaleX(0);transform-origin:left center;transition:transform .25s var(--ease)}
+.ready-steps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--s3);margin:0;padding:0;list-style:none}
+.ready-steps li{display:flex;flex-direction:column;gap:var(--s2);min-width:0;color:var(--ink-3);font-size:var(--fs-meta)}
+.ready-steps .n{width:28px;height:28px;border:1px solid var(--line);border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font:500 var(--fs-meta)/1 var(--sans);background:var(--ivory)}
+.ready-steps .i-done{display:none;width:16px;height:16px;color:var(--gold-text)}
+.ready-steps li.is-on{color:var(--ink)}
+.ready-steps li.is-on .n{border-color:var(--ink);background:var(--ink);color:var(--ivory)}
+.ready-steps li.is-done{color:var(--ink-2)}
+.ready-steps li.is-done .n{display:none}
+.ready-steps li.is-done .i-done{display:inline-flex}
+.ready-compact{display:none;margin:0 0 var(--s3);font-size:var(--fs-meta);font-weight:500;color:var(--ink-2)}
+@media (max-width:720px){
+  .ready-steps{grid-template-columns:minmax(0,1fr);gap:var(--s2)}
+  .ready-steps li{flex-direction:row;align-items:center}
+  .ready-compact{display:none}
+}
+
+.prep-card{background:var(--white);border:1px solid var(--line);border-radius:var(--r2);padding:var(--s5);margin:0 0 var(--s6)}
+.prep-card h2{font-size:var(--fs-h3);margin:0 0 var(--s4)}
+.prep-card ul{list-style:none;margin:0 0 var(--s4);padding:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--s3)}
+.prep-card li{display:flex;align-items:flex-start;gap:var(--s2);font-size:var(--fs-ui);color:var(--ink-2)}
+.prep-card .i{color:var(--gold-text);margin-top:2px}
+.prep-card .actions{margin:0 0 var(--s3)}
+.prep-note{margin:0;font-size:var(--fs-meta);color:var(--ink-2)}
+@media (max-width:640px){.prep-card ul{grid-template-columns:minmax(0,1fr)}}
+
+.spec .i{color:var(--gold-text);margin-right:6px}
+.stay-page{padding-top:var(--s8);scroll-margin-top:calc(var(--hdr) + var(--s5))}
+.stay-page .viz{margin-top:var(--s5)}
+.stay-page h2{scroll-margin-top:calc(var(--hdr) + var(--s5))}
+.stay-cta{display:flex;position:sticky;bottom:0;z-index:42;align-items:center;justify-content:space-between;gap:var(--s4);padding:var(--s3) var(--gut) calc(var(--s3) + env(safe-area-inset-bottom));background:var(--ivory);border-top:1px solid var(--line);box-shadow:0 -8px 24px rgba(28,26,34,.06);transition:opacity .25s var(--ease),transform .25s var(--ease)}
+.stay-cta .t{font-size:var(--fs-meta);line-height:1.3;color:var(--ink-2);min-width:0}
+.stay-cta .t b{display:block;font:500 1.25rem/1.2 var(--serif);color:var(--ink);white-space:nowrap}
+.stay-cta .btn{flex:none;white-space:nowrap}
+@media (max-width:420px){
+  .stay-cta{gap:var(--s3)}
+  .stay-cta .btn{padding:0 var(--s4);font-size:var(--fs-meta)}
+}
+.has-stay-cta .mbar{display:none!important}
+.has-stay-cta .wa-float{bottom:calc(88px + env(safe-area-inset-bottom))}
+.has-stay-cta footer{padding-bottom:120px}
+.has-stay-cta main{padding-bottom:96px}
+.stay-cta.is-away{opacity:0;transform:translateY(110%);pointer-events:none}
+
+@media print{
+  .ready-rail,.prep-card,.stay-cta{display:none!important}
+}
+@media (prefers-reduced-motion:reduce){
+  .ready-rail .fill i,.stay-cta,.prep-card,.ready-steps li{transition:none;animation:none}
+}
