@@ -237,6 +237,55 @@ async function listInsightBlocks(q) {
   } catch (e) { if (missing(e)) return []; throw e; }
 }
 
+async function listReadinessBookings(q) {
+  try {
+    return await q(`SELECT id, channel, stay_option, guest_name, email, phone, pay_ref,
+        check_in::text AS check_in, check_out::text AS check_out, amount, status, notes, paid_at, created_at
+      FROM bookings ORDER BY check_in DESC LIMIT 800`);
+  } catch (e) {
+    if (!missing(e)) throw e;
+    try {
+      return await q(`SELECT id, channel, stay_option, guest_name, check_in::text AS check_in, check_out::text AS check_out,
+          amount, status, notes, paid_at, created_at
+        FROM bookings ORDER BY check_in DESC LIMIT 800`);
+    } catch (e2) { if (missing(e2)) return []; throw e2; }
+  }
+}
+async function listReadinessInvites(q) {
+  try {
+    return await q(`SELECT i.id, i.booking_id, i.stay_option, i.check_in::text AS check_in, i.check_out::text AS check_out,
+        i.status, i.guest_name_hint, i.details->>'name' AS guest_name, i.details->>'email' AS email, i.ids_deleted_at,
+        (SELECT count(*) FROM guest_files f WHERE f.invite_id = i.id)::int AS files
+      FROM guest_invites i WHERE i.status <> 'cancelled' ORDER BY i.check_in LIMIT 300`);
+  } catch (e) {
+    if (!missing(e)) throw e;
+    try {
+      return await q(`SELECT i.id, i.stay_option, i.check_in::text AS check_in, i.check_out::text AS check_out,
+          i.status, i.guest_name_hint, i.details->>'name' AS guest_name, i.details->>'email' AS email, i.ids_deleted_at,
+          (SELECT count(*) FROM guest_files f WHERE f.invite_id = i.id)::int AS files
+        FROM guest_invites i WHERE i.status <> 'cancelled' ORDER BY i.check_in LIMIT 300`);
+    } catch (e2) { if (missing(e2)) return []; throw e2; }
+  }
+}
+async function listReadinessTurnover(q) {
+  try {
+    return await q(`SELECT id, stay_key, guest_name, stay_dates, check_in_date::text AS check_in_date, check_out_date::text AS check_out_date,
+        rooms_booked, check_type, checked_by, checklist, counts, notes, video_sent, photo_mime, photo_name, photo_size, created_at,
+        (photo_data_b64 IS NOT NULL) AS has_photo FROM turnover_checks ORDER BY created_at DESC LIMIT 500`);
+  } catch (e) { if (missing(e)) return []; throw e; }
+}
+async function listCheckinSent(q) {
+  try {
+    const rows = await q(`SELECT value FROM site_settings WHERE key = $1`, ['ops_checkin_sent']);
+    if (!rows[0] || !rows[0].value) return {};
+    const parsed = JSON.parse(rows[0].value);
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+  } catch (e) {
+    if (missing(e) || e instanceof SyntaxError) return {};
+    throw e;
+  }
+}
+
 async function inbox(q) {
   try {
     const rows = await q(`SELECT id, external_event_id, received_at, payload, status
@@ -254,4 +303,5 @@ module.exports = {
   STAGES, FLOOR, MIN_NIGHTS, actor, crmReady, siteReady, listLeads, listEnquiries, listDrafts, addLead, moveLead, leadDetail,
   listBlocks, addBlock, releaseBlock, quoteCustom, saveCustomPrice, commissions, inbox, captureEnquiry, phoneNorm,
   listInsightBookings, listInsightBlocks,
+  listReadinessBookings, listReadinessInvites, listReadinessTurnover, listCheckinSent,
 };

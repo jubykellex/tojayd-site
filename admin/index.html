@@ -115,6 +115,9 @@
    </div>
    <div data-chart-occupancy></div>
    <div class="mix-grid" data-mix></div>
+   <h3>Check-in readiness</h3>
+   <p class="small">Paid and confirmed arrivals in the next 30 days. Paid test booking 4 is left out. Check-in sent is a manual note only. Nothing is sent from this page.</p>
+   <div class="ready-board" data-readiness="overview"></div>
    <h3>Today’s action queue</h3>
    <div class="queue-grid" data-queue></div>
   </div>
@@ -123,6 +126,7 @@
    <h2>Pipeline</h2>
    <p class="small">Guest enquiries and partner leads, in one board. Follow-up drafts stay drafts. Nothing is sent from this page.</p>
    <p class="err" data-ops-err hidden></p>
+   <div class="pills view-pills" data-pipe-views role="group" aria-label="Saved pipeline views"></div>
    <div class="pipe-tools">
     <input type="search" data-pipe-q placeholder="Search pipeline" aria-label="Search name, phone, email or notes">
     <div class="pills" data-pipe-source role="group" aria-label="Source">
@@ -260,6 +264,10 @@
   <div data-view="web" hidden>
    <h2>Website bookings</h2>
    <p class="small">Paid online through Paystack. "Waiting to pay" holds the dates for 30 minutes, then lets them go.</p>
+   <div class="pills view-pills" data-web-views role="group" aria-label="Saved booking views"></div>
+   <h3>Check-in readiness</h3>
+   <p class="small">Paid and confirmed arrivals in the next 30 days. Paid test booking 4 is left out. Copy a reminder draft and send it yourself. Nothing is sent from this page.</p>
+   <div class="ready-board" data-readiness="web"></div>
    <div class="card" style="padding:12px 20px"><table><thead><tr><th>Ref</th><th>Guest</th><th>Stay</th><th class="hide-sm">Dates</th><th>Status</th><th class="hide-sm">Paid</th></tr></thead><tbody data-web><tr><td colspan="6">Loading…</td></tr></tbody></table></div>
    <h3 style="margin-top:32px">Emails</h3>
    <form class="card" data-testmail><label class="fld"><span>Send a test email to (leave empty for the business inbox)</span><input type="email" name="to"></label>
@@ -386,6 +394,7 @@
 <script src="/admin/pipeline.js"></script>
 <script src="/admin/revenue.js"></script>
 <script src="/admin/charts.js"></script>
+<script src="/admin/readiness.js"></script>
 <script src="/admin/admin.js" defer></script>
 <script src="/admin/ops.js" defer></script>
 </body>
