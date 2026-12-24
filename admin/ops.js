@@ -6,9 +6,11 @@ var esc=function(t){return String(t==null?'':t).replace(/&/g,'&amp;').replace(/<
 var KEY='tojayd_admin';
 var P=window.TojaydPipeline||{};
 var STAGES=P.STAGES||[['new','New'],['contacted','Contacted'],['quoted','Quoted'],['booked','Booked'],['lost','Lost']];
-var cache={leads:[],enquiries:[],drafts:[],blocks:[],commissions:[],inbox:[],cards:[]};
+var cache={leads:[],enquiries:[],drafts:[],blocks:[],commissions:[],inbox:[],cards:[],rules:[],postStay:[]};
 var pipeState={q:'',source:'all',view:'kanban'};
+var followView='drafts';
 var overview=null;
+var Rev=window.TojaydRevenue||{};
 
 function pw(){ return sessionStorage.getItem(KEY)||''; }
 function api(method,query,body){
@@ -74,9 +76,102 @@ $('[data-queue]')&&$('[data-queue]').addEventListener('click',function(e){
 function loadOps(){
   return Promise.all([
     api('GET','?action=ops').then(function(j){ cache.leads=j.leads||[]; cache.enquiries=j.enquiries||[]; cache.drafts=j.drafts||[]; cache.blocks=j.blocks||[]; cache.commissions=j.commissions||[]; cache.inbox=j.inbox||[]; opsErr(''); renderBlocks(); renderCommissions(); renderFollowups(); renderInbox(); }),
-    api('GET','?action=pipeline').then(function(j){ cache.cards=j.cards||[]; renderPipe(); }, function(){ cache.cards=[]; renderPipe(); })
-  ]).catch(function(err){ opsErr('Could not load the operations views ('+err+').'); });
+    api('GET','?action=pipeline').then(function(j){ cache.cards=j.cards||[]; renderPipe(); }, function(){ cache.cards=[]; renderPipe(); }),
+    loadRules(),
+    loadPostStay()
+  ]).then(function(){ showFollowView(); }).catch(function(err){ opsErr('Could not load the operations views ('+err+').'); });
 }
+function monthNow(){ return new Date(Date.now()+36e5).toISOString().slice(0,7); }
+function loadRules(){
+  return api('GET','?action=pricing-rules').then(function(j){ cache.rules=j.rules||[]; renderRules(j); }, function(){ cache.rules=[]; renderRules({tableReady:false,rules:[]}); });
+}
+function loadPostStay(){
+  return api('GET','?action=post-stay').then(function(j){ cache.postStay=j.guests||[]; renderPostStay(); }, function(){ cache.postStay=[]; renderPostStay(); });
+}
+function downloadCsv(month){
+  var out=$('[data-export-out]');
+  return fetch('/api/admin/?action=export-csv&month='+encodeURIComponent(month),{headers:{'x-admin-key':pw()}})
+    .then(function(r){ if(!r.ok) return r.json().catch(function(){return {};}).then(function(j){ throw (j.error||('http_'+r.status)); }); return r.blob(); })
+    .then(function(blob){
+      var a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download='tojayd-owner-'+month+'.csv'; document.body.appendChild(a); a.click(); a.remove();
+      if(out){ out.hidden=false; out.textContent='Downloaded the owner CSV for '+month+'. Paid test booking 4 is left out.'; }
+    }, function(err){ if(out){ out.hidden=false; out.className='err'; out.textContent='Could not export the CSV ('+err+').'; } });
+}
+var exportForm=$('[data-export-form]');
+if(exportForm){
+  if(exportForm.elements.month && !exportForm.elements.month.value) exportForm.elements.month.value=monthNow();
+  exportForm.addEventListener('submit',function(e){ e.preventDefault(); downloadCsv(exportForm.elements.month.value); });
+}
+function renderRules(meta){
+  var tb=$('[data-rules]'), note=$('[data-rules-note]'); if(!tb) return;
+  if(note) note.textContent=meta&&meta.tableReady===false?'The pricing rules table is not on this database yet. The simulator still uses the rate card. Saving a rule will try to create the table.':'Saved rules stay in this portal. The live checkout rate card does not change.';
+  var rows=cache.rules||[];
+  if(!rows.length){ tb.innerHTML='<tr><td colspan="7">No saved pricing rules yet.</td></tr>'; return; }
+  tb.innerHTML=rows.map(function(r){
+    var bits=[];
+    if(r.weekendUpliftPct!=null) bits.push('Weekend '+r.weekendUpliftPct+'%');
+    if(r.seasonalAdjustPct!=null) bits.push('Seasonal '+r.seasonalAdjustPct+'%');
+    if(r.extendedStayDiscountPct!=null) bits.push('Extended '+r.extendedStayDiscountPct+'%');
+    if(r.weekendOnly) bits.push('Weekend nights only');
+    return '<tr><td>'+esc(r.name)+'</td><td>'+day(r.startDate)+' to '+day(r.endDate)+'</td><td>'+esc(r.stayOption?((P.stayLabel&&P.stayLabel(r.stayOption))||r.stayOption):'Every stay')+'</td><td class="hide-sm">'+esc(bits.join(', ')||'Minimum stay only')+'</td><td>'+esc(String(r.minNights||2))+'</td><td>'+(r.active?'Active':'Inactive')+'</td><td><button class="btn line" type="button" data-rule-toggle="'+r.id+'" data-active="'+(r.active?'0':'1')+'">'+(r.active?'Switch off':'Switch on')+'</button></td></tr>';
+  }).join('');
+}
+$('[data-rules]')&&$('[data-rules]').addEventListener('click',function(e){
+  var b=e.target.closest('[data-rule-toggle]'); if(!b) return;
+  api('POST','',{action:'pricing_rule_toggle',id:+b.getAttribute('data-rule-toggle'),active:b.getAttribute('data-active')==='1'}).then(loadRules,function(err){ var n=$('[data-rule-err]'); if(n){ n.hidden=false; n.textContent='Could not update the rule ('+err+').'; } });
+});
+$('[data-rule-form]')&&$('[data-rule-form]').addEventListener('submit',function(e){
+  e.preventDefault(); var f=this, err=$('[data-rule-err]'); err.hidden=true;
+  api('POST','',{action:'pricing_rule_save',name:f.elements.name.value,stayOption:f.elements.stayOption.value,startDate:f.elements.startDate.value,endDate:f.elements.endDate.value,weekendUpliftPct:f.elements.weekendUpliftPct.value,seasonalAdjustPct:f.elements.seasonalAdjustPct.value,extendedStayDiscountPct:f.elements.extendedStayDiscountPct.value,minNights:f.elements.minNights.value,weekendOnly:f.elements.weekendOnly.checked,active:true})
+    .then(function(){ f.reset(); f.elements.minNights.value='2'; loadRules(); }, function(ex){ err.hidden=false; err.textContent='Could not save the rule ('+ex+').'; });
+});
+function renderSim(sim){
+  var host=$('[data-sim-out]'); if(!host) return;
+  host.hidden=false;
+  var rows=(sim.lines||[]).map(function(n){ return '<tr><td>'+day(n.date)+'</td><td>'+esc(n.label)+'</td><td>'+naira(n.ngn)+'</td></tr>'; }).join('');
+  host.innerHTML='<div class="sim-kpis">'+
+    '<article class="kpi"><p class="lab">Nights</p><p class="val">'+esc(String(sim.nights))+'</p><p class="sub">'+(sim.minStayOk?'Minimum stay met':'Needs '+sim.minNights+' nights')+'</p></article>'+
+    '<article class="kpi"><p class="lab">ADR</p><p class="val">'+naira(sim.adrNgn)+'</p><p class="sub">Average daily rate</p></article>'+
+    '<article class="kpi"><p class="lab">Stay total</p><p class="val">'+naira(sim.totalNgn)+'</p><p class="sub">'+(sim.discountNgn?('Discount '+naira(sim.discountNgn)):'No extended-stay discount')+'</p></article>'+
+    '<article class="kpi"><p class="lab">Direct saving vs 15% OTA</p><p class="val">'+naira(sim.directSavingsNgn)+'</p><p class="sub">OTA commission would be '+naira(sim.otaCommissionNgn)+'</p></article>'+
+    '</div><p class="small">The live checkout rate card is unchanged. This is a planning figure only.</p>'+
+    '<div class="table-wrap"><table class="sim-table"><thead><tr><th>Night</th><th>Rate note</th><th>Nightly</th></tr></thead><tbody>'+rows+'</tbody></table></div>';
+}
+$('[data-sim-form]')&&$('[data-sim-form]').addEventListener('submit',function(e){
+  e.preventDefault(); var f=this, err=$('[data-sim-err]'); err.hidden=true;
+  var opts={stay:f.elements.stay.value,checkIn:f.elements.checkIn.value,checkOut:f.elements.checkOut.value,weekendUpliftPct:f.elements.weekendUpliftPct.value,seasonalAdjustPct:f.elements.seasonalAdjustPct.value,extendedStayDiscountPct:f.elements.extendedStayDiscountPct.value,rules:f.elements.applyRules.checked?cache.rules:[]};
+  var local=Rev.simulateStay?Rev.simulateStay(opts):null;
+  if(local&&local.ok) renderSim(local);
+  api('POST','',Object.assign({action:'rate_simulate',applyRules:f.elements.applyRules.checked},opts)).then(renderSim,function(ex){
+    if(local&&local.ok) return;
+    err.hidden=false; err.textContent=typeof ex==='string'?ex:'Could not simulate this stay.';
+  });
+});
+function renderPostStay(){
+  var host=$('[data-poststay-list]'); if(!host) return;
+  var rows=cache.postStay||[];
+  if(!rows.length){ host.innerHTML='<div class="card">No paid guests checked out in the last 1 to 30 days.</div>'; return; }
+  host.innerHTML=rows.map(function(g){
+    return '<article class="card"><h3>'+esc(g.guest_name)+'</h3><p class="small">'+esc(g.stayName||'')+' · checked out '+day(g.check_out)+' · '+esc(String(g.daysSinceCheckout))+' day'+(g.daysSinceCheckout===1?'':'s')+' ago</p>'+
+      '<div class="draft"><p class="small">Review request draft, from 24 hours after check-out, not sent</p><pre>'+esc(g.reviewDraft)+'</pre><button class="btn line" type="button" data-copy-post>Copy review request</button></div>'+
+      '<div class="draft"><p class="small">Repeat direct-booking invite, not sent</p><pre>'+esc(g.repeatDraft)+'</pre><button class="btn" type="button" data-copy-post>Copy repeat invite</button></div></article>';
+  }).join('');
+}
+function showFollowView(){
+  var drafts=$('[data-followups]'), post=$('[data-poststay]');
+  if(drafts) drafts.hidden=followView!=='drafts';
+  if(post) post.hidden=followView!=='poststay';
+  $$('[data-follow]').forEach(function(b){ b.setAttribute('aria-pressed', String(b.getAttribute('data-follow')===followView)); });
+}
+$('[data-follow-filter]')&&$('[data-follow-filter]').addEventListener('click',function(e){
+  var b=e.target.closest('[data-follow]'); if(!b) return;
+  followView=b.getAttribute('data-follow'); showFollowView();
+  if(followView==='poststay') loadPostStay();
+});
+$('[data-poststay]')&&$('[data-poststay]').addEventListener('click',function(e){
+  var b=e.target.closest('[data-copy-post]'); if(!b) return;
+  var pre=b.parentNode.querySelector('pre'); copyText(pre?pre.textContent:'', b);
+});
 function visibleCards(){ return P.filterCards?P.filterCards(cache.cards,{q:pipeState.q,source:pipeState.source}):cache.cards; }
 function cardMeta(c){
   var bits=[P.stayLabel?P.stayLabel(c.stay):c.stay, c.checkIn?day(c.checkIn):'', c.phone||c.email||c.org||''].filter(Boolean);
@@ -325,6 +420,8 @@ document.addEventListener('click',function(e){
   var name=tab.getAttribute('data-tab');
   if(name==='overview') loadOverview();
   if(['pipeline','calendar','prices','commissions','followups','inbox'].indexOf(name)>=0) loadOps();
+  if(name==='followups') showFollowView();
+  if(name==='overview'){ var m=$('[data-export-form] input[name=month]'); if(m && !m.value) m.value=monthNow(); }
 });
 var app=$('[data-app]');
 if(app){
