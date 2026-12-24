@@ -17,9 +17,9 @@
 <link rel="preload" href="/fonts/CormorantGaramond.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/fonts/Montserrat.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/style.css">
-
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Home", "item": "https://tojaydlagos.com/"}, {"@type": "ListItem", "position": 2, "name": "Guest guide", "item": "https://tojaydlagos.com/guide/"}]}</script>
 </head>
-<body>
+<body class="guide-page">
 <a class="skip" href="#main">Skip to content</a>
 <header class="hdr"><div class="bar">
  <a class="logo" href="/" aria-label="Tojayd Stays, home"><img src="/logo/lockup-plum.png" width="509" height="112" alt="TOJAYD"></a>
@@ -28,20 +28,65 @@
  <button class="menu" type="button" aria-expanded="false" aria-controls="nav" aria-label="Menu"><span></span><span></span></button>
 </div></header>
 <main id="main">
-<div class="wrap ph-head"><p class="crumbs"><a href="/">Home</a> / Guest guide</p><h1>Guest guide</h1><p class="lede">Everything you need from the day before you arrive to the morning you leave.</p></div>
+<div class="wrap ph-head">
+ <p class="crumbs"><a href="/">Home</a> / Guest guide</p>
+ <h1>Guest guide</h1>
+ <p class="lede">Everything you need from the day before you arrive to the morning you leave.</p>
+ <p class="guide-print-row"><button class="btn line" type="button" data-print-guide>Print / save PDF guide</button></p>
+ <noscript><p class="small">Use your browser’s print command to save this guide as a PDF.</p></noscript>
+</div>
 <section style="padding-top:0"><div class="wrap prose">
-<ul class="toc"><li><a class="tlink" href="#before">Before you arrive</a></li><li><a class="tlink" href="#arrive">Arriving</a></li><li><a class="tlink" href="#house">In the house</a></li><li><a class="tlink" href="#help">Help</a></li><li><a class="tlink" href="#leaving">Leaving</a></li></ul>
-<h2 id="before">Before you arrive</h2><p>The day before you arrive we send, on WhatsApp, the exact address and a map pin, directions into the compound and your keypad code.</p>
-<h2 id="arrive">Arriving</h2><p>Check-in is from 2pm. Enter the code on the keypad at the entrance. Parking is free inside the compound. If anything does not work as expected, message us straight away on WhatsApp.</p>
-<h2 id="house">In the house</h2>
-<h3>Power</h3><p>The house runs on 24/7 solar power.</p>
-<h3>Wi-Fi and TV</h3><p>High-speed Wi-Fi is included. The living room TV has Netflix.</p>
-<h3>Air conditioning</h3><p>Please switch the air conditioning off when you go out, and keep doors and windows closed while it runs.</p>
-<h3>House rules</h3><p>No parties or events. Guests up to the number booked.</p>
-<h2 id="help">Help during your stay</h2><p>Message us on WhatsApp at <a class="tlink wa-link" href="https://wa.me/2347070069822" data-wa="help during my stay" data-ev="whatsapp_click" target="_blank" rel="noopener">+234 707 006 9822</a> for anything at all.</p>
-<p>In an emergency in Lagos call <a class="tlink" href="tel:112">112</a> or <a class="tlink" href="tel:767">767</a> first, then tell us. A fire extinguisher is in the house. There is one exterior camera, at the gate, and none inside.</p>
-<h2 id="leaving">Leaving</h2><p>Check-out is by 11am. Before you go, please switch off the air conditioning and lights, close the windows and the door behind you, and send us a message so we know you have left. Your caution deposit is refunded after the house has been checked.</p>
-<p>If you enjoyed your stay, a review on Airbnb, or a tag on Instagram at <a class="tlink" href="https://www.instagram.com/tojaydlagos" target="_blank" rel="noopener" data-ev="instagram_click">@tojaydlagos</a>, helps us more than anything.</p>
+<nav class="guide-pills" aria-label="Guide sections">
+ <a href="#arrival">Arrival and house essentials</a>
+ <a href="#power">Power and Wi-Fi</a>
+ <a href="#area">Sangotedo and Lekki highlights</a>
+ <a href="#care">House care and check-out</a>
+ <a href="#support">Direct concierge support</a>
+</nav>
+
+<details class="guide-sec" id="arrival" open>
+ <summary>Arrival and house essentials</summary>
+ <h2>Before you arrive</h2>
+ <p>The day before you arrive we send, on WhatsApp, the exact address and a map pin, directions into the compound and your keypad code. The address is shared only after the booking is confirmed and the lead guest’s ID is checked.</p>
+ <h2>Arriving</h2>
+ <p>Check-in is from 2pm. Enter the code on the keypad at the entrance. Parking is free inside the compound. If anything does not work as expected, message us straight away on WhatsApp.</p>
+ <h2>In the house</h2>
+ <h3>Air conditioning</h3>
+ <p>Please switch the air conditioning off when you go out, and keep doors and windows closed while it runs.</p>
+ <h3>House rules</h3>
+ <p>No parties or events. Guests up to the number booked.</p>
+</details>
+
+<details class="guide-sec" id="power" open>
+ <summary>Power and Wi-Fi</summary>
+ <h3>Power</h3>
+ <p>The house runs on 24/7 solar power.</p>
+ <h3>Wi-Fi and TV</h3>
+ <p>Wi-Fi is included. The living room TV has Netflix.</p>
+</details>
+
+<details class="guide-sec" id="area" open>
+ <summary>Sangotedo and Lekki highlights</summary>
+ <p>The house is in Sangotedo, Lagos, inside a secure private compound. We share the exact address and a map pin once your booking is confirmed.</p>
+ <ul>
+  <li><strong>Novare Lekki Mall</strong> is in Sangotedo, with a cinema, banks, groceries, shops and restaurants.</li>
+  <li><strong>Lagos Business School</strong>, the Lekki campus of Pan-Atlantic University, is in Sangotedo.</li>
+  <li>Guests also stay here while working in Ajah, Lekki and the Lekki Free Zone.</li>
+ </ul>
+ <p>See more on the <a class="tlink" href="/area/">Sangotedo</a> page. Message us on WhatsApp if you would like to know what is nearby.</p>
+</details>
+
+<details class="guide-sec" id="care" open>
+ <summary>House care and check-out</summary>
+ <p>Check-out is by 11am. Before you go, please switch off the air conditioning and lights, close the windows and the door behind you, and send us a message so we know you have left. Your caution deposit is refunded after the house has been checked.</p>
+ <p>If you enjoyed your stay, a review on Airbnb, or a tag on Instagram at <a class="tlink" href="https://www.instagram.com/tojaydlagos" target="_blank" rel="noopener" data-ev="instagram_click">@tojaydlagos</a>, helps us more than anything.</p>
+</details>
+
+<details class="guide-sec" id="support" open>
+ <summary>Direct concierge support</summary>
+ <p>Message us on WhatsApp at <a class="tlink wa-link" href="https://wa.me/2347070069822" data-wa="help during my stay" data-ev="whatsapp_click" target="_blank" rel="noopener">+234 707 006 9822</a> for anything at all. You can also email <a class="tlink" href="mailto:tojaydlagos@gmail.com">tojaydlagos@gmail.com</a>.</p>
+ <p>In an emergency in Lagos call <a class="tlink" href="tel:112">112</a> or <a class="tlink" href="tel:767">767</a> first, then tell us. A fire extinguisher is in the house. There is one exterior camera, at the gate, and none inside.</p>
+</details>
 </div></section>
 </main>
 <footer><div class="wrap">

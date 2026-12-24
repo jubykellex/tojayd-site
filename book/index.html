@@ -17,7 +17,7 @@
 <link rel="preload" href="/fonts/CormorantGaramond.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/fonts/Montserrat.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/style.css">
-
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Home", "item": "https://tojaydlagos.com/"}, {"@type": "ListItem", "position": 2, "name": "Book", "item": "https://tojaydlagos.com/book/"}]}</script>
 </head>
 <body class="no-wa">
 <a class="skip" href="#main">Skip to content</a>
@@ -29,8 +29,14 @@
 </div></header>
 <main id="main">
 <div class="wrap ph-head"><p class="crumbs"><a href="/">Home</a> / Book</p><h1>Check dates and prices</h1>
-<p class="lede">See the full price for your dates, night by night, then send the request on WhatsApp. Nothing is charged until we confirm in writing.</p></div>
-<section style="padding-top:0" aria-label="Booking"><div class="wrap stay-body">
+<p class="lede">See the full price for your dates, night by night, then book and pay online or send the request on WhatsApp.</p></div>
+<section style="padding-top:0" aria-label="Booking"><div class="wrap">
+ <ol class="book-steps" data-book-steps aria-label="Booking steps">
+  <li data-book-step="1" aria-current="step"><span class="n">1</span><span>Dates and space</span></li>
+  <li data-book-step="2"><span class="n">2</span><span>Guest details</span></li>
+  <li data-book-step="3"><span class="n">3</span><span>Confirm and pay</span></li>
+ </ol>
+</div><div class="wrap stay-body">
  <div><div class="bw" id="book" data-widget>
  <h2>Your stay</h2>
  <p class="from" data-from>From <b class="num">£100</b> a night (₦175,000), Sunday to Thursday nights</p>
@@ -42,6 +48,12 @@
  </form>
  <div class="quote" aria-live="polite" data-quote><p class="msg">Choose your dates to see the full price, night by night. Minimum stay 2 nights. Check-in from 2pm, check-out by 11am.</p></div>
  <div class="actions"><a class="btn" data-req href="https://wa.me/2347070069822" target="_blank" rel="noopener" data-ev="book_request_whatsapp"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 11.6a8.5 8.5 0 0 1-12.6 7.4L3.5 20.5l1.5-4.3A8.5 8.5 0 1 1 20.5 11.6z" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M9 8.5c0 3.5 3 6.5 6.5 6.5l1-1.6-2-1-1 .9c-1-.4-2.4-1.8-2.8-2.8l.9-1-1-2z" fill="currentColor"/></svg>Request to book on WhatsApp</a></div>
+ <ul class="book-reass" data-reass>
+  <li>Paystack confirms the payment before the booking is confirmed</li>
+  <li>Dates are held for 30 minutes while you pay</li>
+  <li>No listing-site guest service fee</li>
+  <li>Direct support on WhatsApp, +234 707 006 9822</li>
+ </ul>
  <p class="note">Nothing is charged now. We confirm availability and the total in writing. Your booking is confirmed when your payment has reached us, through the Tojayd Paystack link or business account only. Naira figures are our naira rates.</p>
  <div class="also" data-also hidden></div>
 </div></div>

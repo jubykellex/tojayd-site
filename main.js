@@ -34,6 +34,17 @@ if(A.GA4_ID){ /* sets cookies: load only after consent */
     b.addEventListener('click',function(e){var v=e.target.getAttribute('data-c'); if(!v)return; try{localStorage.setItem('tjConsent',v)}catch(x){} b.remove(); if(v==='yes')startGA();}); }
 }
 
+/* ---------- Wave 1B: booking progress (defined before the enquiry form uses it) ---------- */
+function setBookStep(n){
+  var list=$('[data-book-steps]'); if(!list) return;
+  $$('[data-book-step]',list).forEach(function(li){
+    var s=+li.getAttribute('data-book-step');
+    li.classList.toggle('is-done',s<n);
+    if(s===n) li.setAttribute('aria-current','step'); else li.removeAttribute('aria-current');
+  });
+}
+window.tojaydBookStep=setBookStep;
+
 /* ---------- WhatsApp links ---------- */
 function waUrl(text){return 'https://wa.me/'+WA+(text?'?text='+encodeURIComponent(text):'');}
 function waLinkText(ctx){ return 'Hello Tojayd, I would like to ask about '+(ctx||'a stay')+'.'+(agent?'\nAgent code: '+agent:'')+(src&&!/instagram/i.test(ctx||'')?'\nFound you via: '+src:'')+'\nMy dates are: '; }
@@ -154,8 +165,12 @@ if(nf){
     stepEl.textContent='Step '+(i+1)+' of '+steps.length; stepEl.hidden=false;
     barEl.hidden=false; $('i',barEl).style.transform='scaleX('+((i+1)/steps.length)+')';
     bBack.hidden=i===0; bNext.hidden=i===steps.length-1; bSend.hidden=i!==steps.length-1;
+    var box=nf.closest('details');
+    if(window.tojaydBookStep && box && box.open) window.tojaydBookStep(i===steps.length-1?3:2);
     if(move){ var f=$('input,textarea',steps[i]); if(f)f.focus(); } }
   nf.classList.add('nf-js'); nfShow(0,false);
+  var nfBox=nf.closest('details');
+  if(nfBox) nfBox.addEventListener('toggle',function(){ if(nfBox.open&&window.tojaydBookStep) window.tojaydBookStep(cur===steps.length-1?3:2); });
   nf.addEventListener('input',function(e){ var f=e.target;
     if(f.getAttribute('aria-invalid')!=='true')return;
     var ok=f.name==='name'?!!val('name'):f.name==='phone'?val('phone').replace(/\D/g,'').length>=7:f.name==='email'?(!val('email')||f.checkValidity()):true;
@@ -225,6 +240,22 @@ if(RV.length){ $$('[data-reviews]').forEach(function(sec){ var box=$('[data-revs
 $$('[data-map]').forEach(function(m){ var b=$('button',m); if(!b)return; b.addEventListener('click',function(){
   var f=document.createElement('iframe'); f.src=m.getAttribute('data-map'); f.title='Map of the Sangotedo area, Lagos'; f.loading='lazy'; f.referrerPolicy='no-referrer';
   m.innerHTML=''; m.appendChild(f); track('area_map_open'); }); });
+/* ---------- Wave 1B: homepage sticky conversion bar, after the hero ---------- */
+var cbar=$('#cbar'), hero=$('.hero6');
+if(cbar&&hero){
+  var setCbar=function(on){ cbar.hidden=!on; document.body.classList.toggle('cbar-on',on); };
+  if('IntersectionObserver' in window){
+    new IntersectionObserver(function(es){ es.forEach(function(x){ setCbar(!x.isIntersecting); }); },{threshold:0.05}).observe(hero);
+  } else {
+    var onScroll=function(){ setCbar(window.scrollY>hero.offsetHeight-80); };
+    onScroll(); window.addEventListener('scroll',onScroll,{passive:true});
+  }
+}
+
+/* ---------- Wave 1B: print the guest guide ---------- */
+var printBtn=$('[data-print-guide]');
+if(printBtn){ printBtn.addEventListener('click',function(){ $$('.guide-sec').forEach(function(d){ d.open=true; }); window.print(); track('guide_print'); }); }
+
 /* ---------- v6: header turns solid once the hero is behind it ---------- */
 var hdr=$('.hdr.over');
 if(hdr){ var hs=function(){hdr.classList.toggle('solid',window.scrollY>40||(nav&&nav.classList.contains('open')));}; hs(); window.addEventListener('scroll',hs,{passive:true}); if(menu)menu.addEventListener('click',hs); }
