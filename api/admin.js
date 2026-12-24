@@ -21,6 +21,7 @@ const G = require('./_lib/guest');
 const A = require('./_lib/agreement');
 const P = require('../pricing.js');
 const R = require('../admin/revenue.js');
+const Ready = require('../admin/readiness.js');
 
 const PAID = ['paid', 'confirmed', 'registered', 'checked_in', 'checked_out'];
 const TEST_BOOKING_ID = 4;
@@ -131,13 +132,19 @@ async function listPipeline(q) {
       next_follow_up_on::text AS next_follow_up_on, created_at, updated_at
     FROM crm.v_portal_leads ORDER BY updated_at DESC LIMIT 300`, [], []);
   leads.forEach(l => {
+    const parsed = Ready.parseLeadNotes(l.fit_notes);
+    const stay = parsed.stay || '';
+    const checkIn = parsed.checkIn || '';
+    const checkOut = parsed.checkOut || '';
     cards.push({
       kind: 'lead', id: l.id, name: l.contact_name || l.org_name || ('Lead ' + l.id), phone: l.contact_phone || '', email: l.contact_email || '',
       notes: l.fit_notes || '', org: l.org_name || '', source: l.channel || 'manual', channel: l.channel || '', rawStage: l.stage,
-      stage: leadStage(l.stage), stay: '', checkIn: '', checkOut: '', valueNgn: 0, receivedAt: l.updated_at || l.created_at
+      stage: leadStage(l.stage), stay, checkIn, checkOut,
+      valueNgn: parsed.budgetNgn || quoteValue(stay, checkIn, checkOut),
+      receivedAt: l.created_at || l.updated_at
     });
   });
-  return cards;
+  return cards.map(c => Object.assign(c, { score: Ready.scoreLead(c) }));
 }
 
 async function computeOverview(q) {
@@ -203,6 +210,7 @@ async function computeOverview(q) {
   turnoverIssues.slice(0, 8).forEach(s => {
     queue.push({ type: 'turnover', title: 'Open turnover flag', detail: (s.guest_name || 'Stay') + ', ' + (s.stay_dates || ''), tab: 'turnover', id: s.stay_key });
   });
+  Ready.overdueQueueItems(cards).forEach(item => { queue.push(item); });
 
   return {
     generatedAt: new Date().toISOString(),
@@ -449,6 +457,51 @@ function sendCsv(res, month, csv) {
   res.end(csv);
 }
 
+async function computeReadiness(q) {
+  const O = require('./_lib/ops');
+  const today = todayLagos();
+  const bookings = await O.listReadinessBookings(q);
+  const invites = await O.listReadinessInvites(q);
+  const turnRows = await O.listReadinessTurnover(q);
+  let turnover = [];
+  try { turnover = require('./_lib/turnover').groupAndDiffChecks(turnRows); }
+  catch (e) { turnover = []; }
+  const checkinSent = await O.listCheckinSent(q);
+  const arrivals = Ready.upcomingArrivals(bookings, { today, invites, turnover, checkinSent });
+  return {
+    generatedAt: new Date().toISOString(),
+    today,
+    arrivals,
+    invites: invites.map(i => ({
+      id: i.id, booking_id: i.booking_id || null, check_in: i.check_in, check_out: i.check_out,
+      status: i.status, email: i.email || '', files: i.files || 0, ids_deleted_at: i.ids_deleted_at || null,
+      guest_name: i.guest_name || i.guest_name_hint || ''
+    })),
+    checkinSent,
+    excludedTestBookingId: TEST_BOOKING_ID,
+    draftOnly: true
+  };
+}
+
+async function markCheckinSent(q, id, sent) {
+  if (Number(id) === TEST_BOOKING_ID) return { status: 409, error: 'test_booking_locked' };
+  const rows = await safe(q, `SELECT id, notes FROM bookings WHERE id = $1`, [id], []);
+  if (!rows[0]) return { status: 404, error: 'not_found' };
+  if (isTestBooking(rows[0])) return { status: 409, error: 'test_booking_locked' };
+  const O = require('./_lib/ops');
+  const map = await O.listCheckinSent(q);
+  if (sent) map[String(id)] = new Date().toISOString();
+  else delete map[String(id)];
+  try {
+    await q(`INSERT INTO site_settings (key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`,
+      ['ops_checkin_sent', JSON.stringify(map)]);
+    return { status: 200, body: { ok: true, id, sent: !!sent, persisted: true, draftOnly: true } };
+  } catch (e) {
+    if (missing(e)) return { status: 200, body: { ok: true, id, sent: !!sent, persisted: false, draftOnly: true } };
+    throw e;
+  }
+}
+
 async function enquiryDetail(q, id) {
   const rows = await safe(q, `SELECT e.id, e.source, e.channel::text AS channel, e.status::text AS status, e.received_at,
       e.check_in::text AS check_in, e.check_out::text AS check_out, e.unit_size::text AS unit_size, e.outcome_raw, e.guests_count,
@@ -459,14 +512,14 @@ async function enquiryDetail(q, id) {
   const drafts = await safe(q, `SELECT d.id, d.template_key, d.body_text AS body, d.status, f.due_on::text AS due_on
     FROM crm.message_drafts d JOIN crm.follow_ups f ON f.id = d.follow_up_id
     WHERE f.enquiry_id = $1 ORDER BY f.due_on, d.id`, [id], []);
-  return {
-    enquiry: {
-      kind: 'enquiry', id: e.id, name: e.full_name || ('Enquiry ' + e.id), phone: e.phone_e164 || '', email: e.email_norm || '',
-      notes: e.outcome_raw || '', source: e.source || '', channel: e.channel || '', rawStage: e.status, stage: enquiryStage(e.status),
-      stay, checkIn: ds(e.check_in), checkOut: ds(e.check_out), guests: e.guests_count, valueNgn: quoteValue(stay, ds(e.check_in), ds(e.check_out))
-    },
-    drafts
+  const enquiry = {
+    kind: 'enquiry', id: e.id, name: e.full_name || ('Enquiry ' + e.id), phone: e.phone_e164 || '', email: e.email_norm || '',
+    notes: e.outcome_raw || '', source: e.source || '', channel: e.channel || '', rawStage: e.status, stage: enquiryStage(e.status),
+    stay, checkIn: ds(e.check_in), checkOut: ds(e.check_out), guests: e.guests_count, valueNgn: quoteValue(stay, ds(e.check_in), ds(e.check_out)),
+    receivedAt: e.received_at
   };
+  enquiry.score = Ready.scoreLead(enquiry);
+  return { enquiry, drafts };
 }
 
 async function moveEnquiry(q, id, stage, who) {
@@ -518,6 +571,7 @@ const handler = S.handler(async (req, res, q) => {
       const cards = await listPipeline(q);
       return S.send(res, 200, { cards, stages: ['new', 'contacted', 'quoted', 'booked', 'lost'] });
     }
+    if (action === 'readiness') return S.send(res, 200, await computeReadiness(q));
     if (action === 'enquiry') {
       const detail = await enquiryDetail(q, id);
       if (!detail) return S.fail(res, 404, 'not_found');
@@ -618,6 +672,11 @@ const handler = S.handler(async (req, res, q) => {
     if (r.error) return S.fail(res, r.status, r.error);
     return S.send(res, 200, r.body);
   }
+  if (b.action === 'checkin_sent') {
+    const r = await markCheckinSent(q, id, b.sent !== false && b.sent !== 'false' && b.sent !== 0);
+    if (r.error) return S.fail(res, r.status, r.error);
+    return S.send(res, 200, r.body);
+  }
   if (b.action === 'enquiry_move') {
     const r = await moveEnquiry(q, id, S.str(b.stage, 30), require('./_lib/ops').actor(req));
     if (r.error) return S.fail(res, r.status, r.error);
@@ -709,6 +768,8 @@ const handler = S.handler(async (req, res, q) => {
 
 handler.computeOverview = computeOverview;
 handler.computeInsights = computeInsights;
+handler.computeReadiness = computeReadiness;
+handler.markCheckinSent = markCheckinSent;
 handler.listPipeline = listPipeline;
 handler.quoteMessage = quoteMessage;
 handler.enquiryStage = enquiryStage;

@@ -5,9 +5,12 @@ var $=function(s,r){return (r||document).querySelector(s)}, $$=function(s,r){ret
 var esc=function(t){return String(t==null?'':t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');};
 var KEY='tojayd_admin';
 var P=window.TojaydPipeline||{};
+var Ready=window.TojaydReadiness||{};
 var STAGES=P.STAGES||[['new','New'],['contacted','Contacted'],['quoted','Quoted'],['booked','Booked'],['lost','Lost']];
-var cache={leads:[],enquiries:[],drafts:[],blocks:[],commissions:[],inbox:[],cards:[],rules:[],postStay:[],bookings:[],invites:[]};
-var pipeState={q:'',source:'all',view:'kanban'};
+var cache={leads:[],enquiries:[],drafts:[],blocks:[],commissions:[],inbox:[],cards:[],rules:[],postStay:[],bookings:[],invites:[],readiness:[],checkinSent:{}};
+var pipeState={q:'',source:'all',view:'kanban',saved:'all'};
+var webView='all';
+try{ pipeState.saved=sessionStorage.getItem('tojayd_pipe_view')||'all'; webView=sessionStorage.getItem('tojayd_web_view')||'all'; }catch(e){}
 var followView='drafts';
 var overview=null, insights=null, selected=null;
 var Rev=window.TojaydRevenue||{};
@@ -42,7 +45,11 @@ function jump(tab, id){
   var btn=$$('[data-tab]').filter(function(x){ return x.getAttribute('data-tab')===tab; })[0];
   if(btn) btn.click();
   if(tab==='list' && id) setTimeout(function(){ var row=$('tr[data-id="'+id+'"]'); if(row) row.click(); }, 250);
-  if(tab==='pipeline' && id) setTimeout(function(){ openCard('lead', id); }, 250);
+  if(tab==='pipeline' && id) setTimeout(function(){
+    var raw=String(id), kind=raw.indexOf('enquiry:')===0?'enquiry':'lead', nid=Number(raw.replace(/^enquiry:/,''))||id;
+    var hit=(cache.cards||[]).filter(function(c){ return Number(c.id)===Number(nid); })[0];
+    openCard(hit?hit.kind:kind, nid);
+  }, 250);
   if(tab==='web' && id) setTimeout(function(){ openBooking(id); }, 250);
 }
 
@@ -52,8 +59,98 @@ function loadInsights(){
 }
 function loadOverview(){
   var err=$('[data-overview-err]');
-  return api('GET','?action=overview').then(function(j){ overview=j; if(err){ err.hidden=true; err.textContent=''; } renderOverview(); return loadInsights(); },
+  return api('GET','?action=overview').then(function(j){ overview=j; if(err){ err.hidden=true; err.textContent=''; } renderOverview(); return Promise.all([loadInsights(), loadReadiness()]); },
     function(ex){ if(err){ err.hidden=false; err.textContent='Could not load the overview ('+ex+').'; } });
+}
+function loadReadiness(){
+  return api('GET','?action=readiness').then(function(j){
+    cache.readiness=j.arrivals||[]; cache.checkinSent=j.checkinSent||{};
+    if(j.invites && j.invites.length) cache.invites=j.invites;
+    try{
+      var local=JSON.parse(sessionStorage.getItem('tojayd_checkin_sent')||'{}');
+      Object.keys(local).forEach(function(k){ if(local[k] && !cache.checkinSent[k]) cache.checkinSent[k]=true; });
+    }catch(e){}
+    cache.readiness=(cache.readiness||[]).map(function(a){
+      if(cache.checkinSent[a.id]||cache.checkinSent[String(a.id)]){
+        a.checkinSent=true;
+        if(a.segments){ a.segments=a.segments.map(function(s){ return s.key==='checkin'?Object.assign({},s,{ready:true}):s; }); }
+        a.readyCount=(a.segments||[]).filter(function(s){ return s.ready; }).length;
+        a.scoreLabel=a.readyCount+' of 4 ready';
+        a.pill=a.readyCount===4?'Ready':(a.readyCount>=2?'In progress':'Needs attention');
+      }
+      return a;
+    });
+    renderReadiness(); applyWebView(); renderViewPills();
+  }, function(){ cache.readiness=[]; renderReadiness(); });
+}
+function scoreOf(card){
+  if(card && card.score && card.score.priority) return card.score;
+  return Ready.scoreLead?Ready.scoreLead(card||{}):{priority:'Standard',explanation:'',sla:{overdue:false,label:''},valueNgn:0};
+}
+function scoreHtml(card){
+  var s=scoreOf(card);
+  var pr=(s.priority||'Standard').toLowerCase();
+  return '<div class="score-row"><span class="score-pill '+esc(pr)+'">'+esc(s.priority||'Standard')+'</span>'+
+    (s.sla&&s.sla.overdue?'<span class="sla-flag">Reply overdue</span>':'')+
+    '</div><p class="score-line">'+esc(s.explanation||'')+'</p>';
+}
+function renderViewPills(){
+  var pipeHost=$('[data-pipe-views]'), webHost=$('[data-web-views]');
+  if(pipeHost && Ready.PIPELINE_VIEWS){
+    var counts=Ready.pipelineViewCounts?Ready.pipelineViewCounts(cache.cards||[]):{};
+    pipeHost.innerHTML=Ready.PIPELINE_VIEWS.map(function(v){
+      return '<button type="button" data-pipe-saved="'+esc(v[0])+'" aria-pressed="'+(pipeState.saved===v[0])+'">'+esc(v[1])+'<span class="count">'+(counts[v[0]]||0)+'</span></button>';
+    }).join('');
+  }
+  if(webHost && Ready.BOOKING_VIEWS){
+    var bcounts=Ready.bookingViewCounts?Ready.bookingViewCounts(cache.bookings||[],{invites:cache.invites,today:Ready.todayLagos&&Ready.todayLagos()}):{};
+    webHost.innerHTML=Ready.BOOKING_VIEWS.map(function(v){
+      return '<button type="button" data-web-saved="'+esc(v[0])+'" aria-pressed="'+(webView===v[0])+'">'+esc(v[1])+'<span class="count">'+(bcounts[v[0]]||0)+'</span></button>';
+    }).join('');
+  }
+}
+function setPipeView(view){
+  pipeState.saved=view||'all';
+  try{ sessionStorage.setItem('tojayd_pipe_view', pipeState.saved); }catch(e){}
+  renderViewPills(); renderPipe();
+}
+function setWebView(view){
+  webView=view||'all';
+  try{ sessionStorage.setItem('tojayd_web_view', webView); }catch(e){}
+  renderViewPills(); applyWebView();
+}
+function applyWebView(){
+  var rows=$$('[data-web] tr[data-web-id]');
+  if(!rows.length) return;
+  var ctx={invites:cache.invites,today:Ready.todayLagos&&Ready.todayLagos()};
+  rows.forEach(function(tr){
+    var id=+tr.getAttribute('data-web-id');
+    var b=(cache.bookings||[]).filter(function(x){ return Number(x.id)===id; })[0];
+    var show=!b || !Ready.matchesBookingView || Ready.matchesBookingView(b, webView, ctx);
+    tr.hidden=!show;
+  });
+}
+function reminderDraft(arrival){
+  return Ready.checkinReminderDraft?Ready.checkinReminderDraft(arrival):'';
+}
+function renderReadiness(){
+  var boards=$$('[data-readiness]');
+  if(!boards.length) return;
+  var rows=cache.readiness||[];
+  var html=rows.length?rows.map(function(a){
+    var segs=(a.segments||[]).map(function(s){ return '<i class="'+(s.ready?'on':'')+'" title="'+esc(s.label)+'"></i>'; }).join('');
+    var labels=(a.segments||[]).map(function(s){ return '<span class="'+(s.ready?'on':'')+'">'+esc(s.label)+'</span>'; }).join('');
+    return '<article class="ready-card" data-ready-id="'+a.id+'"><h3>'+esc(a.guest)+'</h3>'+
+      '<p class="ready-meta">'+esc(a.stayName||a.stay||'')+' · '+day(a.checkIn)+' to '+day(a.checkOut)+'</p>'+
+      '<p><span class="ready-pill">'+esc(a.scoreLabel||'')+'</span> <span class="pill">'+esc(a.pill||'')+'</span></p>'+
+      '<div class="ready-bar" aria-hidden="true">'+segs+'</div><div class="ready-segs">'+labels+'</div>'+
+      '<div class="acts">'+
+      '<button class="btn" type="button" data-open-ready="'+a.id+'">Open '+ico('chevron-right')+'</button>'+
+      '<button class="btn line" type="button" data-copy-ready="'+a.id+'">'+ico('copy')+' Copy check-in reminder</button>'+
+      '<button class="btn line" type="button" data-toggle-checkin="'+a.id+'" data-sent="'+(a.checkinSent?'1':'0')+'">'+(a.checkinSent?'Mark check-in not sent':'Mark check-in sent')+'</button>'+
+      '</div><p class="small">Draft only. Nothing is sent from this page.</p></article>';
+  }).join(''):'<article class="ready-card"><h3>No upcoming arrivals</h3><p class="small">Paid and confirmed stays in the next 30 days will show here. Paid test booking 4 is left out.</p></article>';
+  boards.forEach(function(host){ host.innerHTML=html; });
 }
 function renderOverview(){
   if(!overview) return;
@@ -85,11 +182,15 @@ function loadOps(){
   return Promise.all([
     api('GET','?action=ops').then(function(j){ cache.leads=j.leads||[]; cache.enquiries=j.enquiries||[]; cache.drafts=j.drafts||[]; cache.blocks=j.blocks||[]; cache.commissions=j.commissions||[]; cache.inbox=j.inbox||[]; opsErr(''); renderBlocks(); renderCommissions(); renderFollowups(); renderInbox(); }),
     api('GET','?action=pipeline').then(function(j){ cache.cards=j.cards||[]; renderPipe(); }, function(){ cache.cards=[]; renderPipe(); }),
-    api('GET','?action=bookings').then(function(j){ cache.bookings=j.bookings||[]; }, function(){ cache.bookings=[]; }),
-    api('GET','?action=list').then(function(j){ cache.invites=j.invites||[]; }, function(){ cache.invites=[]; }),
+    api('GET','?action=bookings').then(function(j){ cache.bookings=j.bookings||[]; applyWebView(); renderViewPills(); }, function(){ cache.bookings=[]; }),
+    api('GET','?action=list').then(function(j){
+      if(!(cache.invites||[]).some(function(i){ return i.booking_id || i.email; })) cache.invites=j.invites||[];
+      applyWebView(); renderViewPills();
+    }, function(){ if(!(cache.invites||[]).length) cache.invites=[]; }),
     loadRules(),
-    loadPostStay()
-  ]).then(function(){ showFollowView(); }).catch(function(err){ opsErr('Could not load the operations views ('+err+').'); });
+    loadPostStay(),
+    loadReadiness()
+  ]).then(function(){ showFollowView(); renderViewPills(); applyWebView(); }).catch(function(err){ opsErr('Could not load the operations views ('+err+').'); });
 }
 function monthNow(){ return new Date(Date.now()+36e5).toISOString().slice(0,7); }
 function loadRules(){
@@ -183,7 +284,10 @@ $('[data-poststay]')&&$('[data-poststay]').addEventListener('click',function(e){
   var b=e.target.closest('[data-copy-post]'); if(!b) return;
   var pre=b.parentNode.querySelector('pre'); copyText(pre?pre.textContent:'', b);
 });
-function visibleCards(){ return P.filterCards?P.filterCards(cache.cards,{q:pipeState.q,source:pipeState.source}):cache.cards; }
+function visibleCards(){
+  var cards=P.filterCards?P.filterCards(cache.cards,{q:pipeState.q,source:pipeState.source}):cache.cards;
+  return Ready.filterPipeline?Ready.filterPipeline(cards, pipeState.saved):cards;
+}
 function cardMeta(c){
   var bits=[P.stayLabel?P.stayLabel(c.stay):c.stay, c.checkIn?day(c.checkIn):'', c.phone||c.email||c.org||''].filter(Boolean);
   return bits.join(' · ')||'No contact yet';
@@ -207,15 +311,15 @@ function renderPipe(){
     host.hidden=pipeState.view!=='kanban';
     host.innerHTML=STAGES.map(function(s){
       var list=cards.filter(function(c){ return c.stage===s[0]; }).map(function(c){
-        return '<article tabindex="0" draggable="false" data-kind="'+esc(c.kind)+'" data-card="'+c.id+'" data-stage="'+esc(c.stage)+'"><p class="who">'+esc(c.name)+'</p><p class="meta">'+esc(cardMeta(c))+'</p>'+cardMenu(c)+'</article>';
+        return '<article tabindex="0" draggable="false" data-kind="'+esc(c.kind)+'" data-card="'+c.id+'" data-stage="'+esc(c.stage)+'"><p class="who">'+esc(c.name)+'</p><p class="meta">'+esc(cardMeta(c))+'</p>'+scoreHtml(c)+cardMenu(c)+'</article>';
       }).join('')||'<p class="small">None</p>';
       return '<section data-drop-stage="'+s[0]+'"><h3>'+s[1]+'</h3>'+list+'</section>';
     }).join('');
   }
   if(table){
     table.hidden=pipeState.view!=='table';
-    table.innerHTML='<table><thead><tr><th>Name</th><th>Stage</th><th>Source</th><th class="hide-sm">Stay</th><th class="hide-sm">Dates</th><th class="hide-sm"></th></tr></thead><tbody>'+
-      (cards.map(function(c){ return '<tr data-kind="'+esc(c.kind)+'" data-card="'+c.id+'"><td>'+esc(c.name)+'<br><span class="small">'+esc(c.phone||c.email||'')+'</span></td><td>'+esc(c.stage)+'</td><td>'+esc(P.sourceBucket?P.sourceBucket(c.source,c.channel):c.source)+'</td><td class="hide-sm">'+esc(P.stayLabel?P.stayLabel(c.stay):c.stay)+'</td><td class="hide-sm">'+(c.checkIn?day(c.checkIn)+' to '+day(c.checkOut):'')+'</td><td class="hide-sm">'+cardMenu(c)+'</td></tr>'; }).join('')||'<tr><td colspan="6">No matching records.</td></tr>')+
+    table.innerHTML='<table><thead><tr><th>Name</th><th>Stage</th><th>Score</th><th>Source</th><th class="hide-sm">Stay</th><th class="hide-sm">Dates</th><th class="hide-sm"></th></tr></thead><tbody>'+
+      (cards.map(function(c){ return '<tr data-kind="'+esc(c.kind)+'" data-card="'+c.id+'"><td>'+esc(c.name)+'<br><span class="small">'+esc(c.phone||c.email||'')+'</span></td><td>'+esc(c.stage)+'</td><td>'+scoreHtml(c)+'</td><td>'+esc(P.sourceBucket?P.sourceBucket(c.source,c.channel):c.source)+'</td><td class="hide-sm">'+esc(P.stayLabel?P.stayLabel(c.stay):c.stay)+'</td><td class="hide-sm">'+(c.checkIn?day(c.checkIn)+' to '+day(c.checkOut):'')+'</td><td class="hide-sm">'+cardMenu(c)+'</td></tr>'; }).join('')||'<tr><td colspan="7">No matching records.</td></tr>')+
       '</tbody></table>';
   }
 }
@@ -242,6 +346,14 @@ $('[data-pipe]')&&$('[data-pipe]').addEventListener('click',onPipeClick);
 $('[data-pipe-table]')&&$('[data-pipe-table]').addEventListener('click',onPipeClick);
 $('[data-pipe]')&&$('[data-pipe]').addEventListener('keydown',function(e){ var a=e.target.closest('[data-card]'); if(a&&e.key==='Enter') openCard(a.getAttribute('data-kind'), +a.getAttribute('data-card')); });
 $('[data-pipe-q]')&&$('[data-pipe-q]').addEventListener('input',function(){ pipeState.q=this.value; renderPipe(); });
+$('[data-pipe-views]')&&$('[data-pipe-views]').addEventListener('click',function(e){
+  var b=e.target.closest('[data-pipe-saved]'); if(!b) return;
+  setPipeView(b.getAttribute('data-pipe-saved'));
+});
+$('[data-web-views]')&&$('[data-web-views]').addEventListener('click',function(e){
+  var b=e.target.closest('[data-web-saved]'); if(!b) return;
+  setWebView(b.getAttribute('data-web-saved'));
+});
 $('[data-pipe-source]')&&$('[data-pipe-source]').addEventListener('click',function(e){
   var b=e.target.closest('[data-source]'); if(!b) return;
   pipeState.source=b.getAttribute('data-source');
@@ -353,7 +465,7 @@ function openEnquiry(id){
       {label:'Booked', when:c.stage==='booked'?(c.checkIn?day(c.checkIn):'Booked'):''}
     ];
     openDrawer(c.name, '<p>'+esc(phone)+' '+esc(c.email)+'</p><p class="small">'+(c.checkIn?day(c.checkIn)+' to '+day(c.checkOut):'Dates not set')+'</p>'+
-      stepper(c.stage)+'<h3>Timeline</h3>'+timeline(events)+'<h3>Notes</h3><p>'+esc(c.notes||'None')+'</p>'+
+      scoreHtml(c)+stepper(c.stage)+'<h3>Timeline</h3>'+timeline(events)+'<h3>Notes</h3><p>'+esc(c.notes||'None')+'</p>'+
       recordActs('enquiry', c.id, phone, c)+'<h3>Follow-up drafts</h3>'+draftBlock(j.drafts));
   },function(){ openDrawer('Enquiry','<div class="card err">Could not load this enquiry.</div>'); });
 }
@@ -365,7 +477,7 @@ function openLead(id){
     selected={kind:'lead',id:id,card:card};
     var events=(j.events||[]).map(function(ev){ return {label:(ev.from_stage?ev.from_stage+' to ':'')+(ev.to_stage||'Updated'), when:ev.created_at?day(ev.created_at):''}; });
     if(l.created_at) events.unshift({label:'Received', when:day(l.created_at)});
-    openDrawer(card.name, '<p>'+esc(phone)+' '+esc(l.contact_email||'')+'</p>'+stepper(card.stage)+
+    openDrawer(card.name, '<p>'+esc(phone)+' '+esc(l.contact_email||'')+'</p>'+scoreHtml(card)+stepper(card.stage)+
       '<h3>Timeline</h3>'+timeline(events)+'<h3>Notes</h3><p>'+esc(card.notes||l.fit_notes||'None')+'</p>'+
       recordActs('lead', id, phone, card)+'<h3>Follow-up drafts</h3>'+draftBlock(j.drafts));
   },function(){ openDrawer('Lead','<div class="card err">Could not load this lead.</div>'); });
@@ -379,6 +491,18 @@ function openBooking(id){
     '<p class="small">'+esc(b.pay_ref||'')+'</p><p>'+esc(b.email||'')+' '+esc(b.phone||'')+'</p>'+
     '<p>'+esc((P.stayLabel&&P.stayLabel(b.stay_option))||b.stay_option)+' · '+day(b.check_in)+' to '+day(b.check_out)+'</p>'+
     '<p class="num">'+naira(b.amount)+' · '+esc(b.status||'')+'</p>'+
+    (function(){
+      var ready=(cache.readiness||[]).filter(function(a){ return Number(a.id)===Number(id); })[0];
+      if(!ready && Ready.arrivalReadiness && Ready.isPaid && Ready.isPaid(b) && !Ready.isTestBooking(b)){
+        ready=Ready.arrivalReadiness(b,{invites:cache.invites,turnover:[],checkinSent:cache.checkinSent});
+      }
+      if(!ready) return '';
+      var segs=(ready.segments||[]).map(function(s){ return '<i class="'+(s.ready?'on':'')+'"></i>'; }).join('');
+      return '<p><span class="ready-pill">'+esc(ready.scoreLabel)+'</span> <span class="pill">'+esc(ready.pill)+'</span></p>'+
+        '<div class="ready-bar" aria-hidden="true">'+segs+'</div>'+
+        '<div class="acts"><button class="btn line" type="button" data-copy-ready="'+id+'">'+ico('copy')+' Copy check-in reminder</button>'+
+        '<button class="btn line" type="button" data-toggle-checkin="'+id+'" data-sent="'+(ready.checkinSent?'1':'0')+'">'+(ready.checkinSent?'Mark check-in not sent':'Mark check-in sent')+'</button></div>';
+    }())+
     (pay?'<p class="link">'+esc(pay)+'</p><div class="acts"><button class="btn line" type="button" data-copy-pay="'+esc(pay)+'">'+ico('copy')+' Copy payment link</button></div>':'')+
     '<p class="small">Nothing is sent from this drawer.</p>');
 }
@@ -387,6 +511,11 @@ $('[data-drawer-body]')&&$('[data-drawer-body]').addEventListener('click',functi
   if(copy){ var pre=copy.parentNode.querySelector('pre'); copyText(pre?pre.textContent:'', copy); return; }
   var pay=e.target.closest('[data-copy-pay]');
   if(pay){ copyText(pay.getAttribute('data-copy-pay'), pay); return; }
+  var readyCopy=e.target.closest('[data-copy-ready]');
+  if(readyCopy){
+    var arrival=(cache.readiness||[]).filter(function(a){ return Number(a.id)===Number(readyCopy.getAttribute('data-copy-ready')); })[0];
+    copyText(reminderDraft(arrival||{}), readyCopy); return;
+  }
   onPipeClick(e);
 });
 window.TojaydOpenBooking=openBooking;
@@ -529,6 +658,7 @@ document.addEventListener('click',function(e){
   var name=tab.getAttribute('data-tab');
   if(name==='overview') loadOverview();
   if(['pipeline','calendar','prices','commissions','followups','inbox'].indexOf(name)>=0) loadOps();
+  if(name==='web'){ loadReadiness(); setTimeout(applyWebView, 300); renderViewPills(); }
   if(name==='followups') showFollowView();
   if(name==='overview'){ var m=$('[data-export-form] input[name=month]'); if(m && !m.value) m.value=monthNow(); }
 });
@@ -548,6 +678,12 @@ function buildPalette(q){
   items.push({group:'Actions', label:'Export monthly CSV', meta:monthNow(), run:function(){ downloadCsv(($('[data-export-form] input[name=month]')||{}).value||monthNow()); }});
   items.push({group:'Actions', label:'Copy quote or payment link', meta:selected?('Selected '+(selected.card&& (selected.card.name||selected.card.guest_name)||selected.kind)):'Select a record first', run:copySelectedLink});
   items.push({group:'Actions', label:'Lock', meta:'Sign out of the portal', run:function(){ var b=$('[data-logout]'); if(b) b.click(); }});
+  (Ready.PIPELINE_VIEWS||[]).forEach(function(v){
+    items.push({group:'Views', label:v[1], meta:'Pipeline saved view', run:function(){ jump('pipeline'); setPipeView(v[0]); }});
+  });
+  (Ready.BOOKING_VIEWS||[]).forEach(function(v){
+    items.push({group:'Views', label:v[1], meta:'Website bookings saved view', run:function(){ jump('web'); setWebView(v[0]); }});
+  });
   (cache.cards||[]).forEach(function(c){
     items.push({group:c.kind==='enquiry'?'Enquiries':'Leads', label:c.name, meta:(c.stage||'')+' · '+(c.phone||c.email||''), run:function(){ jump('pipeline'); openCard(c.kind, c.id); }});
   });
@@ -680,5 +816,38 @@ if(app){
   obs.observe(app,{attributes:true,attributeFilter:['hidden']});
 }
 
-window.TojaydOps={ loadOverview:loadOverview, loadOps:loadOps, jump:jump, toast:toast, openDrawer:openDrawer, openBooking:openBooking, cache:cache };
+document.addEventListener('click',function(e){
+  var open=e.target.closest('[data-open-ready]');
+  if(open){ openBooking(+open.getAttribute('data-open-ready')); return; }
+  var copy=e.target.closest('[data-copy-ready]');
+  if(copy){
+    var arrival=(cache.readiness||[]).filter(function(a){ return Number(a.id)===Number(copy.getAttribute('data-copy-ready')); })[0];
+    copyText(reminderDraft(arrival||{}), copy);
+    return;
+  }
+  var tog=e.target.closest('[data-toggle-checkin]');
+  if(tog){
+    var id=+tog.getAttribute('data-toggle-checkin'), sent=tog.getAttribute('data-sent')!=='1';
+    api('POST','',{action:'checkin_sent',id:id,sent:sent}).then(function(){
+      cache.checkinSent=cache.checkinSent||{};
+      if(sent) cache.checkinSent[String(id)]=new Date().toISOString(); else delete cache.checkinSent[String(id)];
+      toast(sent?'Marked check-in sent. Nothing was sent.':'Cleared the check-in sent note.');
+      loadReadiness();
+    }, function(){
+      try{
+        var local=JSON.parse(sessionStorage.getItem('tojayd_checkin_sent')||'{}');
+        if(sent) local[String(id)]=true; else delete local[String(id)];
+        sessionStorage.setItem('tojayd_checkin_sent', JSON.stringify(local));
+      }catch(err){}
+      toast('Saved on this device. Nothing was sent.');
+      loadReadiness();
+    });
+  }
+});
+var webBody=$('[data-web]');
+if(webBody && window.MutationObserver){
+  new MutationObserver(function(){ applyWebView(); renderViewPills(); }).observe(webBody,{childList:true});
+}
+
+window.TojaydOps={ loadOverview:loadOverview, loadOps:loadOps, jump:jump, toast:toast, openDrawer:openDrawer, openBooking:openBooking, cache:cache, setPipeView:setPipeView, setWebView:setWebView };
 })();
