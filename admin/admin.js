@@ -37,7 +37,7 @@ $('[data-login-form]').addEventListener('submit',function(e){ e.preventDefault()
     if(x.s===401){ lock('Wrong email or password.'); return; }
     lock('Could not sign in just now. Try again.'); },function(){ btn.disabled=false; lock('Could not connect. Try again.'); }); });
 $('[data-emergency-form]').addEventListener('submit',function(e){ e.preventDefault(); pw=this.elements.pw.value; this.elements.pw.value=''; open(); });
-$('[data-logout]').addEventListener('click',function(){ lock(); });
+$$('[data-logout]').forEach(function(b){ b.addEventListener('click',function(){ lock(); }); });
 function loadMe(){ return portal({action:'me'},true).then(function(x){ me=(x.s===200&&x.j.user)||null;
   $('[data-who]').textContent = me ? 'Signed in as '+me.name : '';
   $$('[data-owner-only]').forEach(function(el){ el.hidden = !(me && me.role==='owner'); }); }); }
@@ -75,7 +75,9 @@ $('[data-setup-form]').addEventListener('submit',function(e){ e.preventDefault()
 $$('[data-tab]').forEach(function(b){ b.addEventListener('click',function(){
   $$('[data-tab]').forEach(function(x){x.setAttribute('aria-pressed',String(x===b));});
   $$('[data-view]').forEach(function(v){v.hidden=v.getAttribute('data-view')!==b.getAttribute('data-tab');});
-  if(b.getAttribute('data-tab')==='list') refresh(); if(b.getAttribute('data-tab')==='web') web(); if(b.getAttribute('data-tab')==='turnover') turnover(); if(b.getAttribute('data-tab')==='team') team(); }); });
+  if(b.getAttribute('data-tab')==='list') refresh(); if(b.getAttribute('data-tab')==='web') web(); if(b.getAttribute('data-tab')==='turnover') turnover(); if(b.getAttribute('data-tab')==='team') team();
+  var more=$('.work > .tabs'); if(more) more.classList.remove('open');
+  var moreBtn=$('[data-more-tabs]'); if(moreBtn) moreBtn.setAttribute('aria-pressed','false'); }); });
 
 /* ---- website bookings ---- */
 var WST={paid:'Paid',pending_payment:'Waiting to pay',payment_link:'Link sent',refund_due:'Refund due (not confirmed)'};
@@ -83,8 +85,10 @@ $('[data-testmail]').addEventListener('submit',function(e){ e.preventDefault(); 
   api('POST','',{action:'test_email',to:this.elements.to.value}).then(function(j){ o.textContent=j.ok?'Sent to '+j.to+' from '+j.from+'. Check the inbox (and spam).':'Not sent: '+j.error; },function(err){ if(err!=='auth') o.textContent='Not sent: '+err; }); });
 $('[data-paylink]').addEventListener('submit',function(e){ e.preventDefault(); var f=this, o=$('[data-paylink-out]');
   var b={action:'paylink'}; ['stay','name','checkIn','checkOut','amountNgn','note'].forEach(function(k){b[k]=f.elements[k].value;});
-  api('POST','',b).then(function(j){ o.hidden=false; o.innerHTML='<b>Payment link:</b> <span style="word-break:break-all">'+esc(j.url)+'</span><br><button class="btn line" type="button" data-cp>Copy link</button>';
-    $('[data-cp]',o).onclick=function(){ navigator.clipboard&&navigator.clipboard.writeText(j.url); this.textContent='Copied'; }; web(); },
+  api('POST','',b).then(function(j){ o.hidden=false; var draft=j.whatsappDraft||'';
+    o.innerHTML='<p><b>Payment link:</b> <span style="word-break:break-all">'+esc(j.url)+'</span></p><p class="small">WhatsApp quote, ready to copy. Nothing is sent from this page.</p><pre class="quote-box">'+esc(draft)+'</pre><div class="acts"><button class="btn line" type="button" data-cp>Copy link</button><button class="btn" type="button" data-cq>Copy WhatsApp quote</button></div>';
+    $('[data-cp]',o).onclick=function(){ navigator.clipboard&&navigator.clipboard.writeText(j.url); this.textContent='Copied'; };
+    $('[data-cq]',o).onclick=function(){ navigator.clipboard&&navigator.clipboard.writeText(draft); this.textContent='Copied'; }; web(); },
     function(err){ if(err!=='auth'){ o.hidden=false; o.textContent='Could not create the link ('+err+'). Check the dates and amount.'; } }); });
 function web(){ api('GET','?action=bookings').then(function(j){
   $('[data-cal]').textContent=j.calendar;

@@ -2,6 +2,9 @@
 // GET  /api/admin/?action=list                 -> recent invites
 // GET  /api/admin/?action=get&id=N             -> one invite with answers and file list
 // GET  /api/admin/?action=file&id=N            -> one uploaded file (binary)
+// GET  /api/admin/?action=overview             -> executive command-center metrics
+// GET  /api/admin/?action=pipeline             -> unified hospitality pipeline cards
+// GET  /api/admin/?action=enquiry&id=N         -> one CRM enquiry
 // GET  /api/admin/?action=bookings             -> website bookings and the calendar link for the platforms
 // POST /api/admin/ {action:'paylink', stay, checkIn, checkOut, name, amountNgn, note} -> payment link for an agreed amount
 // POST /api/admin/ {action:'create', ...}      -> new booking link
@@ -12,14 +15,270 @@
 const S = require('./_lib/server');
 const G = require('./_lib/guest');
 const A = require('./_lib/agreement');
+const P = require('../pricing.js');
 
-module.exports = S.handler(async (req, res, q) => {
+const PAID = ['paid', 'confirmed', 'registered', 'checked_in', 'checked_out'];
+const TEST_BOOKING_ID = 4;
+const missing = e => e && (e.code === '42P01' || e.code === '42703' || e.code === '3F000');
+const UNIT_TO_STAY = { entire: 'entire', three_bed: 'three', two_bed: 'two', master: 'master', three: 'three', two: 'two' };
+const STAY_NAME = { entire: 'Entire home', three: '3 bedrooms', two: '2 bedrooms', master: 'Master suite' };
+
+function todayLagos() { return new Date(Date.now() + 36e5).toISOString().slice(0, 10); }
+function monthStartLagos() { return todayLagos().slice(0, 8) + '01'; }
+function addDays(iso, n) { return new Date(Date.parse(iso + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10); }
+function ds(v) { return v instanceof Date ? v.toISOString().slice(0, 10) : String(v || '').slice(0, 10); }
+function num(v) { const n = Number(v); return Number.isFinite(n) ? n : 0; }
+function naira(n) { return Math.round(num(n)); }
+
+async function safe(q, sql, params, fallback) {
+  try { return await q(sql, params || []); }
+  catch (e) { if (missing(e)) return fallback; throw e; }
+}
+
+function isTestBooking(row) {
+  if (!row) return false;
+  if (Number(row.id) === TEST_BOOKING_ID) return true;
+  return /TEST PRICE/i.test(String(row.notes || ''));
+}
+function isPaid(row) { return PAID.includes(String(row.status || '')); }
+function channelBucket(row) {
+  const ch = String(row.channel || '').toLowerCase();
+  if (ch === 'website') return 'paystack';
+  if (['airbnb', 'booking', 'booking.com', 'booking_com', 'vrbo'].includes(ch)) return 'ota';
+  return 'manual';
+}
+function stayBucket(v) {
+  const s = UNIT_TO_STAY[String(v || '')] || String(v || '');
+  return STAY_NAME[s] ? s : 'entire';
+}
+
+function enquiryStage(status) {
+  const map = { new: 'new', drafted: 'contacted', awaiting_j_approval: 'contacted', replied: 'contacted', quoted: 'quoted', viewing: 'quoted', hold: 'quoted', booked: 'booked', lost: 'lost', spam: 'lost' };
+  return map[String(status || '')] || 'new';
+}
+function leadStage(stage) {
+  const map = { new: 'new', drafted: 'contacted', sent: 'contacted', replied: 'contacted', qualified: 'quoted', hold: 'quoted', bounced: 'lost' };
+  return map[String(stage || '')] || 'new';
+}
+function sourceBucket(source, channel) {
+  const s = String(source || '').toLowerCase(), c = String(channel || '').toLowerCase();
+  if (s.includes('whatsapp') || c === 'whatsapp') return 'whatsapp';
+  if (s.includes('gmail') || s.includes('email') || c === 'email' || c === 'gmail') return 'gmail';
+  if (s.includes('website') || s === 'form' || c === 'website' || c === 'form') return 'website';
+  return 'manual';
+}
+function quoteValue(stay, checkIn, checkOut) {
+  const key = stayBucket(stay);
+  if (!P.STAYS[key] || !S.isDate(checkIn) || !S.isDate(checkOut) || checkOut <= checkIn) return 0;
+  const q = P.quote(key, checkIn, checkOut, 1);
+  return q && q.ok ? q.totalNgn : 0;
+}
+function firstName(name) { return String(name || '').trim().split(/\s+/)[0] || ''; }
+function dayLabel(iso) {
+  if (!iso) return '';
+  return new Date(ds(iso) + 'T00:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+}
+function quoteMessage(opts) {
+  const name = firstName(opts.name);
+  const stay = STAY_NAME[stayBucket(opts.stay)] || 'your stay';
+  const dates = opts.checkIn && opts.checkOut ? (dayLabel(opts.checkIn) + ' to ' + dayLabel(opts.checkOut)) : '';
+  const lines = [
+    'Hello' + (name ? ' ' + name : '') + ',',
+    '',
+    'Thank you for choosing Tojayd Stays. Here is the quote for ' + stay + (dates ? ', ' + dates : '') + '.',
+    'Total: ₦' + naira(opts.totalNgn).toLocaleString('en-GB') + '.',
+    'Check-in is from 2pm, check-out by 11am. Minimum stay is 2 nights.',
+    ''
+  ];
+  if (opts.url) { lines.push('You can pay securely here:'); lines.push(String(opts.url)); lines.push(''); }
+  lines.push('We send the address and door code the day before you arrive.');
+  lines.push('Any questions, just reply here.');
+  lines.push('');
+  lines.push('Tojayd Stays');
+  lines.push('+234 707 006 9822');
+  return lines.join('\n');
+}
+
+function emptyMix() {
+  return {
+    channel: { paystack: { count: 0, revenueNgn: 0 }, manual: { count: 0, revenueNgn: 0 }, ota: { count: 0, revenueNgn: 0 } },
+    stay: { entire: { count: 0, revenueNgn: 0 }, three: { count: 0, revenueNgn: 0 }, two: { count: 0, revenueNgn: 0 }, master: { count: 0, revenueNgn: 0 } }
+  };
+}
+
+async function listPipeline(q) {
+  const cards = [];
+  const enquiries = await safe(q, `SELECT e.id, e.source, e.channel::text AS channel, e.status::text AS status, e.received_at,
+      e.check_in::text AS check_in, e.check_out::text AS check_out, e.unit_size::text AS unit_size, e.outcome_raw,
+      g.full_name, g.phone_e164, g.email_norm
+    FROM crm.enquiries e LEFT JOIN crm.guests g ON g.id = e.guest_id
+    ORDER BY e.received_at DESC LIMIT 300`, [], []);
+  enquiries.forEach(e => {
+    const stay = stayBucket(e.unit_size);
+    cards.push({
+      kind: 'enquiry', id: e.id, name: e.full_name || ('Enquiry ' + e.id), phone: e.phone_e164 || '', email: e.email_norm || '',
+      notes: e.outcome_raw || '', org: '', source: e.source || '', channel: e.channel || '', rawStage: e.status,
+      stage: enquiryStage(e.status), stay, checkIn: ds(e.check_in), checkOut: ds(e.check_out),
+      valueNgn: quoteValue(stay, ds(e.check_in), ds(e.check_out)), receivedAt: e.received_at
+    });
+  });
+  const leads = await safe(q, `SELECT id, contact_name, org_name, contact_email, contact_phone, stage, channel, fit_notes,
+      next_follow_up_on::text AS next_follow_up_on, created_at, updated_at
+    FROM crm.v_portal_leads ORDER BY updated_at DESC LIMIT 300`, [], []);
+  leads.forEach(l => {
+    cards.push({
+      kind: 'lead', id: l.id, name: l.contact_name || l.org_name || ('Lead ' + l.id), phone: l.contact_phone || '', email: l.contact_email || '',
+      notes: l.fit_notes || '', org: l.org_name || '', source: l.channel || 'manual', channel: l.channel || '', rawStage: l.stage,
+      stage: leadStage(l.stage), stay: '', checkIn: '', checkOut: '', valueNgn: 0, receivedAt: l.updated_at || l.created_at
+    });
+  });
+  return cards;
+}
+
+async function computeOverview(q) {
+  const today = todayLagos(), monthStart = monthStartLagos(), horizon = addDays(today, 14);
+  const bookings = await safe(q, `SELECT id, channel, stay_option, guest_name, check_in::text AS check_in, check_out::text AS check_out,
+      amount, status, notes, paid_at, created_at FROM bookings ORDER BY check_in DESC LIMIT 500`, [], []);
+  const mix = emptyMix();
+  let revenueMtdNgn = 0, revenueAllNgn = 0, paidBookings = 0;
+  const upcoming = [];
+  bookings.forEach(b => {
+    const paid = isPaid(b) && !isTestBooking(b);
+    const amount = naira(b.amount);
+    if (paid) {
+      paidBookings += 1;
+      revenueAllNgn += amount;
+      const paidDay = ds(b.paid_at) || ds(b.created_at) || ds(b.check_in);
+      if (paidDay >= monthStart && paidDay <= today) revenueMtdNgn += amount;
+      const ch = channelBucket(b), st = stayBucket(b.stay_option);
+      mix.channel[ch].count += 1; mix.channel[ch].revenueNgn += amount;
+      mix.stay[st].count += 1; mix.stay[st].revenueNgn += amount;
+    }
+    const cin = ds(b.check_in);
+    if (cin >= today && cin <= horizon && !['cancelled', 'released'].includes(String(b.status || ''))) {
+      upcoming.push({ id: b.id, guest: b.guest_name || 'Guest', stay: stayBucket(b.stay_option), checkIn: cin, checkOut: ds(b.check_out), status: b.status, channel: b.channel });
+    }
+  });
+
+  const cards = await listPipeline(q);
+  const openCards = cards.filter(c => c.stage !== 'booked' && c.stage !== 'lost');
+  const pipelineValueNgn = openCards.reduce((s, c) => s + naira(c.valueNgn), 0);
+
+  const drafts = await safe(q, `SELECT draft_id, template_key, status, enquiry_id, lead_id, due_on::text AS due_on
+    FROM crm.v_drafts_awaiting_review ORDER BY due_on NULLS LAST, draft_id DESC LIMIT 200`, [], null);
+  const draftRows = drafts || await safe(q, `SELECT id AS draft_id, template_key, status, NULL::bigint AS enquiry_id, NULL::bigint AS lead_id, NULL::text AS due_on
+    FROM crm.message_drafts WHERE status = 'draft' ORDER BY id DESC LIMIT 200`, [], []);
+
+  const invites = await safe(q, `SELECT i.id, i.stay_option, i.check_in::text AS check_in, i.check_out::text AS check_out, i.status,
+      i.guest_name_hint, i.details->>'name' AS guest_name, (SELECT count(*) FROM guest_files f WHERE f.invite_id = i.id)::int AS files
+    FROM guest_invites i WHERE i.status <> 'cancelled' ORDER BY i.check_in LIMIT 200`, [], []);
+
+  let turnoverIssues = [];
+  const turnRows = await safe(q, `SELECT id, stay_key, guest_name, stay_dates, check_in_date::text AS check_in_date, check_out_date::text AS check_out_date,
+      rooms_booked, check_type, checked_by, checklist, counts, notes, video_sent, photo_mime, photo_name, photo_size, created_at,
+      (photo_data_b64 IS NOT NULL) AS has_photo FROM turnover_checks ORDER BY created_at DESC LIMIT 500`, [], []);
+  try {
+    const stays = require('./_lib/turnover').groupAndDiffChecks(turnRows);
+    turnoverIssues = stays.filter(s => s.count_diffs.length || s.regressed_items.length || (s.before && s.before.notes) || (s.after && s.after.notes) || (s.before && s.before.has_photo) || (s.after && s.after.has_photo) || (s.after && !s.before) || (s.before && !s.after && ds(s.before.check_out_date) && ds(s.before.check_out_date) < today));
+  } catch (e) { turnoverIssues = []; }
+
+  const queue = [];
+  (draftRows || []).slice(0, 8).forEach(d => {
+    queue.push({ type: 'draft', title: 'Review a follow-up draft', detail: (d.template_key || 'Draft') + (d.due_on ? ', due ' + d.due_on : '') + '. Copy it yourself; nothing is sent from here.', tab: 'followups', id: d.draft_id });
+  });
+  upcoming.slice(0, 8).forEach(u => {
+    const invite = invites.find(i => ds(i.check_in) === u.checkIn && ds(i.check_out) === u.checkOut);
+    if (!invite || invite.status !== 'verified') {
+      queue.push({ type: 'arrival', title: 'Arrival needs the entrance pack', detail: (u.guest || 'Guest') + ', ' + (STAY_NAME[u.stay] || u.stay) + ', ' + dayLabel(u.checkIn) + '. Confirm registration before sending the door code.', tab: invite ? 'list' : 'new', id: invite ? invite.id : u.id });
+    }
+  });
+  invites.filter(i => i.status === 'submitted' || (i.status === 'sent' && i.files > 0)).slice(0, 8).forEach(i => {
+    queue.push({ type: 'id', title: i.status === 'submitted' ? 'Guest ID waiting for review' : 'Guest ID copies to check', detail: (i.guest_name || i.guest_name_hint || ('TJ-' + i.id)) + ', ' + dayLabel(i.check_in) + '.', tab: 'list', id: i.id });
+  });
+  turnoverIssues.slice(0, 8).forEach(s => {
+    queue.push({ type: 'turnover', title: 'Open turnover flag', detail: (s.guest_name || 'Stay') + ', ' + (s.stay_dates || ''), tab: 'turnover', id: s.stay_key });
+  });
+
+  return {
+    generatedAt: new Date().toISOString(),
+    today, monthStart,
+    kpis: {
+      revenueMtdNgn, revenueAllNgn, paidBookings,
+      pipelineCount: openCards.length, pipelineValueNgn,
+      pendingDrafts: (draftRows || []).length,
+      upcomingCheckins: upcoming.length,
+      openTurnoverIssues: turnoverIssues.length
+    },
+    mix, upcoming, queue,
+    excludedTestBookingId: TEST_BOOKING_ID
+  };
+}
+
+async function enquiryDetail(q, id) {
+  const rows = await safe(q, `SELECT e.id, e.source, e.channel::text AS channel, e.status::text AS status, e.received_at,
+      e.check_in::text AS check_in, e.check_out::text AS check_out, e.unit_size::text AS unit_size, e.outcome_raw, e.guests_count,
+      g.full_name, g.phone_e164, g.email_norm
+    FROM crm.enquiries e LEFT JOIN crm.guests g ON g.id = e.guest_id WHERE e.id = $1`, [id], []);
+  if (!rows[0]) return null;
+  const e = rows[0], stay = stayBucket(e.unit_size);
+  const drafts = await safe(q, `SELECT d.id, d.template_key, d.body_text AS body, d.status, f.due_on::text AS due_on
+    FROM crm.message_drafts d JOIN crm.follow_ups f ON f.id = d.follow_up_id
+    WHERE f.enquiry_id = $1 ORDER BY f.due_on, d.id`, [id], []);
+  return {
+    enquiry: {
+      kind: 'enquiry', id: e.id, name: e.full_name || ('Enquiry ' + e.id), phone: e.phone_e164 || '', email: e.email_norm || '',
+      notes: e.outcome_raw || '', source: e.source || '', channel: e.channel || '', rawStage: e.status, stage: enquiryStage(e.status),
+      stay, checkIn: ds(e.check_in), checkOut: ds(e.check_out), guests: e.guests_count, valueNgn: quoteValue(stay, ds(e.check_in), ds(e.check_out))
+    },
+    drafts
+  };
+}
+
+async function moveEnquiry(q, id, stage, who) {
+  const statusMap = { new: 'new', contacted: 'replied', quoted: 'quoted', booked: 'booked', lost: 'lost' };
+  const status = statusMap[stage];
+  if (!status) return { status: 400, error: 'bad_stage' };
+  const cur = (await safe(q, `SELECT id, status::text AS status FROM crm.enquiries WHERE id = $1`, [id], []))[0];
+  if (!cur) return { status: 404, error: 'not_found' };
+  if (cur.status === status) return { status: 200, body: { ok: true, stage, status } };
+  await q(`UPDATE crm.enquiries SET status = $2::crm.enquiry_status, updated_at = now() WHERE id = $1`, [id, status]);
+  try {
+    await q(`INSERT INTO crm.stage_history (entity, entity_id, from_stage, to_stage, changed_by) VALUES ('enquiry',$1,$2,$3,$4)`, [id, cur.status, status, who]);
+  } catch (e) { if (!missing(e)) throw e; }
+  return { status: 200, body: { ok: true, stage, status } };
+}
+
+function enrichLeadNotes(b) {
+  const bits = [];
+  if (S.str(b.stay, 10)) bits.push('Stay: ' + (STAY_NAME[b.stay] || b.stay));
+  if (S.isDate(b.checkIn)) bits.push('Check-in: ' + b.checkIn);
+  if (S.isDate(b.checkOut)) bits.push('Check-out: ' + b.checkOut);
+  if (S.str(b.budget, 40)) bits.push('Budget: ' + S.str(b.budget, 40));
+  if (S.str(b.source, 30)) bits.push('Source: ' + S.str(b.source, 30));
+  const extra = bits.join('. ');
+  const notes = S.str(b.notes, 1000);
+  b.notes = [notes, extra].filter(Boolean).join('\n').slice(0, 1000);
+  if (b.source && !b.channel) b.channel = b.source === 'gmail' ? 'email' : b.source;
+  return b;
+}
+
+const handler = S.handler(async (req, res, q) => {
   if (!process.env.ADMIN_PASSWORD) return S.fail(res, 503, 'admin_not_configured');
   if (!(await S.isAdmin(req))) return S.fail(res, 401, 'wrong_password');
   const qs = S.query(req), id = parseInt(qs.get('id') || S.body(req).id, 10) || 0;
 
   if (req.method === 'GET') {
     const action = qs.get('action');
+    if (action === 'overview') return S.send(res, 200, await computeOverview(q));
+    if (action === 'pipeline') {
+      const cards = await listPipeline(q);
+      return S.send(res, 200, { cards, stages: ['new', 'contacted', 'quoted', 'booked', 'lost'] });
+    }
+    if (action === 'enquiry') {
+      const detail = await enquiryDetail(q, id);
+      if (!detail) return S.fail(res, 404, 'not_found');
+      return S.send(res, 200, detail);
+    }
     if (action === 'turnover') {
       const rows = await q(`SELECT id,stay_key,guest_name,stay_dates,check_in_date::text AS check_in_date,check_out_date::text AS check_out_date,rooms_booked,check_type,checked_by,checklist,counts,notes,video_sent,photo_mime,photo_name,photo_size,created_at,(photo_data_b64 IS NOT NULL) AS has_photo FROM turnover_checks ORDER BY created_at DESC LIMIT 500`);
       return S.send(res,200,{stays:require('./_lib/turnover').groupAndDiffChecks(rows),total:rows.length});
@@ -102,14 +361,21 @@ module.exports = S.handler(async (req, res, q) => {
   if (b.action === 'lead_add') {
     const O = require('./_lib/ops');
     if (!(await O.crmReady(q))) return S.fail(res, 503, 'crm_not_ready');
-    const r = await O.addLead(q, b, O.actor(req));
+    const r = await O.addLead(q, enrichLeadNotes(b), O.actor(req));
     if (r.error) return S.fail(res, r.status, r.error);
     return S.send(res, 200, r.body);
   }
   if (b.action === 'lead_move') {
     const O = require('./_lib/ops');
     if (!(await O.crmReady(q))) return S.fail(res, 503, 'crm_not_ready');
-    const r = await O.moveLead(q, id, S.str(b.stage, 30), O.actor(req));
+    const mapped = { new: 'new', contacted: 'sent', quoted: 'qualified', booked: 'qualified', lost: 'bounced' };
+    const stage = mapped[S.str(b.stage, 30)] || S.str(b.stage, 30);
+    const r = await O.moveLead(q, id, stage, O.actor(req));
+    if (r.error) return S.fail(res, r.status, r.error);
+    return S.send(res, 200, r.body);
+  }
+  if (b.action === 'enquiry_move') {
+    const r = await moveEnquiry(q, id, S.str(b.stage, 30), require('./_lib/ops').actor(req));
     if (r.error) return S.fail(res, r.status, r.error);
     return S.send(res, 200, r.body);
   }
@@ -139,13 +405,23 @@ module.exports = S.handler(async (req, res, q) => {
     const r = await O.saveCustomPrice(q, b, O.actor(req));
     if (r.error) return S.send(res, r.status, { error: r.error, quote: r.quote || null });
     const host = String(req.headers['x-forwarded-host'] || req.headers.host || 'tojaydlagos.com');
-    return S.send(res, 200, { id: r.body.id, url: 'https://' + host + '/pay/?b=' + r.body.token, quote: r.body.quote });
+    const url = 'https://' + host + '/pay/?b=' + r.body.token;
+    const quote = r.body.quote;
+    return S.send(res, 200, {
+      id: r.body.id, url, quote,
+      whatsappDraft: quoteMessage({ name: b.name, stay: quote.stay, checkIn: b.checkIn, checkOut: b.checkOut, totalNgn: quote.agreedRoomTotalNgn, url }),
+      commission: { rateBps: quote.commissionRateBps, amountNgn: quote.commissionNgn, netNgn: quote.netRoomTotalNgn, agent: S.str(b.agent, 30) || null }
+    });
   }
   if (b.action === 'paylink') {
     const r = await require('./_lib/booking').createLink(q, b);
     if (r.error) return S.fail(res, r.status, r.error);
     const host = String(req.headers['x-forwarded-host'] || req.headers.host || 'tojaydlagos.com');
-    return S.send(res, 200, { id: r.body.id, url: 'https://' + host + '/pay/?b=' + r.body.token });
+    const url = 'https://' + host + '/pay/?b=' + r.body.token;
+    return S.send(res, 200, {
+      id: r.body.id, url,
+      whatsappDraft: quoteMessage({ name: b.name, stay: b.stay, checkIn: b.checkIn, checkOut: b.checkOut, totalNgn: b.amountNgn, url })
+    });
   }
   if (b.action === 'countersign') {
     const name = S.str(b.name, 120);
@@ -166,3 +442,12 @@ module.exports = S.handler(async (req, res, q) => {
   }
   return S.fail(res, 400, 'bad_action');
 });
+
+handler.computeOverview = computeOverview;
+handler.listPipeline = listPipeline;
+handler.quoteMessage = quoteMessage;
+handler.enquiryStage = enquiryStage;
+handler.leadStage = leadStage;
+handler.sourceBucket = sourceBucket;
+handler.isTestBooking = isTestBooking;
+module.exports = handler;
