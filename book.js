@@ -81,6 +81,7 @@ function setup(w,A,blocked){
   var pay=document.createElement('div'); pay.className='pay'; pay.hidden=true;
   pay.innerHTML='<p class="avail ok" data-avail></p>'+
     (A.payOnline?'<button type="button" class="btn pay-go" data-open>Book and pay now</button>'+
+    '<ul class="book-reass" data-reass-pay hidden></ul>'+
     '<form class="pay-f" data-pf hidden novalidate><h3>Your details</h3>'+
     '<label class="fld"><span>Full name</span><input name="name" autocomplete="name" required></label>'+
     '<label class="fld"><span>Email, for your receipt</span><input type="email" name="email" autocomplete="email" required></label>'+
@@ -92,26 +93,29 @@ function setup(w,A,blocked){
   acts.parentNode.insertBefore(pay,acts);
   var wa=$('[data-req]',w); if(A.payOnline&&wa) wa.classList.add('line');
   var note=$('.note',w); if(A.payOnline&&note) note.textContent='Book and pay online now, or send a request on WhatsApp and pay once we confirm. Only pay through this website, the Tojayd Paystack link or our business account, never an agent or an individual. Naira prices are our naira rates.';
+  var reass=$('[data-reass]',w), reassPay=$('[data-reass-pay]',pay);
+  if(A.payOnline&&reass&&reassPay){ reassPay.innerHTML=reass.innerHTML; reassPay.hidden=false; reass.hidden=true; }
+  function step(n){ if(window.tojaydBookStep) window.tojaydBookStep(n); }
   var av=$('[data-avail]',pay), pf=$('[data-pf]',pay), open=$('[data-open]',pay);
-  if(open) open.addEventListener('click',function(){ pf.hidden=false; open.hidden=true; pf.elements.name.focus(); });
+  if(open) open.addEventListener('click',function(){ pf.hidden=false; open.hidden=true; pf.elements.name.focus(); step(2); });
 
   function check(){
     var k=stay(), a=ci.value, b=co.value; if(!a||!b||b<=a){ pay.hidden=true; return; }
     var taken=nights(a,b).filter(function(n){return blocked[n]}), r=P.quote(k,a,b,+gu.value);
     pay.hidden=false; av.className='avail '+(taken.length?'no':'ok');
-    if(taken.length){ av.textContent='Some of these nights are already booked. Please choose other dates.'; if(open)open.hidden=true; if(pf)pf.hidden=true; return; }
-    if(!r.ok){ pay.hidden=true; return; }
+    if(taken.length){ av.textContent='Some of these nights are already booked. Please choose other dates.'; if(open)open.hidden=true; if(pf)pf.hidden=true; step(1); return; }
+    if(!r.ok){ pay.hidden=true; step(1); return; }
     av.textContent='These dates are available.';
-    if(open){ if(pf.hidden) open.hidden=false; open.textContent='Book and pay '+ngn(r.totalNgn); $('[data-paybtn]',pay).textContent='Pay '+ngn(r.totalNgn)+' securely'; }
+    if(open){ if(pf.hidden){ open.hidden=false; step(1); } open.textContent='Book and pay '+ngn(r.totalNgn); $('[data-paybtn]',pay).textContent='Pay '+ngn(r.totalNgn)+' securely'; }
   }
   if(pf) pf.addEventListener('submit',function(e){ e.preventDefault(); var er=$('[data-perr]',pf), btn=$('[data-paybtn]',pf); er.hidden=true;
     if(pf.reportValidity&&!pf.reportValidity()) return;
-    btn.disabled=true; var old=btn.textContent; btn.textContent='Opening secure payment…';
+    btn.disabled=true; var old=btn.textContent; btn.textContent='Opening secure payment…'; step(3);
     fetch('/api/pay/',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({stay:stay(),checkIn:ci.value,checkOut:co.value,guests:+gu.value,
       name:pf.elements.name.value,email:pf.elements.email.value,phone:pf.elements.phone.value,agree:pf.elements.agree.checked})})
     .then(function(r){return r.json().then(function(j){if(!r.ok)throw j;return j})})
     .then(function(j){ try{window.plausible&&plausible('pay_started')}catch(x){} location.href=j.url; })
-    .catch(function(j){ btn.disabled=false; btn.textContent=old; er.hidden=false; er.textContent=(j&&(ERR[j.error]||j.message))||'Something went wrong. Please try again, or book on WhatsApp.';
+    .catch(function(j){ btn.disabled=false; btn.textContent=old; step(2); er.hidden=false; er.textContent=(j&&(ERR[j.error]||j.message))||'Something went wrong. Please try again, or book on WhatsApp.';
       if(j&&j.error==='taken'){ fetch('/api/availability/').then(function(r){return r.json()}).then(function(A2){blocked={};A2.blocked.forEach(function(n){blocked[n]=1});draw();check();}); } });
   });
   draw(); check();
