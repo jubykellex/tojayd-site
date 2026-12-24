@@ -119,14 +119,14 @@ test('WhatsApp webhook fails closed without credentials and never sends', () => 
   assert.equal(W.configured(), true);
   const raw = Buffer.from('{"entry":[]}');
   assert.equal(W.signatureOk(raw, 'sha256=deadbeef'), false);
-  const src = read('api/whatsapp.js') + read('api/_lib/whatsapp.js') + read('api/_lib/message-transport.js');
+  const src = read('api/hooks.js') + read('api/_lib/whatsapp.js') + read('api/_lib/message-transport.js');
   assert.match(src, /Never send|never send|draft/);
   assert.equal(process.env.MESSAGE_DISPATCH_MODE === 'live', false);
   assert.notEqual(process.env.BEDS24_SYNC_MODE, 'live');
 });
 
 test('concierge hosting fails closed without a key and PDF, and no public URL is invented', () => {
-  const src = read('api/concierge.js');
+  const src = read('api/hooks.js');
   assert.match(src, /CONCIERGE_GUIDE_KEY/);
   assert.match(src, /404/);
   assert.doesNotMatch(read('guide/index.html'), /\/api\/concierge/);
@@ -137,4 +137,10 @@ test('safe defaults stay dry_run and draft', () => {
   const env = read('.env.example');
   assert.match(env, /BEDS24_SYNC_MODE=dry_run/);
   assert.match(env, /MESSAGE_DISPATCH_MODE=draft/);
+});
+
+test('Hobby plan function count stays at or under 12', () => {
+  const files = fs.readdirSync(path.join(ROOT, 'api')).filter(f => f.endsWith('.js'));
+  assert.ok(files.length <= 12, 'api functions: ' + files.join(', '));
+  assert.match(read('vercel.json'), /\/api\/hooks\/\?kind=whatsapp/);
 });
