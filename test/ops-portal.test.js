@@ -11,7 +11,7 @@ const ROOT = path.join(__dirname, '..');
 const read = f => fs.readFileSync(path.join(ROOT, f), 'utf8');
 
 beforeEach(() => { delete process.env.ICAL_FEEDS; delete process.env.VERCEL_ENV; B._resetFeeds(); });
-afterEach(() => { delete global.fetch; delete process.env.ICAL_FEEDS; B._resetFeeds();
+afterEach(() => { delete global.fetch; delete global.__TOJAYD_DB; delete process.env.ICAL_FEEDS; B._resetFeeds();
   delete process.env.WHATSAPP_VERIFY_TOKEN; delete process.env.WHATSAPP_APP_SECRET;
   delete process.env.CONCIERGE_GUIDE_KEY; delete process.env.CONCIERGE_GUIDE_PDF_B64; });
 
@@ -147,6 +147,111 @@ test('WhatsApp raw body reader uses bytes and refuses a parsed object', async ()
   assert.equal(await W.readRawBody({ body: { object: 'whatsapp_business_account' } }), null);
   assert.deepEqual(await W.readRawBody({ body: raw.toString('utf8') }), raw);
   assert.deepEqual(await W.readRawBody({ rawBody: raw }), raw);
+});
+
+// Vercel Node helpers expose request.body as a lazy getter. The first access parses
+// application/json and consumes the stream, so the original signed bytes are gone.
+function vercelLazyJsonRequest(raw, extra = {}) {
+  const { Readable } = require('stream');
+  const bytes = Buffer.isBuffer(raw) ? raw : Buffer.from(raw);
+  const req = Readable.from([bytes]);
+  req.method = extra.method || 'POST';
+  req.url = extra.url || '/api/hooks/?kind=whatsapp';
+  req.headers = Object.assign({ 'content-type': 'application/json' }, extra.headers || {});
+  let parsed, accessed = false;
+  Object.defineProperty(req, 'body', {
+    configurable: true,
+    enumerable: true,
+    get() {
+      accessed = true;
+      if (parsed !== undefined) return parsed;
+      req.resume();
+      parsed = JSON.parse(bytes.toString('utf8'));
+      return parsed;
+    },
+  });
+  req.bodyAccessed = () => accessed;
+  return req;
+}
+
+function mockRes() {
+  return {
+    statusCode: 200,
+    headers: {},
+    body: '',
+    headersSent: false,
+    setHeader(k, v) { this.headers[k] = v; },
+    end(chunk) { this.body = chunk == null ? '' : Buffer.isBuffer(chunk) ? chunk : String(chunk); this.headersSent = true; },
+  };
+}
+
+function jsonBody(res) {
+  return JSON.parse(Buffer.isBuffer(res.body) ? res.body.toString('utf8') : String(res.body || '{}'));
+}
+
+test('WhatsApp handler verifies HMAC of original bytes when Vercel lazily parses JSON', async () => {
+  const crypto = require('crypto');
+  const hooks = require('../api/hooks');
+  process.env.WHATSAPP_VERIFY_TOKEN = 'verify-token-value';
+  process.env.WHATSAPP_APP_SECRET = 'app-secret-value';
+  const raw = Buffer.from('{ "object" : "whatsapp_business_account", "entry" : [] }');
+  const resigned = Buffer.from(JSON.stringify(JSON.parse(raw.toString('utf8'))));
+  assert.notDeepEqual(raw, resigned);
+  const good = 'sha256=' + crypto.createHmac('sha256', 'app-secret-value').update(raw).digest('hex');
+  const req = vercelLazyJsonRequest(raw, { headers: { 'x-hub-signature-256': good } });
+  global.__TOJAYD_DB = async () => [];
+  const res = mockRes();
+  await hooks(req, res);
+  assert.equal(req.bodyAccessed(), false);
+  assert.equal(res.statusCode, 200);
+  assert.deepEqual(jsonBody(res), { ok: true });
+
+  const bad = vercelLazyJsonRequest(raw, { headers: { 'x-hub-signature-256': 'sha256=' + crypto.createHmac('sha256', 'app-secret-value').update(resigned).digest('hex') } });
+  const badRes = mockRes();
+  await hooks(bad, badRes);
+  assert.equal(bad.bodyAccessed(), false);
+  assert.equal(badRes.statusCode, 401);
+  assert.equal(jsonBody(badRes).error, 'bad_signature');
+  delete global.__TOJAYD_DB;
+});
+
+test('WhatsApp GET challenge still works, and enquiry plus concierge stay on the shared hooks function', async () => {
+  const hooks = require('../api/hooks');
+  process.env.WHATSAPP_VERIFY_TOKEN = 'verify-token-value';
+  process.env.WHATSAPP_APP_SECRET = 'app-secret-value';
+  const challengeRes = mockRes();
+  await hooks({
+    method: 'GET',
+    url: '/api/hooks/?kind=whatsapp&hub.mode=subscribe&hub.verify_token=verify-token-value&hub.challenge=challenge-ok',
+    headers: {},
+  }, challengeRes);
+  assert.equal(challengeRes.statusCode, 200);
+  assert.equal(String(challengeRes.body), 'challenge-ok');
+
+  global.__TOJAYD_DB = async text => {
+    if (/FROM crm\.v_portal_leads/.test(text)) return [{ one: 1 }];
+    if (/count\(\*\)::int AS n FROM crm\.enquiries/.test(text)) return [{ n: 0 }];
+    if (/FROM crm\.guests WHERE email_norm/.test(text)) return [];
+    if (/FROM crm\.guests WHERE phone_e164/.test(text)) return [];
+    if (/INSERT INTO crm\.guests/.test(text)) return [{ id: 7 }];
+    if (/INSERT INTO crm\.enquiries/.test(text)) return [{ id: 11 }];
+    return [];
+  };
+  const enquiryRes = mockRes();
+  await hooks({
+    method: 'POST',
+    url: '/api/hooks/?kind=enquiry',
+    headers: { 'content-type': 'application/json' },
+    body: { name: 'Test Guest', phone: '08000000000', email: 'guest@example.com' },
+  }, enquiryRes);
+  assert.equal(enquiryRes.statusCode, 200);
+  assert.deepEqual(jsonBody(enquiryRes), { ok: true, id: 11 });
+
+  const conciergeRes = mockRes();
+  await hooks({ method: 'GET', url: '/api/hooks/?kind=concierge', headers: {} }, conciergeRes);
+  assert.equal(conciergeRes.statusCode, 404);
+  assert.equal(jsonBody(conciergeRes).error, 'not_found');
+  delete global.__TOJAYD_DB;
 });
 
 test('concierge hosting fails closed without a key and PDF, and no public URL is invented', () => {

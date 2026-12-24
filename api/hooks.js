@@ -30,6 +30,7 @@ async function whatsapp(req, res) {
   const q = S.db();
   if (!q) return S.fail(res, 503, 'not_configured');
   try {
+    // Read signed bytes before any helper touches req.body. Enquiry still uses S.body(), which may parse JSON.
     const body = await W.readRawBody(req);
     if (!body) return S.fail(res, 401, 'raw_body_unavailable');
     if (!W.signatureOk(body, req.headers['x-hub-signature-256'])) return S.fail(res, 401, 'bad_signature');
