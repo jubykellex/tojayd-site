@@ -13,8 +13,30 @@
 <link rel="stylesheet" href="/admin/ops.css">
 </head>
 <body>
+<svg class="icon-sprite" style="display:none" aria-hidden="true" focusable="false">
+ <symbol id="i-layout-dashboard" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect width="7" height="9" x="3" y="3" rx="1"/><rect width="7" height="5" x="14" y="3" rx="1"/><rect width="7" height="9" x="14" y="12" rx="1"/><rect width="7" height="5" x="3" y="16" rx="1"/></symbol>
+ <symbol id="i-columns-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/><path d="M15 3v18"/></symbol>
+ <symbol id="i-list-checks" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m3 17 2 2 4-4"/><path d="m3 7 2 2 4-4"/><path d="M13 6h8"/><path d="M13 12h8"/><path d="M13 18h8"/></symbol>
+ <symbol id="i-clipboard-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect width="8" height="4" x="8" y="2" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="m9 14 2 2 4-4"/></symbol>
+ <symbol id="i-globe" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/></symbol>
+ <symbol id="i-tag" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z"/><circle cx="7.5" cy="7.5" r=".5" fill="currentColor"/></symbol>
+ <symbol id="i-link" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></symbol>
+ <symbol id="i-calendar" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2v4"/><path d="M16 2v4"/><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M3 10h18"/></symbol>
+ <symbol id="i-percent" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><line x1="19" x2="5" y1="5" y2="19"/><circle cx="6.5" cy="6.5" r="2.5"/><circle cx="17.5" cy="17.5" r="2.5"/></symbol>
+ <symbol id="i-message-circle" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></symbol>
+ <symbol id="i-clipboard-list" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect width="8" height="4" x="8" y="2" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="M12 11h4"/><path d="M12 16h4"/><path d="M8 11h.01"/><path d="M8 16h.01"/></symbol>
+ <symbol id="i-users" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></symbol>
+ <symbol id="i-log-out" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" x2="9" y1="12" y2="12"/></symbol>
+ <symbol id="i-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5v14"/></symbol>
+ <symbol id="i-download" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></symbol>
+ <symbol id="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></symbol>
+ <symbol id="i-search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></symbol>
+ <symbol id="i-x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></symbol>
+ <symbol id="i-chevron-right" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></symbol>
+ <symbol id="i-more-horizontal" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></symbol>
+</svg>
 <main class="ad" id="main">
- <div class="top"><img src="/logo/lockup-plum.png" alt="TOJAYD" width="509" height="112"><span class="small" data-who></span></div>
+ <div class="top"><img src="/logo/lockup-plum.png" alt="TOJAYD" width="509" height="112"><div class="top-tools"><button class="search-btn" type="button" data-open-palette hidden><svg class="ico" width="16" height="16" aria-hidden="true"><use href="#i-search"/></svg> Search <kbd>⌘K</kbd></button><span class="small" data-who></span></div></div>
 
  <section data-login>
   <h1>Staff Portal</h1>
@@ -55,20 +77,20 @@
  <section data-app hidden>
   <div class="shell">
    <nav class="side" aria-label="Portal">
-    <button type="button" data-tab="overview" aria-pressed="true">Overview</button>
-    <button type="button" data-tab="pipeline" aria-pressed="false">Pipeline</button>
-    <button type="button" data-tab="followups" aria-pressed="false">Follow-ups</button>
-    <button type="button" data-tab="list" aria-pressed="false">Guest registrations</button>
-    <button type="button" data-tab="web" aria-pressed="false">Website bookings</button>
-    <button type="button" data-tab="prices" aria-pressed="false">Prices</button>
-    <button type="button" data-tab="new" aria-pressed="false">New booking link</button>
-    <button type="button" data-tab="calendar" aria-pressed="false">Calendar</button>
-    <button type="button" data-tab="commissions" aria-pressed="false">Commissions</button>
-    <button type="button" data-tab="inbox" aria-pressed="false">WhatsApp</button>
-    <button type="button" data-tab="turnover" aria-pressed="false">Turnover checks</button>
-    <button type="button" data-tab="team" data-owner-only aria-pressed="false">Team</button>
+    <button type="button" data-tab="overview" aria-pressed="true"><svg class="ico" width="16" height="16" aria-hidden="true"><use href="#i-layout-dashboard"/></svg> Overview</button>
+    <button type="button" data-tab="pipeline" aria-pressed="false"><svg class="ico" width="16" height="16" aria-hidden="true"><use href="#i-columns-3"/></svg> Pipeline</button>
+    <button type="button" data-tab="followups" aria-pressed="false"><svg class="ico" width="16" height="16" aria-hidden="true"><use href="#i-list-checks"/></svg> Follow-ups</button>
+    <button type="button" data-tab="list" aria-pressed="false"><svg class="ico" width="16" height="16" aria-hidden="true"><use href="#i-clipboard-check"/></svg> Guest registrations</button>
+    <button type="button" data-tab="web" aria-pressed="false"><svg class="ico" width="16" height="16" aria-hidden="true"><use href="#i-globe"/></svg> Website bookings</button>
+    <button type="button" data-tab="prices" aria-pressed="false"><svg class="ico" width="16" height="16" aria-hidden="true"><use href="#i-tag"/></svg> Prices</button>
+    <button type="button" data-tab="new" aria-pressed="false"><svg class="ico" width="16" height="16" aria-hidden="true"><use href="#i-link"/></svg> New booking link</button>
+    <button type="button" data-tab="calendar" aria-pressed="false"><svg class="ico" width="16" height="16" aria-hidden="true"><use href="#i-calendar"/></svg> Calendar</button>
+    <button type="button" data-tab="commissions" aria-pressed="false"><svg class="ico" width="16" height="16" aria-hidden="true"><use href="#i-percent"/></svg> Commissions</button>
+    <button type="button" data-tab="inbox" aria-pressed="false"><svg class="ico" width="16" height="16" aria-hidden="true"><use href="#i-message-circle"/></svg> WhatsApp</button>
+    <button type="button" data-tab="turnover" aria-pressed="false"><svg class="ico" width="16" height="16" aria-hidden="true"><use href="#i-clipboard-list"/></svg> Turnover checks</button>
+    <button type="button" data-tab="team" data-owner-only aria-pressed="false"><svg class="ico" width="16" height="16" aria-hidden="true"><use href="#i-users"/></svg> Team</button>
     <a class="tab-link" href="/turnover/">Turnover checklist</a>
-    <button type="button" data-logout>Lock</button>
+    <button type="button" data-logout><svg class="ico" width="16" height="16" aria-hidden="true"><use href="#i-log-out"/></svg> Lock</button>
    </nav>
    <div class="work">
   <div class="tabs" role="group" aria-label="View"><button type="button" data-tab="overview" aria-pressed="true">Overview</button><button type="button" data-tab="pipeline" aria-pressed="false">Pipeline</button><button type="button" data-tab="list" aria-pressed="false">Guest registrations</button><button type="button" data-tab="calendar" aria-pressed="false">Calendar</button><button type="button" data-tab="prices" aria-pressed="false">Prices</button><button type="button" data-tab="commissions" aria-pressed="false">Commissions</button><button type="button" data-tab="followups" aria-pressed="false">Follow-ups</button><button type="button" data-tab="inbox" aria-pressed="false">WhatsApp</button><button type="button" data-tab="turnover" aria-pressed="false">Turnover checks</button><button type="button" data-tab="new" aria-pressed="false">New booking link</button><button type="button" data-tab="web" aria-pressed="false">Website bookings</button><button type="button" data-tab="team" data-owner-only aria-pressed="false">Team</button><a class="tab-link" href="/turnover/" style="margin-left:auto">Turnover checklist</a><button type="button" data-logout>Lock</button></div>
@@ -81,12 +103,17 @@
     </div>
     <form class="export-bar" data-export-form>
      <label class="fld"><span>Month</span><input type="month" name="month" required></label>
-     <button class="btn" type="submit">Export owner CSV</button>
+     <button class="btn" type="submit"><svg class="ico" width="16" height="16" aria-hidden="true"><use href="#i-download"/></svg> Export owner CSV</button>
     </form>
    </div>
    <p class="small" data-export-out hidden></p>
    <p class="err" data-overview-err hidden></p>
    <div class="kpi-strip" data-kpis></div>
+   <div class="chart-grid">
+    <div data-chart-revenue></div>
+    <div data-chart-funnel></div>
+   </div>
+   <div data-chart-occupancy></div>
    <div class="mix-grid" data-mix></div>
    <h3>Today’s action queue</h3>
    <div class="queue-grid" data-queue></div>
@@ -109,11 +136,11 @@
      <button type="button" data-pipe-view="kanban" aria-pressed="true">Board</button>
      <button type="button" data-pipe-view="table" aria-pressed="false">Table</button>
     </div>
-    <button class="btn" type="button" data-open-lead-modal>Add a lead</button>
+    <button class="btn" type="button" data-open-lead-modal><svg class="ico" width="16" height="16" aria-hidden="true"><use href="#i-plus"/></svg> Add a lead</button>
    </div>
    <div class="pipe" data-pipe></div>
    <div class="table-wrap" data-pipe-table hidden></div>
-   <div data-lead-detail></div>
+   <div data-lead-detail hidden></div>
   </div>
 
   <div data-view="calendar" hidden>
@@ -253,7 +280,7 @@
    </form>
    <h3 style="margin-top:32px">Calendar link for Airbnb, Booking.com and Vrbo</h3>
    <p class="small">Import this link once on each platform, so a website booking blocks those dates there too. Keep it private.</p>
-   <div class="card"><p style="word-break:break-all" data-cal>Loading…</p><button class="btn line" type="button" data-copy-cal>Copy calendar link</button></div>
+   <div class="card"><p style="word-break:break-all" data-cal>Loading…</p><button class="btn line" type="button" data-copy-cal><svg class="ico" width="16" height="16" aria-hidden="true"><use href="#i-copy"/></svg> Copy calendar link</button></div>
   </div>
 
   <div data-view="turnover" hidden>
@@ -300,10 +327,10 @@
    </div>
   </div>
   <nav class="mobile-bar" aria-label="Portal sections">
-   <button type="button" data-tab="overview" aria-pressed="true">Overview</button>
-   <button type="button" data-tab="pipeline" aria-pressed="false">Pipeline</button>
-   <button type="button" data-tab="followups" aria-pressed="false">Follow-up</button>
-   <button type="button" data-tab="web" aria-pressed="false">Bookings</button>
+   <button type="button" data-tab="overview" aria-pressed="true"><svg class="ico" width="16" height="16" aria-hidden="true"><use href="#i-layout-dashboard"/></svg> Overview</button>
+   <button type="button" data-tab="pipeline" aria-pressed="false"><svg class="ico" width="16" height="16" aria-hidden="true"><use href="#i-columns-3"/></svg> Pipeline</button>
+   <button type="button" data-tab="followups" aria-pressed="false"><svg class="ico" width="16" height="16" aria-hidden="true"><use href="#i-list-checks"/></svg> Follow-up</button>
+   <button type="button" data-tab="web" aria-pressed="false"><svg class="ico" width="16" height="16" aria-hidden="true"><use href="#i-globe"/></svg> Bookings</button>
    <button type="button" data-more-tabs aria-pressed="false">More</button>
   </nav>
  </section>
@@ -336,11 +363,29 @@
    </form>
   </div>
  </div>
+
+ <div class="palette" data-palette hidden>
+  <div class="palette-back" data-palette-back></div>
+  <div class="palette-dialog" role="dialog" aria-modal="true" aria-labelledby="palette-title">
+   <h2 id="palette-title" class="visually-hidden">Search the portal</h2>
+   <label class="palette-search"><svg class="ico" width="16" height="16" aria-hidden="true"><use href="#i-search"/></svg><input type="search" data-palette-q placeholder="Search leads, enquiries, bookings or jump to a section" autocomplete="off"></label>
+   <div class="palette-list" data-palette-list role="listbox"></div>
+  </div>
+ </div>
+
+ <div class="drawer-back" data-drawer-back hidden></div>
+ <aside class="drawer" data-drawer hidden>
+  <div class="drawer-head"><h2 data-drawer-title>Record</h2><button class="btn line" type="button" data-close-drawer aria-label="Close"><svg class="ico" width="16" height="16" aria-hidden="true"><use href="#i-x"/></svg></button></div>
+  <div class="drawer-body" data-drawer-body></div>
+ </aside>
+
+ <div class="toast" data-toast role="status" hidden></div>
 </main>
 <script src="/config.js"></script>
 <script src="/pricing.js"></script>
 <script src="/admin/pipeline.js"></script>
 <script src="/admin/revenue.js"></script>
+<script src="/admin/charts.js"></script>
 <script src="/admin/admin.js" defer></script>
 <script src="/admin/ops.js" defer></script>
 </body>

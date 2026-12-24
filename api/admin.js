@@ -3,6 +3,7 @@
 // GET  /api/admin/?action=get&id=N             -> one invite with answers and file list
 // GET  /api/admin/?action=file&id=N            -> one uploaded file (binary)
 // GET  /api/admin/?action=overview             -> executive command-center metrics
+// GET  /api/admin/?action=insights             -> chart aggregates (no guest PII; excludes paid test booking 4)
 // GET  /api/admin/?action=export-csv&month=YYYY-MM -> owner financial CSV (excludes paid test booking 4)
 // GET  /api/admin/?action=pricing-rules        -> saved seasonal and weekend pricing rules
 // GET  /api/admin/?action=post-stay            -> checked-out guests and draft-only review messages
@@ -218,6 +219,98 @@ async function computeOverview(q) {
   };
 }
 
+const FUNNEL_STAGES = [
+  ['new', 'New'], ['contacted', 'Contacted'], ['quoted', 'Quoted'], ['booked', 'Booked'], ['lost', 'Lost']
+];
+const BOOKED_STATUSES = ['paid', 'confirmed', 'registered', 'checked_in', 'checked_out'];
+
+function last12Months(today) {
+  const y = Number(today.slice(0, 4)), m = Number(today.slice(5, 7));
+  const out = [];
+  for (let i = 11; i >= 0; i--) {
+    const d = new Date(Date.UTC(y, m - 1 - i, 1));
+    out.push(d.toISOString().slice(0, 7));
+  }
+  return out;
+}
+function nightCovered(date, checkIn, checkOut) {
+  return checkIn && checkOut && checkIn <= date && date < checkOut;
+}
+function holdActive(row) {
+  if (String(row.status || '') !== 'pending_payment') return false;
+  if (!row.hold_until) return true;
+  const t = row.hold_until instanceof Date ? row.hold_until.getTime() : Date.parse(row.hold_until);
+  return Number.isFinite(t) ? t > Date.now() : true;
+}
+
+async function computeInsights(q) {
+  const today = todayLagos();
+  const O = require('./_lib/ops');
+  const bookings = await O.listInsightBookings(q);
+  const blocks = await O.listInsightBlocks(q);
+  const months = last12Months(today);
+  const monthlyMap = {};
+  months.forEach(ym => { monthlyMap[ym] = { month: ym, revenueNgn: 0, paidCount: 0 }; });
+  const mix = emptyMix();
+
+  bookings.forEach(b => {
+    if (isTestBooking(b) || !isPaid(b)) return;
+    const amount = naira(b.amount);
+    const paidDay = ds(b.paid_at) || ds(b.created_at) || ds(b.check_in);
+    const ym = paidDay.slice(0, 7);
+    if (monthlyMap[ym]) {
+      monthlyMap[ym].revenueNgn += amount;
+      monthlyMap[ym].paidCount += 1;
+    }
+    const ch = channelBucket(b), st = stayBucket(b.stay_option);
+    mix.channel[ch].count += 1; mix.channel[ch].revenueNgn += amount;
+    mix.stay[st].count += 1; mix.stay[st].revenueNgn += amount;
+  });
+
+  const cards = await listPipeline(q);
+  const funnel = FUNNEL_STAGES.map(([stage, label]) => {
+    const rows = cards.filter(c => c.stage === stage);
+    return { stage, label, count: rows.length, valueNgn: rows.reduce((s, c) => s + naira(c.valueNgn), 0) };
+  });
+  for (let i = 0; i < funnel.length - 1; i++) {
+    if (funnel[i].stage === 'lost') continue;
+    const from = funnel[i].count, to = funnel[i + 1].stage === 'lost' ? 0 : funnel[i + 1].count;
+    funnel[i].conversionPct = from ? Math.round((to / from) * 100) : 0;
+  }
+
+  const occupancy = [];
+  for (let i = 0; i < 30; i++) {
+    const date = addDays(today, i);
+    let state = 'open', staySize = '', channel = '', reason = '';
+    const booked = bookings.find(b => !isTestBooking(b) && BOOKED_STATUSES.includes(String(b.status || '')) && nightCovered(date, ds(b.check_in), ds(b.check_out)));
+    const held = !booked && bookings.find(b => !isTestBooking(b) && holdActive(b) && nightCovered(date, ds(b.check_in), ds(b.check_out)));
+    const blocked = !booked && !held && blocks.find(bl => nightCovered(date, ds(bl.check_in), ds(bl.check_out)));
+    if (booked) {
+      state = 'booked';
+      staySize = stayBucket(booked.stay_option);
+      channel = String(booked.channel || '');
+    } else if (held) {
+      state = 'held';
+      staySize = stayBucket(held.stay_option);
+      channel = String(held.channel || 'website');
+    } else if (blocked) {
+      state = 'blocked';
+      reason = String(blocked.block_type || 'block');
+    }
+    occupancy.push({ date, state, staySize, channel, reason });
+  }
+
+  return {
+    generatedAt: new Date().toISOString(),
+    today,
+    monthly: months.map(ym => monthlyMap[ym]),
+    funnel,
+    occupancy,
+    mix,
+    excludedTestBookingId: TEST_BOOKING_ID
+  };
+}
+
 const PRICING_RULES_SQL = `CREATE TABLE IF NOT EXISTS admin_pricing_rules (
   id serial PRIMARY KEY,
   name text NOT NULL,
@@ -412,6 +505,7 @@ const handler = S.handler(async (req, res, q) => {
   if (req.method === 'GET') {
     const action = qs.get('action');
     if (action === 'overview') return S.send(res, 200, await computeOverview(q));
+    if (action === 'insights') return S.send(res, 200, await computeInsights(q));
     if (action === 'export-csv') {
       const month = String(qs.get('month') || '');
       if (!R.monthBounds(month)) return S.fail(res, 400, 'bad_month');
@@ -614,6 +708,7 @@ const handler = S.handler(async (req, res, q) => {
 });
 
 handler.computeOverview = computeOverview;
+handler.computeInsights = computeInsights;
 handler.listPipeline = listPipeline;
 handler.quoteMessage = quoteMessage;
 handler.enquiryStage = enquiryStage;

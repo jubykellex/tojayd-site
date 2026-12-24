@@ -41,7 +41,9 @@ $$('[data-logout]').forEach(function(b){ b.addEventListener('click',function(){ 
 function loadMe(){ return portal({action:'me'},true).then(function(x){ me=(x.s===200&&x.j.user)||null;
   $('[data-who]').textContent = me ? 'Signed in as '+me.name : '';
   $$('[data-owner-only]').forEach(function(el){ el.hidden = !(me && me.role==='owner'); }); }); }
-function open(){ api('GET','?action=list').then(function(j){ sessionStorage.setItem(KEY,pw); show('[data-app]'); rows(j.invites); loadMe(); },
+function toast(msg){ if(window.TojaydToast) window.TojaydToast(msg); }
+function naira(n){ return '₦'+Math.round(Number(n)||0).toLocaleString('en-GB'); }
+function open(){ api('GET','?action=list').then(function(j){ sessionStorage.setItem(KEY,pw); show('[data-app]'); var sb=document.querySelector('[data-open-palette]'); if(sb) sb.hidden=false; rows(j.invites); loadMe(); },
   function(e){ if(e==='admin_not_configured'||e==='not_configured') lock('The portal is not set up on Vercel yet.'); else if(e==='auth') lock('Your session has ended. Please sign in again.'); else lock('Could not connect. Try again.'); }); }
 
 /* ---- owner setup link by email ---- */
@@ -87,18 +89,21 @@ $('[data-paylink]').addEventListener('submit',function(e){ e.preventDefault(); v
   var b={action:'paylink'}; ['stay','name','checkIn','checkOut','amountNgn','note'].forEach(function(k){b[k]=f.elements[k].value;});
   api('POST','',b).then(function(j){ o.hidden=false; var draft=j.whatsappDraft||'';
     o.innerHTML='<p><b>Payment link:</b> <span style="word-break:break-all">'+esc(j.url)+'</span></p><p class="small">WhatsApp quote, ready to copy. Nothing is sent from this page.</p><pre class="quote-box">'+esc(draft)+'</pre><div class="acts"><button class="btn line" type="button" data-cp>Copy link</button><button class="btn" type="button" data-cq>Copy WhatsApp quote</button></div>';
-    $('[data-cp]',o).onclick=function(){ navigator.clipboard&&navigator.clipboard.writeText(j.url); this.textContent='Copied'; };
-    $('[data-cq]',o).onclick=function(){ navigator.clipboard&&navigator.clipboard.writeText(draft); this.textContent='Copied'; }; web(); },
+    $('[data-cp]',o).onclick=function(){ navigator.clipboard&&navigator.clipboard.writeText(j.url); this.textContent='Copied'; toast('Copied'); };
+    $('[data-cq]',o).onclick=function(){ navigator.clipboard&&navigator.clipboard.writeText(draft); this.textContent='Copied'; toast('Copied'); }; web(); },
     function(err){ if(err!=='auth'){ o.hidden=false; o.textContent='Could not create the link ('+err+'). Check the dates and amount.'; } }); });
 function web(){ api('GET','?action=bookings').then(function(j){
   $('[data-cal]').textContent=j.calendar;
-  $('[data-copy-cal]').onclick=function(){ navigator.clipboard&&navigator.clipboard.writeText(j.calendar); this.textContent='Copied'; };
+  $('[data-copy-cal]').onclick=function(){ navigator.clipboard&&navigator.clipboard.writeText(j.calendar); this.textContent='Copied'; toast('Copied'); };
   var tb=$('[data-web]');
+  if(window.TojaydOps&&window.TojaydOps.cache) window.TojaydOps.cache.bookings=j.bookings||[];
   if(!j.bookings.length){ tb.innerHTML='<tr><td colspan="6">No website bookings yet.</td></tr>'; return; }
-  tb.innerHTML=j.bookings.map(function(b){ return '<tr><td>'+esc(b.pay_ref||'(link)')+(b.link_token&&b.status!=='paid'?'<br><span class="small" style="word-break:break-all">'+esc(location.origin+'/pay/?b='+b.link_token)+'</span>':'')+'</td><td>'+esc(b.guest_name)+'<br><span class="small">'+esc(b.email)+'<br>'+esc(b.phone)+'</span></td><td>'+esc(STAY[b.stay_option])+'</td>'+
+  tb.innerHTML=j.bookings.map(function(b){ return '<tr data-web-id="'+b.id+'" tabindex="0"><td>'+esc(b.pay_ref||'(link)')+(b.link_token&&b.status!=='paid'?'<br><span class="small" style="word-break:break-all">'+esc(location.origin+'/pay/?b='+b.link_token)+'</span>':'')+'</td><td>'+esc(b.guest_name)+'<br><span class="small">'+esc(b.email)+'<br>'+esc(b.phone)+'</span></td><td>'+esc(STAY[b.stay_option])+'</td>'+
     '<td class="hide-sm">'+day(b.check_in)+' to '+day(b.check_out)+'</td><td>'+esc(WST[b.status]||b.status)+(/TEST PRICE/.test(b.notes||'')?'<br><span class="small">TEST PRICE (preview)</span>':'')+(b.status==='refund_due'&&/CHECK:/.test(b.notes||'')?'<br><span class="small">Calendar feed down: check calendars, then confirm or refund</span>':'')+'</td>'+
-    '<td class="hide-sm">₦'+Number(b.amount).toLocaleString('en-GB')+(b.paid_at?'<br><span class="small">'+when(b.paid_at)+'</span>':'')+'</td></tr>'; }).join('');
+    '<td class="hide-sm">'+naira(b.amount)+(b.paid_at?'<br><span class="small">'+when(b.paid_at)+'</span>':'')+'</td></tr>'; }).join('');
 }); }
+$('[data-web]')&&$('[data-web]').addEventListener('click',function(e){ var tr=e.target.closest('tr[data-web-id]'); if(tr&&window.TojaydOpenBooking) window.TojaydOpenBooking(+tr.getAttribute('data-web-id')); });
+$('[data-web]')&&$('[data-web]').addEventListener('keydown',function(e){ var tr=e.target.closest('tr[data-web-id]'); if(tr&&e.key==='Enter'&&window.TojaydOpenBooking) window.TojaydOpenBooking(+tr.getAttribute('data-web-id')); });
 
 /* ---- list ---- */
 function refresh(){ return api('GET','?action=list').then(function(j){rows(j.invites);}); }
@@ -144,6 +149,9 @@ function detail(id){
     h+='</div><p class="err" data-act-err hidden></p>';
     box.innerHTML=h; box.setAttribute('data-current',id);
     $$('[data-file]',box).forEach(loadThumb);
+    if(window.TojaydOpenDrawer) window.TojaydOpenDrawer('TJ-'+i.id, h);
+    var drawer=document.querySelector('[data-drawer-body]');
+    if(drawer) $$('[data-file]',drawer).forEach(loadThumb);
   },function(e){ if(e!=='auth') box.innerHTML='<div class="card err">Could not load this registration.</div>'; });
 }
 function loadThumb(fig){
@@ -161,16 +169,18 @@ function waGuest(phone,link,i){
   return 'https://wa.me/'+n+'?text='+encodeURIComponent(t);
 }
 
-$('[data-detail]').addEventListener('click',function(e){
+function onDetailClick(e){
   var c=e.target.closest('[data-copy]');
-  if(c){ var t=c.getAttribute('data-copy'); (navigator.clipboard?navigator.clipboard.writeText(t):Promise.reject()).then(function(){c.textContent='Copied';},function(){window.prompt('Copy the link:',t);}); return; }
+  if(c){ var t=c.getAttribute('data-copy'); (navigator.clipboard?navigator.clipboard.writeText(t):Promise.reject()).then(function(){c.textContent='Copied'; toast('Copied');},function(){window.prompt('Copy the link:',t);}); return; }
   var b=e.target.closest('[data-act]'); if(!b) return;
   var act=b.getAttribute('data-act'), id=+$('[data-detail]').getAttribute('data-current');
   var Q={countersign:'Countersign this agreement as '+OWNER+'? This marks the guest as checked.',delete_ids:'Delete the ID copies for this guest now? This cannot be undone.',cancel:'Cancel this link? The guest will no longer be able to use it, and any uploads are deleted.'};
   if(!confirm(Q[act])) return;
   b.disabled=true;
-  api('POST','',{action:act,id:id,name:OWNER}).then(function(){ refresh(); detail(id); },function(err){ b.disabled=false; var e2=$('[data-act-err]'); e2.hidden=false; e2.textContent='That did not work ('+err+').'; });
-});
+  api('POST','',{action:act,id:id,name:OWNER}).then(function(){ refresh(); detail(id); toast('Saved'); },function(err){ b.disabled=false; var e2=$('[data-act-err]')||document.querySelector('[data-drawer-body] [data-act-err]'); if(e2){ e2.hidden=false; e2.textContent='That did not work ('+err+').'; } toast('That did not work'); });
+}
+$('[data-detail]').addEventListener('click',onDetailClick);
+document.querySelector('[data-drawer-body]')&&document.querySelector('[data-drawer-body]').addEventListener('click',onDetailClick);
 
 /* ---- new link ---- */
 $('[data-new]').addEventListener('submit',function(e){
@@ -186,7 +196,7 @@ $('[data-new]').addEventListener('submit',function(e){
   },function(e2){ if(e2!=='auth'){ err.hidden=false; err.textContent='Could not create the link ('+e2+').'; } });
 });
 $('[data-new-out]').addEventListener('click',function(e){ var c=e.target.closest('[data-copy2]'); if(!c) return; var t=c.getAttribute('data-copy2');
-  (navigator.clipboard?navigator.clipboard.writeText(t):Promise.reject()).then(function(){c.textContent='Copied';},function(){window.prompt('Copy the link:',t);}); });
+  (navigator.clipboard?navigator.clipboard.writeText(t):Promise.reject()).then(function(){c.textContent='Copied'; toast('Copied');},function(){window.prompt('Copy the link:',t);}); });
 
 /* ---- turnover comparison ---- */
 var turnoverBlob='';
@@ -199,7 +209,7 @@ function renderSide(r,title){ if(!r)return'<section class="turn-side"><h4>'+titl
  var counts='<div class="turn-counts">'+TURN_COUNTS.map(function(c){return'<span>'+esc(c[1])+': <b>'+esc(r.counts&&r.counts[c[0]]!=null?r.counts[c[0]]:0)+'</b></span>';}).join('')+'</div>';
  return'<section class="turn-side"><h4>'+title+'</h4><p><b>Checked by:</b> '+esc(r.checked_by)+'</p><p><b>Checked:</b> '+esc(when(r.created_at))+'</p><p><b>Checklist:</b> '+nTick(r.checklist)+'/31</p>'+counts+'<p><b>60-second video:</b> '+(r.video_sent?'Sent':'Not sent')+'</p><p><b>Notes:</b> '+esc(r.notes||'None')+'</p>'+(r.has_photo?'<button type="button" class="btn line" data-turn-photo="'+Number(r.id)+'">View damage photo</button>':'')+'</section>'; }
 function renderStay(s){ var flagged=!!(s.count_diffs.length||s.regressed_items.length||(s.before&&s.before.notes)||(s.after&&s.after.notes)||(s.before&&s.before.has_photo)||(s.after&&s.after.has_photo));
- var diff='';if(flagged){var bits=[];s.count_diffs.forEach(function(d){bits.push(esc(d.label)+': '+esc(d.before)+' → '+esc(d.after)+' ('+(d.diff>0?'+':'')+esc(d.diff)+')');});s.regressed_items.forEach(function(i){bits.push('Unchecked after check-out: '+esc(i.label));});[s.before,s.after].forEach(function(r){if(r&&r.notes)bits.push('Notes attached: '+esc(r.notes));if(r&&r.has_photo)bits.push('Damage photo attached');});diff='<div class="diff"><b>Deposit review</b><ul>'+bits.map(function(x){return'<li>'+x+'</li>';}).join('')+'</ul></div>';}
+ var diff='';if(flagged){var bits=[];s.count_diffs.forEach(function(d){bits.push(esc(d.label)+': '+esc(d.before)+' to '+esc(d.after)+' ('+(d.diff>0?'+':'')+esc(d.diff)+')');});s.regressed_items.forEach(function(i){bits.push('Unchecked after check-out: '+esc(i.label));});[s.before,s.after].forEach(function(r){if(r&&r.notes)bits.push('Notes attached: '+esc(r.notes));if(r&&r.has_photo)bits.push('Damage photo attached');});diff='<div class="diff"><b>Deposit review</b><ul>'+bits.map(function(x){return'<li>'+x+'</li>';}).join('')+'</ul></div>';}
  return'<article class="card"><div class="top"><div><h3>'+esc(s.guest_name)+'</h3><p>'+esc(s.stay_dates)+' · '+esc(s.rooms_booked)+'</p></div><span class="turn-status">'+statusStay(s)+'</span></div>'+diff+'<div class="turn-grid">'+renderSide(s.before,'Before arrival')+renderSide(s.after,'After check-out')+'</div></article>'; }
 function closeTurnModal(){var modal=$('[data-turn-modal]');if(!modal)return;modal.classList.remove('open');setTimeout(function(){if(modal.parentNode)modal.parentNode.removeChild(modal);if(turnoverBlob){URL.revokeObjectURL(turnoverBlob);turnoverBlob='';}},210);document.removeEventListener('keydown',turnEsc);}
 function turnEsc(e){if(e.key==='Escape')closeTurnModal();}

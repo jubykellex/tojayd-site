@@ -216,6 +216,27 @@ async function commissions(q) {
   } catch (e) { if (missing(e)) return []; throw e; }
 }
 
+async function listInsightBookings(q) {
+  try {
+    return await q(`SELECT id, channel, stay_option, check_in::text AS check_in, check_out::text AS check_out,
+        amount, status, notes, paid_at, created_at, hold_until
+      FROM bookings ORDER BY check_in DESC LIMIT 800`);
+  } catch (e) {
+    if (!missing(e)) throw e;
+    try {
+      return await q(`SELECT id, channel, stay_option, check_in::text AS check_in, check_out::text AS check_out,
+          amount, status, notes, paid_at, created_at
+        FROM bookings ORDER BY check_in DESC LIMIT 800`);
+    } catch (e2) { if (missing(e2)) return []; throw e2; }
+  }
+}
+async function listInsightBlocks(q) {
+  try {
+    return await q(`SELECT id, check_in::text AS check_in, check_out::text AS check_out, block_type, notes
+      FROM calendar_blocks WHERE released_at IS NULL AND check_out >= current_date - 1 ORDER BY check_in`);
+  } catch (e) { if (missing(e)) return []; throw e; }
+}
+
 async function inbox(q) {
   try {
     const rows = await q(`SELECT id, external_event_id, received_at, payload, status
@@ -232,4 +253,5 @@ async function inbox(q) {
 module.exports = {
   STAGES, FLOOR, MIN_NIGHTS, actor, crmReady, siteReady, listLeads, listEnquiries, listDrafts, addLead, moveLead, leadDetail,
   listBlocks, addBlock, releaseBlock, quoteCustom, saveCustomPrice, commissions, inbox, captureEnquiry, phoneNorm,
+  listInsightBookings, listInsightBlocks,
 };
