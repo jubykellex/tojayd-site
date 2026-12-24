@@ -52,7 +52,7 @@ async function summary(q) {
   const paid = await q(`SELECT guest_name, amount, check_in, check_out FROM bookings WHERE status = 'paid' AND paid_at > now() - interval '1 day'`);
   // Platform bookings that start soon (the calendars give dates only, no names).
   const today = new Date().toISOString().slice(0, 10), soon = B.addDays(today, 3), starts = new Set();
-  for (const u of String(process.env.ICAL_FEEDS || '').split(',').map(s => s.trim()).filter(Boolean)) {
+  for (const u of B.feedUrls()) {
     try { const r = await fetch(u, { headers: { 'User-Agent': 'Mozilla/5.0 (Tojayd calendar sync)' }, signal: AbortSignal.timeout(6000) });
       B.parseIcs(await r.text()).forEach(ev => { if (ev.s >= today && ev.s <= soon) starts.add(ev.s + ' to ' + ev.e); }); } catch (e) {}
   }

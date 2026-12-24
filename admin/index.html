@@ -9,6 +9,7 @@
 <link rel="icon" href="/favicon.ico" sizes="any">
 <link rel="preload" href="/fonts/Montserrat.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/admin/ops.css">
 <style>
 body{background:var(--ivory)}
 .ad{max-width:1040px;margin:0 auto;padding:var(--s6) var(--s5) var(--s9)}
@@ -27,12 +28,12 @@ body{background:var(--ivory)}
 .ad tr[data-id]:hover td{background:var(--ivory-2)}
 .ad .pill{display:inline-block;font-size:.75rem;font-weight:600;padding:2px 8px;border-radius:99px;border:1px solid var(--ink);white-space:nowrap}
 .ad .pill.sent{border-color:var(--ink-3);color:var(--ink-3)}
-.ad .pill.submitted{background:#3A2148;border-color:#3A2148;color:var(--ivory)}
+.ad .pill.submitted{background:var(--ink);border-color:var(--ink);color:var(--ivory)}
 .ad .pill.verified{background:var(--ink);color:var(--ivory)}
 .ad .pill.cancelled{border-style:dashed;color:var(--ink-3)}
 .ad .flag{display:inline-block;margin-top:var(--s1);padding-left:var(--s2);border-left:2px solid var(--gold);font-size:.75rem;font-weight:600;color:var(--gold-text)}
 .ad .flag-card{background:var(--ivory-2);border-left:3px solid var(--gold)}
-.ad .flag-card h3{color:var(--plum)}
+.ad .flag-card h3{color:var(--ink)}
 .ad .flag-card p{margin:0 0 var(--s2)}
 .ad .kv{display:grid;grid-template-columns:minmax(140px,30%) 1fr;gap:var(--s1) var(--s4);font-size:.9375rem;margin:0}
 .ad .kv dt{color:var(--ink-3)}
@@ -102,9 +103,102 @@ body{background:var(--ivory)}
  </section>
 
  <section data-app hidden>
-  <div class="tabs" role="group" aria-label="View"><button type="button" data-tab="list" aria-pressed="true">Guest registrations</button><button type="button" data-tab="turnover" aria-pressed="false">Turnover checks</button><button type="button" data-tab="new" aria-pressed="false">New booking link</button><button type="button" data-tab="web" aria-pressed="false">Website bookings</button><button type="button" data-tab="team" data-owner-only aria-pressed="false">Team</button><a class="tab-link" href="/turnover/" style="margin-left:auto">Turnover checklist</a><button type="button" data-logout>Lock</button></div>
+  <div class="tabs" role="group" aria-label="View"><button type="button" data-tab="pipeline" aria-pressed="true">Pipeline</button><button type="button" data-tab="list" aria-pressed="false">Guest registrations</button><button type="button" data-tab="calendar" aria-pressed="false">Calendar</button><button type="button" data-tab="prices" aria-pressed="false">Prices</button><button type="button" data-tab="commissions" aria-pressed="false">Commissions</button><button type="button" data-tab="followups" aria-pressed="false">Follow-ups</button><button type="button" data-tab="inbox" aria-pressed="false">WhatsApp</button><button type="button" data-tab="turnover" aria-pressed="false">Turnover checks</button><button type="button" data-tab="new" aria-pressed="false">New booking link</button><button type="button" data-tab="web" aria-pressed="false">Website bookings</button><button type="button" data-tab="team" data-owner-only aria-pressed="false">Team</button><a class="tab-link" href="/turnover/" style="margin-left:auto">Turnover checklist</a><button type="button" data-logout>Lock</button></div>
 
-  <div data-view="list">
+  <div data-view="pipeline">
+   <h2>Pipeline</h2>
+   <p class="small">Add a lead, then move it through the stages. Follow-up drafts are written for day 3 and day 7. Nothing is sent from this page.</p>
+   <p class="err" data-ops-err hidden></p>
+   <div class="pipe" data-pipe></div>
+   <h3>Add a lead</h3>
+   <form class="card step-form" data-lead-form>
+    <p class="step-lab" data-lead-step>Step 1 of 3</p>
+    <div class="step-bar" aria-hidden="true"><i data-lead-bar></i></div>
+    <fieldset data-lead-s="1"><legend>Who is asking</legend>
+     <label class="fld"><span>Full name</span><input name="fullName" required></label>
+     <label class="fld"><span>WhatsApp or phone</span><input type="tel" name="phone"></label>
+     <label class="fld"><span>Email (optional)</span><input type="email" name="email"></label>
+    </fieldset>
+    <fieldset data-lead-s="2" hidden><legend>The stay</legend>
+     <label class="fld"><span>Stay</span><select name="stay"><option value="">Not sure yet</option><option value="entire">Entire home</option><option value="three">3 bedrooms</option><option value="two">2 bedrooms</option><option value="master">Master suite</option></select></label>
+     <label class="fld"><span>Check-in</span><input type="date" name="checkIn"></label>
+     <label class="fld"><span>Check-out</span><input type="date" name="checkOut"></label>
+     <label class="fld"><span>Organisation (optional)</span><input name="organisation"></label>
+    </fieldset>
+    <fieldset data-lead-s="3" hidden><legend>Notes</legend>
+     <label class="fld"><span>Channel</span><select name="channel"><option value="direct">Direct</option><option value="whatsapp">WhatsApp</option><option value="website">Website</option><option value="agent">Agent</option><option value="airbnb">Airbnb</option><option value="booking">Booking.com</option></select></label>
+     <label class="fld"><span>Agent code (optional)</span><input name="agent"></label>
+     <label class="fld"><span>Notes</span><textarea name="notes"></textarea></label>
+    </fieldset>
+    <div class="acts"><button class="btn line" type="button" data-lead-back hidden>Back</button><button class="btn" type="button" data-lead-next>Next</button><button class="btn" type="submit" data-lead-save hidden>Save lead</button></div>
+   </form>
+   <div data-lead-detail></div>
+  </div>
+
+  <div data-view="calendar" hidden>
+   <h2>Calendar</h2>
+   <p class="small">Block dates for the one shared house. A block stops every stay size. The exported calendar includes website bookings, these blocks, and imported platform stays.</p>
+   <form class="card" data-block-form>
+    <div class="grid">
+     <label class="fld"><span>First night</span><input type="date" name="checkIn" required></label>
+     <label class="fld"><span>Check-out morning</span><input type="date" name="checkOut" required></label>
+     <label class="fld"><span>Reason</span><select name="blockType"><option value="owner_stay">Owner stay</option><option value="maintenance">Maintenance</option><option value="direct_hold">Direct hold</option><option value="offline_booking">Offline booking</option></select></label>
+     <label class="fld"><span>Note (optional)</span><input name="notes" maxlength="300"></label>
+    </div>
+    <button class="btn" type="submit">Block these dates</button>
+    <p class="err" data-block-err hidden></p>
+   </form>
+   <div class="card" style="padding:var(--s3) var(--s5);overflow-x:auto"><table><thead><tr><th>Dates</th><th>Reason</th><th>Note</th><th></th></tr></thead><tbody data-blocks><tr><td colspan="4">Loading…</td></tr></tbody></table></div>
+  </div>
+
+  <div data-view="prices" hidden>
+   <h2>Custom price and payment link</h2>
+   <p class="small">The public rate card stays unchanged. A custom amount is for an agreed stay. Commission is 10% of the room total for a first stay through an agent, or 5% for a repeat guest. The net floor is ₦105,000 a night. Minimum stay is 2 nights.</p>
+   <form class="card step-form" data-price-form>
+    <p class="step-lab" data-price-step>Step 1 of 3</p>
+    <div class="step-bar" aria-hidden="true"><i data-price-bar></i></div>
+    <fieldset data-price-s="1"><legend>Stay and dates</legend>
+     <label class="fld"><span>Stay</span><select name="stay"><option value="entire">Entire home</option><option value="three">3 bedrooms</option><option value="two">2 bedrooms</option><option value="master">Master suite</option></select></label>
+     <label class="fld"><span>Check-in</span><input type="date" name="checkIn" required></label>
+     <label class="fld"><span>Check-out</span><input type="date" name="checkOut" required></label>
+    </fieldset>
+    <fieldset data-price-s="2" hidden><legend>Guest and agent</legend>
+     <label class="fld"><span>Guest name</span><input name="name"></label>
+     <label class="fld"><span>WhatsApp</span><input type="tel" name="phone"></label>
+     <label class="fld"><span>Email</span><input type="email" name="email"></label>
+     <label class="fld"><span>Agent code (optional)</span><input name="agent"></label>
+     <label class="chk-line"><input type="checkbox" name="repeatGuest"> Repeat guest through this agent</label>
+    </fieldset>
+    <fieldset data-price-s="3" hidden><legend>Agreed amount</legend>
+     <label class="fld"><span>Room total in naira (leave empty for the rate card)</span><input type="number" name="amountNgn" min="100" step="1"></label>
+     <label class="fld"><span>Note the guest sees (optional)</span><input name="note" maxlength="200"></label>
+     <label class="fld"><span>Reason if the net floor is crossed</span><input name="floorReason" maxlength="300"></label>
+     <p class="small" data-price-quote></p>
+    </fieldset>
+    <div class="acts"><button class="btn line" type="button" data-price-back hidden>Back</button><button class="btn" type="button" data-price-next>Next</button><button class="btn line" type="button" data-price-check hidden>Check price</button><button class="btn" type="submit" data-price-save hidden>Create payment link</button></div>
+    <p data-price-out hidden></p>
+   </form>
+  </div>
+
+  <div data-view="commissions" hidden>
+   <h2>Agent commissions</h2>
+   <p class="small">10% of the agreed room total on a first stay, 5% on a repeat stay. The deposit is never included.</p>
+   <div class="card" style="padding:var(--s3) var(--s5);overflow-x:auto"><table><thead><tr><th>Agent</th><th>Guest</th><th>Dates</th><th>Room total</th><th>Rate</th><th>Commission</th></tr></thead><tbody data-commissions><tr><td colspan="6">Loading…</td></tr></tbody></table></div>
+  </div>
+
+  <div data-view="followups" hidden>
+   <h2>Follow-up drafts</h2>
+   <p class="small">Day 3 and day 7 drafts for website and admin leads. Copy a draft and send it yourself. This page never sends a message.</p>
+   <div data-followups></div>
+  </div>
+
+  <div data-view="inbox" hidden>
+   <h2>WhatsApp inbox</h2>
+   <p class="small">Inbound messages stored by the webhook. Live sending stays off until Meta credentials are set and dispatch is switched on. This page never sends.</p>
+   <div data-inbox></div>
+  </div>
+
+  <div data-view="list" hidden>
    <h2>Registrations</h2>
    <div class="card" style="padding:var(--s3) var(--s5)"><table><thead><tr><th>Ref</th><th>Guest</th><th>Stay</th><th class="hide-sm">Dates</th><th>Status</th><th class="hide-sm">ID</th></tr></thead><tbody data-rows><tr><td colspan="6">Loading…</td></tr></tbody></table></div>
    <div data-detail></div>
@@ -181,5 +275,6 @@ body{background:var(--ivory)}
 </main>
 <script src="/config.js"></script>
 <script src="/admin/admin.js" defer></script>
+<script src="/admin/ops.js" defer></script>
 </body>
 </html>

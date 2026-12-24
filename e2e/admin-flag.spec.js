@@ -15,6 +15,7 @@ async function openAdmin(page, invites = [INVITE]) {
     return route.fulfill({ json: { invites } });
   });
   await page.goto('/admin/');
+  await page.locator('[data-tab="list"]').click();
 }
 
 test('the list marks a registration whose dates overlap a paid stay', async ({ page }) => {

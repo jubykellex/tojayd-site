@@ -30,11 +30,23 @@ function parseIcs(text) {
     else if (ev) {
       const m = /^(DTSTART|DTEND)[^:]*:(\d{4})(\d{2})(\d{2})/.exec(l);
       if (m) ev[m[1] === 'DTSTART' ? 's' : 'e'] = `${m[2]}-${m[3]}-${m[4]}`;
+      else if (/^UID:/i.test(l)) ev.uid = l.slice(4).trim();
     }
   }
   return out;
 }
 function nightsOf(s, e) { const r = []; for (let d = s; d < e && r.length < 400; d = addDays(d, 1)) r.push(d); return r; }
+// Our own exported calendar must never be imported back into ICAL_FEEDS: that would echo website bookings into themselves.
+function isOwnFeed(url) {
+  try {
+    const u = new URL(url);
+    return /\/api\/availability\/?$/.test(u.pathname) && u.searchParams.has('ics');
+  } catch (e) { return /\/api\/availability\/?\?[^#]*ics=/.test(String(url)); }
+}
+function isOwnUid(uid) { return /tojayd-|tojaydlagos\.com/i.test(String(uid || '')); }
+function feedUrls() {
+  return String(process.env.ICAL_FEEDS || '').split(',').map(s => s.trim()).filter(Boolean).filter(u => !isOwnFeed(u));
+}
 
 // Each feed is tracked on its own: when it last read fine, and the nights it gave then.
 // Availability counts as confirmed only when EVERY feed read fine in the latest run and within FEED_MAX_AGE_MINUTES.
@@ -115,7 +127,7 @@ async function alertEmptyFeed(q, h, idx, total, count) {
 }
 
 async function feedNights(q) {
-  const urls = String(process.env.ICAL_FEEDS || '').split(',').map(s => s.trim()).filter(Boolean);
+  const urls = feedUrls();
   // Reuse the last run for up to 5 minutes (less if the max age is shorter), but only if it was clean: a failure is retried at once.
   if (feedRun.at && feedRun.ok && Date.now() - feedRun.at < Math.min(5, feedMaxAgeMin()) * 60e3) return feedView(urls);
   const okNow = new Set(), emptied = [];
@@ -127,10 +139,11 @@ async function feedNights(q) {
       text = await r.text();
       if (!isIcs(text)) throw new Error('not an iCalendar file');
     } catch (e) { console.error('feed #' + (i + 1), e.message); return; }   // never log the URL: it is a secret. A failed feed changes nothing but "not confirmed".
-    const nights = new Set(); parseIcs(text).forEach(ev => nightsOf(ev.s, ev.e).forEach(n => nights.add(n)));
+    const events = parseIcs(text).filter(ev => !isOwnUid(ev.uid));
+    const nights = new Set(); events.forEach(ev => nightsOf(ev.s, ev.e).forEach(n => nights.add(n)));
     const prev = feedState.get(u), h = feedHash(u);
     if (nights.size) {
-      const st = { lastOk: Date.now(), nights, suspect: false, loaded: true, persisted: prev && prev.persisted };
+      const st = { lastOk: Date.now(), nights, events, suspect: false, loaded: true, persisted: prev && prev.persisted };
       feedState.set(u, st); await saveNights(q, h, st, !!(prev && prev.suspect));
     } else {
       // Valid calendar, no events. Suspect only if this feed is known to have had nights: in memory, or saved by another instance.
@@ -138,7 +151,7 @@ async function feedNights(q) {
       if (!prior && !loaded) { prior = await loadNights(q, h); loaded = !!q; }
       const future = prior ? [...prior].filter(n => n >= todayLagos()) : [];
       const suspect = future.length > 0;
-      feedState.set(u, { lastOk: Date.now(), nights: prior || new Set(), suspect, loaded, persisted: prev && prev.persisted });
+      feedState.set(u, { lastOk: Date.now(), nights: prior || new Set(), events: (prev && prev.events) || [], suspect, loaded, persisted: prev && prev.persisted });
       if (suspect) emptied.push({ h, i, count: future.length });
     }
     okNow.add(u);
@@ -155,6 +168,10 @@ async function blockedNights(q, excludeId) {
   const f = await feedNights(q), solid = new Set(f.nights);
   const rows = await q(`SELECT check_in::text AS a, check_out::text AS b FROM bookings WHERE ${BLOCKING} AND check_out >= current_date AND id <> $1`, [excludeId || 0]);
   rows.forEach(r => nightsOf(r.a, r.b).forEach(n => solid.add(n)));
+  try {
+    const blocks = await q(`SELECT check_in::text AS a, check_out::text AS b FROM calendar_blocks WHERE released_at IS NULL AND check_out >= current_date`);
+    blocks.forEach(r => nightsOf(r.a, r.b).forEach(n => solid.add(n)));
+  } catch (e) { if (!e || e.code !== '42P01') throw e; }
   return { set: new Set([...solid, ...f.suspect]), solid, suspect: f.suspect, feedsOk: f.ok };
 }
 const clash = (set, a, b) => nightsOf(a, b).some(n => set.has(n));
@@ -603,7 +620,8 @@ async function backfillConfirmations(q) {
   return n;
 }
 
-// The calendar other platforms import: website bookings only.
+// The calendar other platforms import: website bookings, owner blocks, and imported OTA stays for the one shared house.
+// Own-feed URLs and events whose UID is ours are left out, so a platform never re-imports this calendar into itself.
 // Kept in Neon site_settings ('calendar_key'), so the link survives password changes and can be rotated there.
 async function calKey(q) {
   const r = await q(`SELECT value FROM site_settings WHERE key = 'calendar_key'`);
@@ -612,12 +630,37 @@ async function calKey(q) {
   await q(`INSERT INTO site_settings (key, value) VALUES ('calendar_key', $1) ON CONFLICT (key) DO NOTHING`, [k]);
   return (await q(`SELECT value FROM site_settings WHERE key = 'calendar_key'`))[0].value;
 }
+function icsEvent(uid, a, b, summary, now, d) {
+  return ['BEGIN:VEVENT', `UID:${uid}`, `DTSTAMP:${now}`, `DTSTART;VALUE=DATE:${d(a)}`, `DTEND;VALUE=DATE:${d(b)}`, `SUMMARY:${summary}`, 'END:VEVENT'];
+}
+async function otaEvents(q) {
+  await feedNights(q);
+  const seen = new Set(), out = [];
+  for (const u of feedUrls()) {
+    const f = feedState.get(u); if (!f || f.suspect) continue;
+    for (const ev of f.events || []) {
+      if (!ev.s || !ev.e || isOwnUid(ev.uid)) continue;
+      const key = ev.s + '/' + ev.e;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(ev);
+    }
+  }
+  return out;
+}
 async function ics(q) {
   const rows = await q(`SELECT id, check_in::text AS a, check_out::text AS b FROM bookings WHERE channel = 'website' AND ${BLOCKING} AND check_out >= current_date - 30`);
   const d = s => s.replace(/-/g, ''), now = new Date().toISOString().replace(/[-:]/g, '').slice(0, 15) + 'Z';
+  const events = rows.map(r => icsEvent(`tojayd-${r.id}@tojaydlagos.com`, r.a, r.b, 'Tojayd direct booking', now, d));
+  try {
+    const blocks = await q(`SELECT id, check_in::text AS a, check_out::text AS b FROM calendar_blocks WHERE released_at IS NULL AND check_out >= current_date - 30`);
+    blocks.forEach(r => events.push(icsEvent(`tojayd-block-${r.id}@tojaydlagos.com`, r.a, r.b, 'Tojayd unavailable', now, d)));
+  } catch (e) { if (!e || e.code !== '42P01') throw e; }
+  const ota = await otaEvents(q);
+  ota.forEach((ev, i) => events.push(icsEvent(`tojayd-ota-${d(ev.s)}-${d(ev.e)}-${i}@tojaydlagos.com`, ev.s, ev.e, 'Unavailable', now, d)));
   return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Tojayd Stays//Direct bookings//EN', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH']
-    .concat(...rows.map(r => ['BEGIN:VEVENT', `UID:tojayd-${r.id}@tojaydlagos.com`, `DTSTAMP:${now}`, `DTSTART;VALUE=DATE:${d(r.a)}`, `DTEND;VALUE=DATE:${d(r.b)}`, 'SUMMARY:Tojayd direct booking', 'END:VEVENT']))
+    .concat(...events)
     .concat('END:VCALENDAR').join('\r\n') + '\r\n';
 }
 
-module.exports = { FLOOR_NGN_PER_NIGHT, testPriceOn, _resetFeeds, _resetGuard, _setSettlePause, backfillConfirmations, feedMaxAgeMin, BLOCKING, createLink, linkView, startLink, parseIcs, nightsOf, blockedNights, clash, payOn, testMode, signatureOk, start, confirm, buildGuestInviteUrl, calKey, ics, HOLD_MIN, addDays, iso };
+module.exports = { FLOOR_NGN_PER_NIGHT, testPriceOn, _resetFeeds, _resetGuard, _setSettlePause, backfillConfirmations, feedMaxAgeMin, BLOCKING, createLink, linkView, startLink, parseIcs, nightsOf, blockedNights, clash, payOn, testMode, signatureOk, start, confirm, buildGuestInviteUrl, calKey, ics, HOLD_MIN, addDays, iso, isOwnFeed, isOwnUid, feedUrls };

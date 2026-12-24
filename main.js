@@ -114,7 +114,7 @@ $$('[data-widget]').forEach(function(w){
         h+='<tr class="dep"><td>Refundable caution deposit, paid separately</td><td>'+fmt(r.deposit)+'<br>'+fmtN(r.depositNgn)+'</td></tr></tbody></table>';
         if(!shown){shown=true;track('quote_shown',{stay:k,nights:r.nights,total:r.total});}
       } }
-    q.innerHTML=h; req.href=waUrl(text(r)); LAST={stay:s.name,ci:ci.value,co:co.value,gu:gu.value,r:r};
+    q.innerHTML=h; req.href=waUrl(text(r)); LAST={stay:s.name,k:k,ci:ci.value,co:co.value,gu:gu.value,r:r};
     /* other ways to book */
     var links=[]; if(C.AIRBNB&&C.AIRBNB[k])links.push(['Book on Airbnb instead',C.AIRBNB[k],'airbnb_click']); if(C.BOOKING_COM&&k==='entire')links.push(['Book on Booking.com instead',C.BOOKING_COM,'bookingcom_click']);
     if(links.length){also.hidden=false; also.innerHTML='Prefer a platform?'+links.map(function(l){return '<a class="btn line" target="_blank" rel="noopener" data-ev="'+l[2]+'" href="'+l[1]+'">'+l[0]+'</a>'}).join('');} else also.hidden=true;
@@ -130,13 +130,51 @@ $$('[data-widget]').forEach(function(w){
   fillGuests(); render();
 });
 
-/* ---------- backup form: opens WhatsApp with everything written out ---------- */
+/* ---------- enquiry form: one question per screen, then opens WhatsApp with everything written out ---------- */
+/* Without JavaScript every field stays on the page (all three steps), so nothing is hidden for good. */
 var nf=$('#nf');
-if(nf) nf.addEventListener('submit',function(e){e.preventDefault(); if(nf.reportValidity&&!nf.reportValidity())return;
-  var v=function(n){return (nf.elements[n]&&nf.elements[n].value||'').trim();}, L=LAST||{};
-  var t='Hello Tojayd, booking request.\nName: '+v('name')+'\nEmail: '+v('email')+(v('phone')?'\nPhone: '+v('phone'):'')+(L.stay?'\nStay: '+L.stay:'')+(L.ci?'\nCheck-in: '+L.ci:'')+(L.co?'\nCheck-out: '+L.co:'')+(L.gu?'\nGuests: '+L.gu:'')
-    +(L.r&&L.r.ok?'\nPrice shown: '+fmt(L.r.total)+' for '+L.r.nights+' nights, plus '+fmt(L.r.deposit)+' deposit':'')+(agent?'\nAgent code: '+agent:'')+(v('message')?'\nNote: '+v('message'):'');
-  track('book_request_form'); window.open(waUrl(t),'_blank','noopener');});
+if(nf){
+  var steps=$$('.nf-s',nf), stepEl=$('[data-nf-step]',nf), barEl=$('[data-nf-bar]',nf), errEl=$('[data-nf-err]',nf),
+      bBack=$('[data-nf-back]',nf), bNext=$('[data-nf-next]',nf), bSend=$('[data-nf-send]',nf), cur=0;
+  var val=function(n){return (nf.elements[n]&&nf.elements[n].value||'').trim();};
+  function nfError(field,msg){ errEl.textContent=msg; errEl.hidden=false;
+    $$('[aria-invalid]',nf).forEach(function(x){x.removeAttribute('aria-invalid');x.removeAttribute('aria-describedby');});
+    if(field){ field.setAttribute('aria-invalid','true'); errEl.id='nf-err'; field.setAttribute('aria-describedby','nf-err'); field.focus(); } }
+  function nfClear(){ errEl.hidden=true; errEl.textContent=''; $$('[aria-invalid]',nf).forEach(function(x){x.removeAttribute('aria-invalid');x.removeAttribute('aria-describedby');}); }
+  function nfCheck(i){
+    if(i===0&&!val('name')){ nfError(nf.elements.name,'Please enter your full name.'); return false; }
+    if(i===2){
+      if(val('phone').replace(/\D/g,'').length<7){ nfError(nf.elements.phone,'Please enter a WhatsApp or phone number we can reach you on.'); return false; }
+      if(val('email')&&!nf.elements.email.checkValidity()){ nfError(nf.elements.email,'That email address does not look right. Check it, or leave it blank.'); return false; }
+    }
+    return true; }
+  function nfShow(i,move){
+    cur=i; nfClear();
+    steps.forEach(function(st,j){st.hidden=j!==i;});
+    stepEl.textContent='Step '+(i+1)+' of '+steps.length; stepEl.hidden=false;
+    barEl.hidden=false; $('i',barEl).style.transform='scaleX('+((i+1)/steps.length)+')';
+    bBack.hidden=i===0; bNext.hidden=i===steps.length-1; bSend.hidden=i!==steps.length-1;
+    if(move){ var f=$('input,textarea',steps[i]); if(f)f.focus(); } }
+  nf.classList.add('nf-js'); nfShow(0,false);
+  nf.addEventListener('input',function(e){ var f=e.target;
+    if(f.getAttribute('aria-invalid')!=='true')return;
+    var ok=f.name==='name'?!!val('name'):f.name==='phone'?val('phone').replace(/\D/g,'').length>=7:f.name==='email'?(!val('email')||f.checkValidity()):true;
+    if(ok)nfClear(); });
+  bNext.addEventListener('click',function(){ if(nfCheck(cur)) nfShow(cur+1,true); });
+  bBack.addEventListener('click',function(){ if(cur>0) nfShow(cur-1,true); });
+  nf.addEventListener('keydown',function(e){ if(e.key!=='Enter'||e.target.tagName!=='INPUT'||cur===steps.length-1)return; e.preventDefault(); bNext.click(); });
+  nf.addEventListener('submit',function(e){ e.preventDefault();
+    if(cur<steps.length-1){ bNext.click(); return; }
+    if(!nfCheck(0)){ nfShow(0,false); nfCheck(0); return; }
+    if(!nfCheck(2)) return;
+    nfClear();
+    var L=LAST||{};
+    var t='Hello Tojayd, booking request.\nName: '+val('name')+(val('email')?'\nEmail: '+val('email'):'')+'\nPhone: '+val('phone')+(L.stay?'\nStay: '+L.stay:'')+(L.ci?'\nCheck-in: '+L.ci:'')+(L.co?'\nCheck-out: '+L.co:'')+(L.gu?'\nGuests: '+L.gu:'')
+      +(L.r&&L.r.ok?'\nPrice shown: '+fmt(L.r.total)+' for '+L.r.nights+' nights, plus '+fmt(L.r.deposit)+' deposit':'')+(agent?'\nAgent code: '+agent:'')+(val('message')?'\nNote: '+val('message'):'');
+    track('book_request_form');
+    try{ fetch('/api/enquiry/',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:val('name'),phone:val('phone'),email:val('email'),message:val('message'),stay:L.k||'',checkIn:L.ci||'',checkOut:L.co||'',guests:L.gu||''})}).catch(function(){}); }catch(x){}
+    window.open(waUrl(t),'_blank','noopener'); });
+}
 /* ---------- v5: all-photos grid, grouped by room ---------- */
 var ROOMS=[[/^(stairs|living-4)/,'Stairs and hall'],[/^(living|dining)/,'Living and kitchen'],[/^master/,'Master suite'],[/^bed2/,'Bedroom 2'],[/^(bed3|bedroom-small)/,'Bedroom 3'],[/^bed4/,'Bedroom 4'],[/^shower/,'Bathrooms']];
 function roomOf(k){for(var i=0;i<ROOMS.length;i++)if(ROOMS[i][0].test(k))return ROOMS[i][1];return 'More photos';}

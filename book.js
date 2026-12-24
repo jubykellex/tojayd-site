@@ -87,7 +87,8 @@ function setup(w,A,blocked){
     '<label class="fld"><span>WhatsApp number, with country code</span><input type="tel" name="phone" autocomplete="tel" required></label>'+
     '<label class="chk"><input type="checkbox" name="agree" required><span>I agree to the <a class="tlink" href="/policies/" target="_blank">house rules and policies</a>, including the refundable caution deposit, paid separately.</span></label>'+
     '<button type="submit" class="btn" data-paybtn>Pay securely</button><p class="err" role="alert" data-perr hidden></p>'+
-    '<p class="small">You pay on Paystack\'s secure page by card, bank transfer or USSD, in naira. Your dates are held for '+A.holdMinutes+' minutes while you pay. After payment you get a link to register your guests and upload ID.'+(A.testMode?' <b>Test mode: no real money is taken.</b>':'')+'</p></form>':'');
+    '<p class="small">You pay on Paystack\'s secure page by card, bank transfer or USSD, in naira. Your dates are held for '+A.holdMinutes+' minutes while you pay. After payment you get a link to register your guests and upload ID.'+(A.testMode?' <b>Test mode: no real money is taken.</b>':'')+'</p>'+
+    '<p class="small">How we use your details: see our <a class="tlink" href="/privacy/" target="_blank">privacy notice</a>.</p></form>':'');
   acts.parentNode.insertBefore(pay,acts);
   var wa=$('[data-req]',w); if(A.payOnline&&wa) wa.classList.add('line');
   var note=$('.note',w); if(A.payOnline&&note) note.textContent='Book and pay online now, or send a request on WhatsApp and pay once we confirm. Only pay through this website, the Tojayd Paystack link or our business account, never an agent or an individual. Naira prices are our naira rates.';
