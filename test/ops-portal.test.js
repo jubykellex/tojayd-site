@@ -212,7 +212,14 @@ test('WhatsApp handler verifies HMAC of original bytes when Vercel lazily parses
   assert.equal(bad.bodyAccessed(), false);
   assert.equal(badRes.statusCode, 401);
   assert.equal(jsonBody(badRes).error, 'bad_signature');
+
   delete global.__TOJAYD_DB;
+  const noDb = vercelLazyJsonRequest(raw, { headers: { 'x-hub-signature-256': good } });
+  const noDbRes = mockRes();
+  await hooks(noDb, noDbRes);
+  assert.equal(noDb.bodyAccessed(), false);
+  assert.equal(noDbRes.statusCode, 503);
+  assert.equal(jsonBody(noDbRes).error, 'not_configured');
 });
 
 test('WhatsApp GET challenge still works, and enquiry plus concierge stay on the shared hooks function', async () => {
