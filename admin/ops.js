@@ -4,8 +4,11 @@
 var $=function(s,r){return (r||document).querySelector(s)}, $$=function(s,r){return Array.prototype.slice.call((r||document).querySelectorAll(s))};
 var esc=function(t){return String(t==null?'':t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');};
 var KEY='tojayd_admin';
-var STAGES=[['new','New'],['drafted','Drafted'],['sent','Sent'],['replied','Replied'],['qualified','Qualified'],['hold','Hold'],['bounced','Bounced']];
-var cache={leads:[],enquiries:[],drafts:[],blocks:[],commissions:[],inbox:[]};
+var P=window.TojaydPipeline||{};
+var STAGES=P.STAGES||[['new','New'],['contacted','Contacted'],['quoted','Quoted'],['booked','Booked'],['lost','Lost']];
+var cache={leads:[],enquiries:[],drafts:[],blocks:[],commissions:[],inbox:[],cards:[]};
+var pipeState={q:'',source:'all',view:'kanban'};
+var overview=null;
 
 function pw(){ return sessionStorage.getItem(KEY)||''; }
 function api(method,query,body){
@@ -13,48 +16,191 @@ function api(method,query,body){
     .then(function(r){ return r.json().catch(function(){return {};}).then(function(j){ if(!r.ok) throw (j.error||('http_'+r.status)); return j; }); });
 }
 function day(iso){ if(!iso) return ''; return new Date(String(iso).slice(0,10)+'T00:00:00Z').toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'}); }
+function naira(n){ return '₦'+Math.round(Number(n)||0).toLocaleString('en-GB'); }
 function wa(phone,text){ var n=String(phone||'').replace(/\D/g,''); return n?('https://wa.me/'+n+(text?'?text='+encodeURIComponent(text):'')):''; }
 function opsErr(msg){ var e=$('[data-ops-err]'); if(!e) return; e.hidden=!msg; e.textContent=msg||''; }
+function copyText(text, btn){
+  var done=function(){ if(btn) btn.textContent='Copied'; };
+  if(navigator.clipboard) navigator.clipboard.writeText(text).then(done,function(){ window.prompt('Copy this message:', text); });
+  else window.prompt('Copy this message:', text);
+}
+function jump(tab, id){
+  var btn=$$('[data-tab]').filter(function(x){ return x.getAttribute('data-tab')===tab; })[0];
+  if(btn) btn.click();
+  if(tab==='list' && id) setTimeout(function(){ var row=$('tr[data-id="'+id+'"]'); if(row) row.click(); }, 250);
+  if(tab==='pipeline' && id) setTimeout(function(){ openCard('lead', id); }, 250);
+}
+
+function loadOverview(){
+  var err=$('[data-overview-err]');
+  return api('GET','?action=overview').then(function(j){ overview=j; if(err){ err.hidden=true; err.textContent=''; } renderOverview(); },
+    function(ex){ if(err){ err.hidden=false; err.textContent='Could not load the overview ('+ex+').'; } });
+}
+function renderOverview(){
+  if(!overview) return;
+  var k=overview.kpis||{}, host=$('[data-kpis]');
+  if(host){
+    host.innerHTML=[
+      ['Confirmed revenue this month', naira(k.revenueMtdNgn), 'All time '+naira(k.revenueAllNgn)],
+      ['Paid bookings', String(k.paidBookings||0), 'Confirmed stays on the books'],
+      ['Active pipeline', String(k.pipelineCount||0), 'Estimated '+naira(k.pipelineValueNgn)],
+      ['Follow-up drafts', String(k.pendingDrafts||0), 'Waiting for you to copy'],
+      ['Check-ins, next 14 days', String(k.upcomingCheckins||0), 'Arrivals still ahead'],
+      ['Open turnover issues', String(k.openTurnoverIssues||0), 'Flags that still need a look']
+    ].map(function(x){ return '<article class="kpi"><p class="lab">'+esc(x[0])+'</p><p class="val">'+esc(x[1])+'</p><p class="sub">'+esc(x[2])+'</p></article>'; }).join('');
+  }
+  var mix=overview.mix||{channel:{},stay:{}}, mixHost=$('[data-mix]');
+  if(mixHost){
+    var ch=mix.channel||{}, st=mix.stay||{};
+    var chMax=Math.max(1, (ch.paystack&&ch.paystack.revenueNgn)||0, (ch.manual&&ch.manual.revenueNgn)||0, (ch.ota&&ch.ota.revenueNgn)||0);
+    var stMax=Math.max(1, (st.entire&&st.entire.revenueNgn)||0, (st.three&&st.three.revenueNgn)||0, (st.two&&st.two.revenueNgn)||0, (st.master&&st.master.revenueNgn)||0);
+    function row(label, item, max, forest){ item=item||{count:0,revenueNgn:0}; var pct=Math.round((item.revenueNgn||0)/max*100); return '<p class="small" style="margin:10px 0 0">'+esc(label)+' · '+esc(String(item.count||0))+' · '+naira(item.revenueNgn)+'</p><div class="bar'+(forest?' forest':'')+'"><i style="width:'+pct+'%"></i></div>'; }
+    mixHost.innerHTML='<article class="mix-card"><h3>Channel mix</h3>'+row('Direct Paystack', ch.paystack, chMax, true)+row('Manual or WhatsApp', ch.manual, chMax)+row('OTA blocks', ch.ota, chMax)+'</article>'+
+      '<article class="mix-card"><h3>Stay mix</h3>'+row('Entire home', st.entire, stMax, true)+row('3 bedrooms', st.three, stMax)+row('2 bedrooms', st.two, stMax)+row('Master suite', st.master, stMax)+'</article>';
+  }
+  var qh=$('[data-queue]');
+  if(qh){
+    var items=overview.queue||[];
+    qh.innerHTML=items.length?items.map(function(it){
+      return '<article class="queue-card"><h3>'+esc(it.title)+'</h3><p class="small">'+esc(it.detail)+'</p><button class="btn" type="button" data-jump-tab="'+esc(it.tab)+'" data-jump-id="'+esc(it.id||'')+'">Open</button></article>';
+    }).join(''):'<article class="queue-card"><h3>Nothing waiting</h3><p class="small">No drafts, unverified IDs, arrival packs or turnover flags need you just now.</p></article>';
+  }
+}
+$('[data-queue]')&&$('[data-queue]').addEventListener('click',function(e){
+  var b=e.target.closest('[data-jump-tab]'); if(!b) return;
+  jump(b.getAttribute('data-jump-tab'), b.getAttribute('data-jump-id'));
+});
 
 function loadOps(){
-  return api('GET','?action=ops').then(function(j){ cache=j; opsErr(''); renderPipe(); renderBlocks(); renderCommissions(); renderFollowups(); renderInbox(); },
-    function(err){ opsErr('Could not load the operations views ('+err+').'); });
-} 
-function leadName(l){ return l.contact_name||l.full_name||l.org_name||('Lead '+l.id); }
-function leadPhone(l){ return l.contact_phone||l.phone||''; }
-function leadEmail(l){ return l.contact_email||l.email||''; }
+  return Promise.all([
+    api('GET','?action=ops').then(function(j){ cache.leads=j.leads||[]; cache.enquiries=j.enquiries||[]; cache.drafts=j.drafts||[]; cache.blocks=j.blocks||[]; cache.commissions=j.commissions||[]; cache.inbox=j.inbox||[]; opsErr(''); renderBlocks(); renderCommissions(); renderFollowups(); renderInbox(); }),
+    api('GET','?action=pipeline').then(function(j){ cache.cards=j.cards||[]; renderPipe(); }, function(){ cache.cards=[]; renderPipe(); })
+  ]).catch(function(err){ opsErr('Could not load the operations views ('+err+').'); });
+}
+function visibleCards(){ return P.filterCards?P.filterCards(cache.cards,{q:pipeState.q,source:pipeState.source}):cache.cards; }
+function cardMeta(c){
+  var bits=[P.stayLabel?P.stayLabel(c.stay):c.stay, c.checkIn?day(c.checkIn):'', c.phone||c.email||c.org||''].filter(Boolean);
+  return bits.join(' · ')||'No contact yet';
+}
+function cardActs(c){
+  var next=P.nextStage?P.nextStage(c.stage):null;
+  return '<div class="acts card-acts">'+
+    (next?'<button class="btn" type="button" data-advance="'+esc(c.kind)+'" data-id="'+c.id+'" data-stage="'+next+'">Move to '+(STAGES.filter(function(s){return s[0]===next;})[0]||[next,next])[1]+'</button>':'')+
+    '<button class="btn line" type="button" data-quote="'+esc(c.kind)+'" data-id="'+c.id+'">Quote and pay link</button>'+
+    '<button class="btn line" type="button" data-copy-wa="'+esc(c.kind)+'" data-id="'+c.id+'">Copy WhatsApp draft</button></div>';
+}
+function findCard(kind,id){ return (cache.cards||[]).filter(function(c){ return c.kind===kind && Number(c.id)===Number(id); })[0]; }
 
 function renderPipe(){
-  var host=$('[data-pipe]'); if(!host) return;
-  host.innerHTML=STAGES.map(function(s){
-    var cards=(cache.leads||[]).filter(function(l){return l.stage===s[0];}).map(function(l){
-      return '<article tabindex="0" data-lead="'+l.id+'"><p class="who">'+esc(leadName(l))+'</p><p class="meta">'+esc(leadPhone(l)||leadEmail(l)||l.org_name||'No contact yet')+'</p></article>';
-    }).join('')||'<p class="small">None</p>';
-    return '<section><h3>'+s[1]+'</h3>'+cards+'</section>';
-  }).join('');
+  var cards=visibleCards(), host=$('[data-pipe]'), table=$('[data-pipe-table]');
+  if(host){
+    host.hidden=pipeState.view!=='kanban';
+    host.innerHTML=STAGES.map(function(s){
+      var list=cards.filter(function(c){ return c.stage===s[0]; }).map(function(c){
+        return '<article tabindex="0" data-kind="'+esc(c.kind)+'" data-card="'+c.id+'"><p class="who">'+esc(c.name)+'</p><p class="meta">'+esc(cardMeta(c))+'</p>'+cardActs(c)+'</article>';
+      }).join('')||'<p class="small">None</p>';
+      return '<section><h3>'+s[1]+'</h3>'+list+'</section>';
+    }).join('');
+  }
+  if(table){
+    table.hidden=pipeState.view!=='table';
+    table.innerHTML='<table><thead><tr><th>Name</th><th>Stage</th><th>Source</th><th class="hide-sm">Stay</th><th class="hide-sm">Dates</th><th class="hide-sm"></th></tr></thead><tbody>'+
+      (cards.map(function(c){ return '<tr data-kind="'+esc(c.kind)+'" data-card="'+c.id+'"><td>'+esc(c.name)+'<br><span class="small">'+esc(c.phone||c.email||'')+'</span></td><td>'+esc(c.stage)+'</td><td>'+esc(P.sourceBucket?P.sourceBucket(c.source,c.channel):c.source)+'</td><td class="hide-sm">'+esc(P.stayLabel?P.stayLabel(c.stay):c.stay)+'</td><td class="hide-sm">'+(c.checkIn?day(c.checkIn)+' to '+day(c.checkOut):'')+'</td><td class="hide-sm">'+cardActs(c)+'</td></tr>'; }).join('')||'<tr><td colspan="6">No matching records.</td></tr>')+
+      '</tbody></table>';
+  }
 }
-$('[data-pipe]')&&$('[data-pipe]').addEventListener('click',function(e){ var a=e.target.closest('[data-lead]'); if(a) openLead(+a.getAttribute('data-lead')); });
-$('[data-pipe]')&&$('[data-pipe]').addEventListener('keydown',function(e){ var a=e.target.closest('[data-lead]'); if(a&&e.key==='Enter') openLead(+a.getAttribute('data-lead')); });
+function onPipeClick(e){
+  var adv=e.target.closest('[data-advance]');
+  if(adv){ e.stopPropagation(); moveCard(adv.getAttribute('data-advance'), +adv.getAttribute('data-id'), adv.getAttribute('data-stage')); return; }
+  var quote=e.target.closest('[data-quote]');
+  if(quote){ e.stopPropagation(); fillQuote(findCard(quote.getAttribute('data-quote'), quote.getAttribute('data-id'))); return; }
+  var copy=e.target.closest('[data-copy-wa]');
+  if(copy){ e.stopPropagation(); var card=findCard(copy.getAttribute('data-copy-wa'), copy.getAttribute('data-id')); copyText(P.whatsappDraft?P.whatsappDraft(card||{}):'', copy); return; }
+  var a=e.target.closest('[data-card]'); if(a) openCard(a.getAttribute('data-kind'), +a.getAttribute('data-card'));
+}
+$('[data-pipe]')&&$('[data-pipe]').addEventListener('click',onPipeClick);
+$('[data-pipe-table]')&&$('[data-pipe-table]').addEventListener('click',onPipeClick);
+$('[data-pipe]')&&$('[data-pipe]').addEventListener('keydown',function(e){ var a=e.target.closest('[data-card]'); if(a&&e.key==='Enter') openCard(a.getAttribute('data-kind'), +a.getAttribute('data-card')); });
+$('[data-pipe-q]')&&$('[data-pipe-q]').addEventListener('input',function(){ pipeState.q=this.value; renderPipe(); });
+$('[data-pipe-source]')&&$('[data-pipe-source]').addEventListener('click',function(e){
+  var b=e.target.closest('[data-source]'); if(!b) return;
+  pipeState.source=b.getAttribute('data-source');
+  $$('[data-source]').forEach(function(x){ x.setAttribute('aria-pressed', String(x===b)); });
+  renderPipe();
+});
+$$('[data-pipe-view]').forEach(function(b){ b.addEventListener('click',function(){
+  pipeState.view=b.getAttribute('data-pipe-view');
+  $$('[data-pipe-view]').forEach(function(x){ x.setAttribute('aria-pressed', String(x===b)); });
+  renderPipe();
+}); });
 
+function moveCard(kind,id,stage){
+  var body=kind==='enquiry'?{action:'enquiry_move',id:id,stage:stage}:{action:'lead_move',id:id,stage:stage};
+  api('POST','',body).then(function(){ loadOps(); openCard(kind,id); loadOverview(); }, function(err){ opsErr('Could not move this record ('+err+').'); });
+}
+function fillQuote(card){
+  if(!card) return;
+  jump('prices');
+  var f=$('[data-price-form]'); if(!f) return;
+  if(card.stay) f.elements.stay.value=card.stay;
+  if(card.checkIn) f.elements.checkIn.value=card.checkIn;
+  if(card.checkOut) f.elements.checkOut.value=card.checkOut;
+  if(card.name) f.elements.name.value=card.name;
+  if(card.phone) f.elements.phone.value=card.phone;
+  if(card.email) f.elements.email.value=card.email;
+  var n=$('[data-new]');
+  if(n){
+    if(card.stay) n.elements.stay.value=card.stay;
+    if(card.checkIn) n.elements.checkIn.value=card.checkIn;
+    if(card.checkOut) n.elements.checkOut.value=card.checkOut;
+    if(card.name) n.elements.guestName.value=card.name;
+    if(card.phone) n.elements.guestPhone.value=card.phone;
+  }
+}
+
+function openCard(kind,id){
+  if(kind==='enquiry') return openEnquiry(id);
+  return openLead(id);
+}
+function openEnquiry(id){
+  var box=$('[data-lead-detail]'); box.innerHTML='<div class="card">Loading…</div>';
+  api('GET','?action=enquiry&id='+id).then(function(j){
+    var c=j.enquiry, phone=c.phone;
+    var next=P.nextStage?P.nextStage(c.stage):null;
+    var drafts=(j.drafts||[]).map(function(d){return '<div class="draft"><p class="small">'+esc(d.template_key||'Draft')+', not sent</p><pre>'+esc(d.body)+'</pre><button class="btn line" type="button" data-copy-body>Copy draft</button></div>';}).join('');
+    box.innerHTML='<div class="card"><h3>'+esc(c.name)+'</h3><p>'+esc(phone)+' '+esc(c.email)+'</p><p class="small">Stage: '+esc(c.stage)+(c.checkIn?' · '+day(c.checkIn)+' to '+day(c.checkOut):'')+'</p><div class="acts">'+
+      (next?'<button class="btn" type="button" data-advance="enquiry" data-id="'+c.id+'" data-stage="'+next+'">Move to '+next+'</button>':'')+
+      '<button class="btn line" type="button" data-quote="enquiry" data-id="'+c.id+'">Quote and pay link</button>'+
+      '<button class="btn line" type="button" data-copy-wa="enquiry" data-id="'+c.id+'">Copy WhatsApp draft</button>'+
+      (phone?'<a class="btn line" target="_blank" rel="noopener" href="'+esc(wa(phone,P.whatsappDraft?P.whatsappDraft(c):''))+'">Open WhatsApp</a>':'')+
+      '</div><h3>Follow-up drafts</h3>'+(drafts||'<p class="small">No drafts yet.</p>')+'</div>';
+    box.setAttribute('data-current-kind','enquiry'); box.setAttribute('data-current',id);
+    if(!findCard('enquiry',id)) cache.cards.push(c);
+  },function(){ box.innerHTML='<div class="card err">Could not load this enquiry.</div>'; });
+}
 function openLead(id){
   var box=$('[data-lead-detail]'); box.innerHTML='<div class="card">Loading…</div>';
   api('GET','?action=lead&id='+id).then(function(j){
-    var l=j.lead, phone=leadPhone(l);
-    var moves=STAGES.filter(function(s){return s[0]!==l.stage;}).map(function(s){return '<button class="btn line" type="button" data-move="'+s[0]+'">Move to '+s[1]+'</button>';}).join('');
-    var drafts=(j.drafts||[]).map(function(d){return '<div class="draft"><p class="small">'+esc(d.template_key||'Draft')+', not sent</p><pre>'+esc(d.body)+'</pre>'+(phone?'<a class="btn line" target="_blank" rel="noopener" href="'+esc(wa(phone,d.body))+'">Open WhatsApp</a>':'')+'</div>';}).join('');
-    box.innerHTML='<div class="card"><h3>'+esc(leadName(l))+'</h3><p>'+esc(phone)+' '+esc(leadEmail(l))+'</p><p class="small">Stage: '+esc(l.stage)+'</p><div class="acts">'+
-      (phone?'<a class="btn" target="_blank" rel="noopener" href="'+esc(wa(phone,'Hello '+String(leadName(l)).split(' ')[0]+', this is Tojayd Stays.'))+'">Open WhatsApp</a>':'')+moves+'</div>'+
-      '<h3>Follow-up drafts</h3>'+(drafts||'<p class="small">No drafts yet.</p>')+'</div>';
-    box.setAttribute('data-current',id);
+    var l=j.lead, phone=l.contact_phone||l.phone||'';
+    var card=findCard('lead',id)||{kind:'lead',id:id,name:l.contact_name||l.org_name,phone:phone,email:l.contact_email,notes:l.fit_notes,stage:P.leadStage?P.leadStage(l.stage):l.stage};
+    var next=P.nextStage?P.nextStage(card.stage):null;
+    var drafts=(j.drafts||[]).map(function(d){return '<div class="draft"><p class="small">'+esc(d.template_key||'Draft')+', not sent</p><pre>'+esc(d.body)+'</pre><button class="btn line" type="button" data-copy-body>Copy draft</button></div>';}).join('');
+    box.innerHTML='<div class="card"><h3>'+esc(card.name)+'</h3><p>'+esc(phone)+' '+esc(l.contact_email||'')+'</p><p class="small">Stage: '+esc(card.stage)+'</p><div class="acts">'+
+      (next?'<button class="btn" type="button" data-advance="lead" data-id="'+id+'" data-stage="'+next+'">Move to '+next+'</button>':'')+
+      '<button class="btn line" type="button" data-quote="lead" data-id="'+id+'">Quote and pay link</button>'+
+      '<button class="btn line" type="button" data-copy-wa="lead" data-id="'+id+'">Copy WhatsApp draft</button>'+
+      (phone?'<a class="btn line" target="_blank" rel="noopener" href="'+esc(wa(phone,P.whatsappDraft?P.whatsappDraft(card):''))+'">Open WhatsApp</a>':'')+
+      '</div><h3>Follow-up drafts</h3>'+(drafts||'<p class="small">No drafts yet.</p>')+'</div>';
+    box.setAttribute('data-current-kind','lead'); box.setAttribute('data-current',id);
   },function(){ box.innerHTML='<div class="card err">Could not load this lead.</div>'; });
 }
 $('[data-lead-detail]')&&$('[data-lead-detail]').addEventListener('click',function(e){
-  var b=e.target.closest('[data-move]'); if(!b) return;
-  var id=+$('[data-lead-detail]').getAttribute('data-current');
-  api('POST','',{action:'lead_move',id:id,stage:b.getAttribute('data-move')}).then(function(){ loadOps(); openLead(id); });
+  var copy=e.target.closest('[data-copy-body]');
+  if(copy){ var pre=copy.parentNode.querySelector('pre'); copyText(pre?pre.textContent:'', copy); return; }
+  onPipeClick(e);
 });
 
-function stepForm(form, prefix, lastLabel){
+function stepForm(form, prefix){
   var step=1, max=3;
   function show(){
     for(var i=1;i<=max;i++){ var f=$('[data-'+prefix+'-s="'+i+'"]',form); if(f) f.hidden=i!==step; }
@@ -72,13 +218,18 @@ function stepForm(form, prefix, lastLabel){
 }
 
 var leadForm=$('[data-lead-form]');
+var leadSteps=leadForm?stepForm(leadForm,'lead'):null;
+function openLeadModal(){ var m=$('[data-lead-modal]'); if(m){ m.hidden=false; if(leadSteps) leadSteps.reset(); } }
+function closeLeadModal(){ var m=$('[data-lead-modal]'); if(m) m.hidden=true; }
+$('[data-open-lead-modal]')&&$('[data-open-lead-modal]').addEventListener('click',openLeadModal);
+$('[data-close-lead-modal]')&&$('[data-close-lead-modal]').addEventListener('click',closeLeadModal);
+$('[data-lead-modal]')&&$('[data-lead-modal]').addEventListener('click',function(e){ if(e.target===this) closeLeadModal(); });
 if(leadForm){
-  var leadSteps=stepForm(leadForm,'lead');
   leadForm.addEventListener('submit',function(e){
     e.preventDefault();
     var f=leadForm, body={action:'lead_add'};
-    ['fullName','phone','email','stay','checkIn','checkOut','organisation','channel','agent','notes'].forEach(function(k){ body[k]=f.elements[k].value; });
-    api('POST','',body).then(function(){ leadSteps.reset(); loadOps(); },function(err){ opsErr('Could not save the lead ('+err+').'); });
+    ['fullName','phone','email','stay','checkIn','checkOut','organisation','channel','agent','notes','budget','source'].forEach(function(k){ body[k]=f.elements[k]?f.elements[k].value:''; });
+    api('POST','',body).then(function(){ closeLeadModal(); loadOps(); loadOverview(); },function(err){ opsErr('Could not save the lead ('+err+').'); });
   });
 }
 
@@ -101,18 +252,36 @@ $('[data-blocks]')&&$('[data-blocks]').addEventListener('click',function(e){
 function priceBody(f){
   return {stay:f.elements.stay.value,checkIn:f.elements.checkIn.value,checkOut:f.elements.checkOut.value,name:f.elements.name.value,phone:f.elements.phone.value,email:f.elements.email.value,agent:f.elements.agent.value,repeatGuest:f.elements.repeatGuest.checked,amountNgn:f.elements.amountNgn.value,note:f.elements.note.value,floorReason:f.elements.floorReason.value};
 }
+function commissionPreview(){
+  var f=priceForm; if(!f) return;
+  var agent=f.elements.agent.value.trim(), repeat=f.elements.repeatGuest.checked;
+  var rate=!agent?0:(repeat?5:10);
+  $('[data-commission-preview]').textContent=agent?('Agent '+agent+': '+rate+'% of the room total. The deposit is never included.'):'No agent attached. Commission is ₦0.';
+}
+function showQuoteOut(host, j, extra){
+  host.hidden=false;
+  var draft=j.whatsappDraft||(P.quoteMessage?P.quoteMessage(extra||{}):'');
+  host.innerHTML='<p><b>Payment link:</b> <span style="word-break:break-all">'+esc(j.url)+'</span></p>'+
+    (j.commission&&j.commission.agent?'<p class="small">Commission for '+esc(j.commission.agent)+': '+naira(j.commission.amountNgn)+' ('+(Number(j.commission.rateBps)/100)+'%). Net '+naira(j.commission.netNgn)+'.</p>':'')+
+    '<p class="small">WhatsApp quote, ready to copy. Nothing is sent from this page.</p><pre class="quote-box">'+esc(draft)+'</pre>'+
+    '<div class="acts"><button class="btn line" type="button" data-copy-url>Copy link</button><button class="btn" type="button" data-copy-quote>Copy WhatsApp quote</button></div>';
+  $('[data-copy-url]',host).onclick=function(){ copyText(j.url, this); };
+  $('[data-copy-quote]',host).onclick=function(){ copyText(draft, this); };
+}
 var priceForm=$('[data-price-form]');
 if(priceForm){
   stepForm(priceForm,'price');
+  priceForm.addEventListener('input',commissionPreview);
   $('[data-price-check]').addEventListener('click',function(){
     api('POST','',Object.assign({action:'price_quote'},priceBody(priceForm))).then(function(q){
-      $('[data-price-quote]').textContent='Rate card ₦'+Number(q.listRoomTotalNgn).toLocaleString('en-GB')+', agreed ₦'+Number(q.agreedRoomTotalNgn).toLocaleString('en-GB')+', commission ₦'+Number(q.commissionNgn).toLocaleString('en-GB')+', net ₦'+Number(q.effectiveNetNightlyNgn).toLocaleString('en-GB')+' a night.'+(q.floorBreach?' This is under the ₦105,000 net floor. A reason is required.':'');
+      $('[data-price-quote]').textContent='Rate card '+naira(q.listRoomTotalNgn)+', agreed '+naira(q.agreedRoomTotalNgn)+', commission '+naira(q.commissionNgn)+', net '+naira(q.effectiveNetNightlyNgn)+' a night.'+(q.floorBreach?' This is under the ₦105,000 net floor. A reason is required.':'');
+      $('[data-commission-preview]').textContent=q.commissionRateBps?('Commission '+(q.commissionRateBps/100)+'%: '+naira(q.commissionNgn)+'. Net '+naira(q.netRoomTotalNgn)+'.'):'No agent attached. Commission is ₦0.';
     },function(err){ $('[data-price-quote]').textContent='Could not price this stay ('+err+').'; });
   });
   priceForm.addEventListener('submit',function(e){
-    e.preventDefault(); var o=$('[data-price-out]');
-    api('POST','',Object.assign({action:'price_save'},priceBody(priceForm))).then(function(j){
-      o.hidden=false; o.innerHTML='Payment link: <span style="word-break:break-all">'+esc(j.url)+'</span>';
+    e.preventDefault(); var o=$('[data-price-out]'), body=priceBody(priceForm);
+    api('POST','',Object.assign({action:'price_save'},body)).then(function(j){
+      showQuoteOut(o,j,{name:body.name,stay:body.stay,checkIn:body.checkIn,checkOut:body.checkOut,totalNgn:j.quote&&j.quote.agreedRoomTotalNgn,url:j.url});
     },function(err){ o.hidden=false; o.textContent='Could not create the link ('+err+').'; });
   });
 }
@@ -121,17 +290,21 @@ function renderCommissions(){
   var tb=$('[data-commissions]'); if(!tb) return;
   var rows=cache.commissions||[];
   if(!rows.length){ tb.innerHTML='<tr><td colspan="6">No agent commissions recorded yet.</td></tr>'; return; }
-  tb.innerHTML=rows.map(function(r){ return '<tr><td>'+esc(r.agent_code)+'</td><td>'+esc(r.guest_name||'')+'</td><td>'+day(r.check_in)+' to '+day(r.check_out)+'</td><td>₦'+Number(r.agreed_room_total_ngn).toLocaleString('en-GB')+'</td><td>'+(Number(r.commission_rate_bps)/100)+'%</td><td>₦'+Number(r.commission_ngn).toLocaleString('en-GB')+'</td></tr>'; }).join('');
+  tb.innerHTML=rows.map(function(r){ return '<tr><td>'+esc(r.agent_code)+'</td><td>'+esc(r.guest_name||'')+'</td><td>'+day(r.check_in)+' to '+day(r.check_out)+'</td><td>'+naira(r.agreed_room_total_ngn)+'</td><td>'+(Number(r.commission_rate_bps)/100)+'%</td><td>'+naira(r.commission_ngn)+'</td></tr>'; }).join('');
 }
 
 function renderFollowups(){
   var host=$('[data-followups]'); if(!host) return;
   var drafts=cache.drafts||[], enquiries=cache.enquiries||[];
   if(!drafts.length&&!enquiries.length){ host.innerHTML='<div class="card">No CRM drafts or open enquiries on this database yet.</div>'; return; }
-  host.innerHTML=(enquiries.length?'<h3>Open enquiries</h3>'+enquiries.map(function(e){ return '<article class="card"><h3>'+esc(e.full_name||'Enquiry '+e.id)+'</h3><p class="small">'+esc(e.source||'')+' · '+esc(e.status||'')+(e.check_in?' · '+day(e.check_in):'')+'</p></article>'; }).join(''):'')+
-    (drafts.length?'<h3>Drafts awaiting review</h3>'+drafts.map(function(d){ return '<article class="draft"><p class="small">'+esc(d.template_key||'Draft')+' · '+esc(d.status||'draft')+', not sent</p><pre>'+esc(d.body_text||'')+'</pre></article>'; }).join(''):'');
+  host.innerHTML=(enquiries.length?'<h3>Open enquiries</h3>'+enquiries.map(function(e){ return '<article class="card"><h3>'+esc(e.full_name||'Enquiry '+e.id)+'</h3><p class="small">'+esc(e.source||'')+' · '+esc(e.status||'')+(e.check_in?' · '+day(e.check_in):'')+'</p><button class="btn line" type="button" data-open-enquiry="'+e.id+'">Open enquiry</button></article>'; }).join(''):'')+
+    (drafts.length?'<h3>Drafts awaiting review</h3>'+drafts.map(function(d){ return '<article class="draft"><p class="small">'+esc(d.template_key||'Draft')+' · '+esc(d.status||'draft')+', not sent</p><pre>'+esc(d.body_text||'')+'</pre><button class="btn line" type="button" data-copy-draft>Copy draft</button></article>'; }).join(''):'');
 }
-$('[data-followups]')&&$('[data-followups]').addEventListener('click',function(e){ var b=e.target.closest('[data-open-lead]'); if(b){ $$('[data-tab]').forEach(function(x){ if(x.getAttribute('data-tab')==='pipeline') x.click(); }); openLead(+b.getAttribute('data-open-lead')); } });
+$('[data-followups]')&&$('[data-followups]').addEventListener('click',function(e){
+  var d=e.target.closest('[data-copy-draft]'); if(d){ var pre=d.parentNode.querySelector('pre'); copyText(pre?pre.textContent:'', d); return; }
+  var b=e.target.closest('[data-open-enquiry], [data-open-lead]');
+  if(b){ jump('pipeline'); if(b.hasAttribute('data-open-enquiry')) openEnquiry(+b.getAttribute('data-open-enquiry')); else openLead(+b.getAttribute('data-open-lead')); }
+});
 
 function renderInbox(){
   var host=$('[data-inbox]'); if(!host) return;
@@ -140,14 +313,24 @@ function renderInbox(){
   host.innerHTML=rows.map(function(m){ return '<article class="card"><p class="small">'+esc(m.from_e164||'')+' · '+esc(m.received_at||'')+'</p><p>'+esc(m.body||'')+'</p>'+(m.from_e164?'<a class="btn line" target="_blank" rel="noopener" href="'+esc(wa(m.from_e164,''))+'">Open WhatsApp</a>':'')+'</article>'; }).join('');
 }
 
+$('[data-more-tabs]')&&$('[data-more-tabs]').addEventListener('click',function(){
+  var tabs=$('.work > .tabs'); if(!tabs) return;
+  tabs.classList.toggle('open');
+  this.setAttribute('aria-pressed', String(tabs.classList.contains('open')));
+  if(!tabs.classList.contains('open')) this.setAttribute('aria-pressed','false');
+});
+
 document.addEventListener('click',function(e){
   var tab=e.target.closest('[data-tab]'); if(!tab) return;
   var name=tab.getAttribute('data-tab');
+  if(name==='overview') loadOverview();
   if(['pipeline','calendar','prices','commissions','followups','inbox'].indexOf(name)>=0) loadOps();
 });
 var app=$('[data-app]');
 if(app){
-  var obs=new MutationObserver(function(){ if(!app.hidden) loadOps(); });
+  var obs=new MutationObserver(function(){ if(!app.hidden){ loadOverview(); loadOps(); } });
   obs.observe(app,{attributes:true,attributeFilter:['hidden']});
 }
+
+window.TojaydOps={ loadOverview:loadOverview, loadOps:loadOps, jump:jump };
 })();

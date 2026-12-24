@@ -3,64 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Guest registrations | Tojayd</title>
+<title>Staff portal | Tojayd</title>
 <meta name="robots" content="noindex,nofollow">
 <meta name="theme-color" content="#F6F1E8">
 <link rel="icon" href="/favicon.ico" sizes="any">
 <link rel="preload" href="/fonts/Montserrat.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/CormorantGaramond.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/style.css">
 <link rel="stylesheet" href="/admin/ops.css">
-<style>
-body{background:var(--ivory)}
-.ad{max-width:1040px;margin:0 auto;padding:var(--s6) var(--s5) var(--s9)}
-.ad h1{font-size:2.2rem;margin:0 0 var(--s2)}
-.ad h2{font-size:1.5rem;margin:var(--s6) 0 var(--s3)}
-.ad .top{display:flex;justify-content:space-between;align-items:center;gap:var(--s4);flex-wrap:wrap;border-bottom:1px solid var(--gold);padding-bottom:var(--s4);margin-bottom:var(--s5)}
-.ad .top img{height:28px;width:auto}
-.ad h3{font:600 1.3rem/1.3 var(--serif);margin:var(--s5) 0 var(--s2)}
-.ad h3:first-child{margin-top:0}
-.ad .card{background:var(--white);border:1px solid var(--line);border-radius:var(--r);padding:var(--s5);margin:0 0 var(--s4)}
-.ad .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:0 var(--s4)}
-.ad table{width:100%;border-collapse:collapse;font-size:.9rem}
-.ad th{text-align:left;font-weight:600;color:var(--ink-3);border-bottom:1px solid var(--ink);padding:var(--s2) var(--s3) var(--s2) 0}
-.ad td{border-bottom:1px solid var(--line);padding:var(--s3) var(--s3) var(--s3) 0;vertical-align:top}
-.ad tr[data-id]{cursor:pointer}
-.ad tr[data-id]:hover td{background:var(--ivory-2)}
-.ad .pill{display:inline-block;font-size:.75rem;font-weight:600;padding:2px 8px;border-radius:99px;border:1px solid var(--ink);white-space:nowrap}
-.ad .pill.sent{border-color:var(--ink-3);color:var(--ink-3)}
-.ad .pill.submitted{background:var(--ink);border-color:var(--ink);color:var(--ivory)}
-.ad .pill.verified{background:var(--ink);color:var(--ivory)}
-.ad .pill.cancelled{border-style:dashed;color:var(--ink-3)}
-.ad .flag{display:inline-block;margin-top:var(--s1);padding-left:var(--s2);border-left:2px solid var(--gold);font-size:.75rem;font-weight:600;color:var(--gold-text)}
-.ad .flag-card{background:var(--ivory-2);border-left:3px solid var(--gold)}
-.ad .flag-card h3{color:var(--ink)}
-.ad .flag-card p{margin:0 0 var(--s2)}
-.ad .kv{display:grid;grid-template-columns:minmax(140px,30%) 1fr;gap:var(--s1) var(--s4);font-size:.9375rem;margin:0}
-.ad .kv dt{color:var(--ink-3)}
-.ad .kv dd{margin:0;white-space:pre-wrap}
-.ad .thumbs{display:flex;flex-wrap:wrap;gap:var(--s4)}
-.ad .thumbs figure{margin:0;width:200px}
-.ad .thumbs img{width:200px;height:150px;object-fit:cover;border:1px solid var(--line);border-radius:var(--r);background:var(--ivory-2)}
-.ad .thumbs a.pdf{display:flex;width:200px;height:150px;align-items:center;justify-content:center;border:1px solid var(--line);border-radius:var(--r);background:var(--ivory-2)}
-.ad figcaption{font-size:.8rem;color:var(--ink-3);margin-top:var(--s1)}
-.ad .acts{display:flex;flex-wrap:wrap;gap:var(--s3);margin-top:var(--s4)}
-.ad .acts .btn{min-height:44px}
-.ad .link{font-family:ui-monospace,monospace;font-size:.85rem;word-break:break-all;background:var(--ivory-2);padding:var(--s3);border-radius:var(--r)}
-.ad .err{color:var(--err)}
-.ad .small{color:var(--ink-3)}
-.ad .tabs{display:flex;gap:var(--s3);flex-wrap:wrap}
-.ad .tabs button{background:none;border:0;border-bottom:2px solid transparent;padding:var(--s2) 0;font:600 .9375rem var(--sans);cursor:pointer;color:var(--ink-3)}
-.ad .tabs button[aria-pressed=true]{color:var(--ink);border-color:var(--ink)}
-.ad .turn-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--s4)}.ad .turn-side{border:1px solid var(--line);border-radius:var(--r);padding:var(--s4);background:var(--ivory)}.ad .turn-side h4{font:600 1.15rem var(--serif);margin:0 0 var(--s3)}.ad .turn-side p{margin:var(--s2) 0}.ad .turn-status{display:inline-block;border-radius:99px;padding:6px 10px;background:var(--ivory-2);font-size:.75rem;font-weight:700}.ad .diff{border-left:4px solid var(--gold);padding:var(--s3) var(--s4);background:var(--ivory-2);margin:var(--s4) 0}.ad .turn-counts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px 14px;font-size:.83rem}.ad .turn-modal{position:fixed;inset:0;z-index:50;display:grid;place-items:center;padding:20px;background:rgba(20,18,20,.78);opacity:0;transition:opacity 200ms ease-out}.ad .turn-modal.open{opacity:1}.ad .turn-dialog{position:relative;max-width:min(100%,1000px);max-height:90vh;background:var(--ivory);padding:48px 18px 18px;border-radius:var(--r);transform:translateY(10px);transition:transform 200ms ease-out}.ad .turn-modal.open .turn-dialog{transform:translateY(0)}.ad .turn-dialog img{display:block;max-width:100%;max-height:calc(90vh - 70px);object-fit:contain}.ad .turn-close{position:absolute;right:10px;top:8px;min-height:44px;min-width:70px}
-@media(max-width:640px){.ad .turn-grid{grid-template-columns:1fr}.ad .turn-counts{grid-template-columns:1fr}}
-@media(prefers-reduced-motion:reduce){.ad .turn-modal,.ad .turn-dialog{transition:none}}
-.ad .pw-alt summary{cursor:pointer;font-weight:600;font-size:.9375rem;min-height:32px;display:flex;align-items:center}
-.ad .tabs .tab-link{align-self:center;font:600 .9375rem var(--sans);color:var(--ink-3);text-decoration:underline;text-underline-offset:3px}
-.ad [data-magic-send][disabled]{opacity:.6;cursor:progress}
-.ad .team-acts{display:flex;flex-wrap:wrap;gap:var(--s2)}.ad .team-acts button{min-height:40px;padding:6px 12px;font-size:.85rem}
-.ad [data-owner-only][hidden]{display:none}
-@media (max-width:640px){.ad .hide-sm{display:none}.ad .kv{grid-template-columns:1fr}.ad .kv dt{margin-top:var(--s2)}}
-</style>
 </head>
 <body>
 <main class="ad" id="main">
@@ -77,10 +27,10 @@ body{background:var(--ivory)}
   </form>
   <div style="max-width:420px">
    <button class="btn line" type="button" data-owner-setup style="width:100%;min-height:44px">First time or forgot password? Email owner setup link</button>
-   <p class="small" data-owner-setup-out role="status" aria-live="polite" style="margin:var(--s2) 0 0"></p>
-   <details class="small" style="margin-top:var(--s3)" data-emergency>
+   <p class="small" data-owner-setup-out role="status" aria-live="polite" style="margin:8px 0 0"></p>
+   <details class="small" style="margin-top:12px" data-emergency>
     <summary style="cursor:pointer">Owner emergency password</summary>
-    <form data-emergency-form style="margin-top:var(--s3)">
+    <form data-emergency-form style="margin-top:12px">
      <label class="fld"><span>Emergency password</span><input type="password" name="pw" autocomplete="off" required></label>
      <button class="btn line" type="submit">Open</button>
     </form>
@@ -103,35 +53,57 @@ body{background:var(--ivory)}
  </section>
 
  <section data-app hidden>
-  <div class="tabs" role="group" aria-label="View"><button type="button" data-tab="pipeline" aria-pressed="true">Pipeline</button><button type="button" data-tab="list" aria-pressed="false">Guest registrations</button><button type="button" data-tab="calendar" aria-pressed="false">Calendar</button><button type="button" data-tab="prices" aria-pressed="false">Prices</button><button type="button" data-tab="commissions" aria-pressed="false">Commissions</button><button type="button" data-tab="followups" aria-pressed="false">Follow-ups</button><button type="button" data-tab="inbox" aria-pressed="false">WhatsApp</button><button type="button" data-tab="turnover" aria-pressed="false">Turnover checks</button><button type="button" data-tab="new" aria-pressed="false">New booking link</button><button type="button" data-tab="web" aria-pressed="false">Website bookings</button><button type="button" data-tab="team" data-owner-only aria-pressed="false">Team</button><a class="tab-link" href="/turnover/" style="margin-left:auto">Turnover checklist</a><button type="button" data-logout>Lock</button></div>
+  <div class="shell">
+   <nav class="side" aria-label="Portal">
+    <button type="button" data-tab="overview" aria-pressed="true">Overview</button>
+    <button type="button" data-tab="pipeline" aria-pressed="false">Pipeline</button>
+    <button type="button" data-tab="followups" aria-pressed="false">Follow-ups</button>
+    <button type="button" data-tab="list" aria-pressed="false">Guest registrations</button>
+    <button type="button" data-tab="web" aria-pressed="false">Website bookings</button>
+    <button type="button" data-tab="prices" aria-pressed="false">Prices</button>
+    <button type="button" data-tab="new" aria-pressed="false">New booking link</button>
+    <button type="button" data-tab="calendar" aria-pressed="false">Calendar</button>
+    <button type="button" data-tab="commissions" aria-pressed="false">Commissions</button>
+    <button type="button" data-tab="inbox" aria-pressed="false">WhatsApp</button>
+    <button type="button" data-tab="turnover" aria-pressed="false">Turnover checks</button>
+    <button type="button" data-tab="team" data-owner-only aria-pressed="false">Team</button>
+    <a class="tab-link" href="/turnover/">Turnover checklist</a>
+    <button type="button" data-logout>Lock</button>
+   </nav>
+   <div class="work">
+  <div class="tabs" role="group" aria-label="View"><button type="button" data-tab="overview" aria-pressed="true">Overview</button><button type="button" data-tab="pipeline" aria-pressed="false">Pipeline</button><button type="button" data-tab="list" aria-pressed="false">Guest registrations</button><button type="button" data-tab="calendar" aria-pressed="false">Calendar</button><button type="button" data-tab="prices" aria-pressed="false">Prices</button><button type="button" data-tab="commissions" aria-pressed="false">Commissions</button><button type="button" data-tab="followups" aria-pressed="false">Follow-ups</button><button type="button" data-tab="inbox" aria-pressed="false">WhatsApp</button><button type="button" data-tab="turnover" aria-pressed="false">Turnover checks</button><button type="button" data-tab="new" aria-pressed="false">New booking link</button><button type="button" data-tab="web" aria-pressed="false">Website bookings</button><button type="button" data-tab="team" data-owner-only aria-pressed="false">Team</button><a class="tab-link" href="/turnover/" style="margin-left:auto">Turnover checklist</a><button type="button" data-logout>Lock</button></div>
 
-  <div data-view="pipeline">
+  <div data-view="overview">
+   <h2>Overview</h2>
+   <p class="small">Live figures from bookings, the CRM pipeline, follow-up drafts, registrations and turnover checks. Paid test booking 4 is left out of revenue.</p>
+   <p class="err" data-overview-err hidden></p>
+   <div class="kpi-strip" data-kpis></div>
+   <div class="mix-grid" data-mix></div>
+   <h3>Today’s action queue</h3>
+   <div class="queue-grid" data-queue></div>
+  </div>
+
+  <div data-view="pipeline" hidden>
    <h2>Pipeline</h2>
-   <p class="small">Add a lead, then move it through the stages. Follow-up drafts are written for day 3 and day 7. Nothing is sent from this page.</p>
+   <p class="small">Guest enquiries and partner leads, in one board. Follow-up drafts stay drafts. Nothing is sent from this page.</p>
    <p class="err" data-ops-err hidden></p>
+   <div class="pipe-tools">
+    <input type="search" data-pipe-q placeholder="Search pipeline" aria-label="Search name, phone, email or notes">
+    <div class="pills" data-pipe-source role="group" aria-label="Source">
+     <button type="button" data-source="all" aria-pressed="true">All</button>
+     <button type="button" data-source="website" aria-pressed="false">Website</button>
+     <button type="button" data-source="whatsapp" aria-pressed="false">WhatsApp</button>
+     <button type="button" data-source="gmail" aria-pressed="false">Gmail</button>
+     <button type="button" data-source="manual" aria-pressed="false">Manual</button>
+    </div>
+    <div class="view-toggle" role="group" aria-label="Pipeline view">
+     <button type="button" data-pipe-view="kanban" aria-pressed="true">Board</button>
+     <button type="button" data-pipe-view="table" aria-pressed="false">Table</button>
+    </div>
+    <button class="btn" type="button" data-open-lead-modal>Add a lead</button>
+   </div>
    <div class="pipe" data-pipe></div>
-   <h3>Add a lead</h3>
-   <form class="card step-form" data-lead-form>
-    <p class="step-lab" data-lead-step>Step 1 of 3</p>
-    <div class="step-bar" aria-hidden="true"><i data-lead-bar></i></div>
-    <fieldset data-lead-s="1"><legend>Who is asking</legend>
-     <label class="fld"><span>Full name</span><input name="fullName" required></label>
-     <label class="fld"><span>WhatsApp or phone</span><input type="tel" name="phone"></label>
-     <label class="fld"><span>Email (optional)</span><input type="email" name="email"></label>
-    </fieldset>
-    <fieldset data-lead-s="2" hidden><legend>The stay</legend>
-     <label class="fld"><span>Stay</span><select name="stay"><option value="">Not sure yet</option><option value="entire">Entire home</option><option value="three">3 bedrooms</option><option value="two">2 bedrooms</option><option value="master">Master suite</option></select></label>
-     <label class="fld"><span>Check-in</span><input type="date" name="checkIn"></label>
-     <label class="fld"><span>Check-out</span><input type="date" name="checkOut"></label>
-     <label class="fld"><span>Organisation (optional)</span><input name="organisation"></label>
-    </fieldset>
-    <fieldset data-lead-s="3" hidden><legend>Notes</legend>
-     <label class="fld"><span>Channel</span><select name="channel"><option value="direct">Direct</option><option value="whatsapp">WhatsApp</option><option value="website">Website</option><option value="agent">Agent</option><option value="airbnb">Airbnb</option><option value="booking">Booking.com</option></select></label>
-     <label class="fld"><span>Agent code (optional)</span><input name="agent"></label>
-     <label class="fld"><span>Notes</span><textarea name="notes"></textarea></label>
-    </fieldset>
-    <div class="acts"><button class="btn line" type="button" data-lead-back hidden>Back</button><button class="btn" type="button" data-lead-next>Next</button><button class="btn" type="submit" data-lead-save hidden>Save lead</button></div>
-   </form>
+   <div class="table-wrap" data-pipe-table hidden></div>
    <div data-lead-detail></div>
   </div>
 
@@ -148,7 +120,7 @@ body{background:var(--ivory)}
     <button class="btn" type="submit">Block these dates</button>
     <p class="err" data-block-err hidden></p>
    </form>
-   <div class="card" style="padding:var(--s3) var(--s5);overflow-x:auto"><table><thead><tr><th>Dates</th><th>Reason</th><th>Note</th><th></th></tr></thead><tbody data-blocks><tr><td colspan="4">Loading…</td></tr></tbody></table></div>
+   <div class="card" style="padding:12px 20px;overflow-x:auto"><table><thead><tr><th>Dates</th><th>Reason</th><th>Note</th><th></th></tr></thead><tbody data-blocks><tr><td colspan="4">Loading…</td></tr></tbody></table></div>
   </div>
 
   <div data-view="prices" hidden>
@@ -168,6 +140,7 @@ body{background:var(--ivory)}
      <label class="fld"><span>Email</span><input type="email" name="email"></label>
      <label class="fld"><span>Agent code (optional)</span><input name="agent"></label>
      <label class="chk-line"><input type="checkbox" name="repeatGuest"> Repeat guest through this agent</label>
+     <p class="small" data-commission-preview>No agent attached. Commission is ₦0.</p>
     </fieldset>
     <fieldset data-price-s="3" hidden><legend>Agreed amount</legend>
      <label class="fld"><span>Room total in naira (leave empty for the rate card)</span><input type="number" name="amountNgn" min="100" step="1"></label>
@@ -176,14 +149,14 @@ body{background:var(--ivory)}
      <p class="small" data-price-quote></p>
     </fieldset>
     <div class="acts"><button class="btn line" type="button" data-price-back hidden>Back</button><button class="btn" type="button" data-price-next>Next</button><button class="btn line" type="button" data-price-check hidden>Check price</button><button class="btn" type="submit" data-price-save hidden>Create payment link</button></div>
-    <p data-price-out hidden></p>
+    <div data-price-out hidden></div>
    </form>
   </div>
 
   <div data-view="commissions" hidden>
    <h2>Agent commissions</h2>
    <p class="small">10% of the agreed room total on a first stay, 5% on a repeat stay. The deposit is never included.</p>
-   <div class="card" style="padding:var(--s3) var(--s5);overflow-x:auto"><table><thead><tr><th>Agent</th><th>Guest</th><th>Dates</th><th>Room total</th><th>Rate</th><th>Commission</th></tr></thead><tbody data-commissions><tr><td colspan="6">Loading…</td></tr></tbody></table></div>
+   <div class="card" style="padding:12px 20px;overflow-x:auto"><table><thead><tr><th>Agent</th><th>Guest</th><th>Dates</th><th>Room total</th><th>Rate</th><th>Commission</th></tr></thead><tbody data-commissions><tr><td colspan="6">Loading…</td></tr></tbody></table></div>
   </div>
 
   <div data-view="followups" hidden>
@@ -200,18 +173,18 @@ body{background:var(--ivory)}
 
   <div data-view="list" hidden>
    <h2>Registrations</h2>
-   <div class="card" style="padding:var(--s3) var(--s5)"><table><thead><tr><th>Ref</th><th>Guest</th><th>Stay</th><th class="hide-sm">Dates</th><th>Status</th><th class="hide-sm">ID</th></tr></thead><tbody data-rows><tr><td colspan="6">Loading…</td></tr></tbody></table></div>
+   <div class="card" style="padding:12px 20px"><table><thead><tr><th>Ref</th><th>Guest</th><th>Stay</th><th class="hide-sm">Dates</th><th>Status</th><th class="hide-sm">ID</th></tr></thead><tbody data-rows><tr><td colspan="6">Loading…</td></tr></tbody></table></div>
    <div data-detail></div>
   </div>
 
   <div data-view="web" hidden>
    <h2>Website bookings</h2>
    <p class="small">Paid online through Paystack. "Waiting to pay" holds the dates for 30 minutes, then lets them go.</p>
-   <div class="card" style="padding:var(--s3) var(--s5)"><table><thead><tr><th>Ref</th><th>Guest</th><th>Stay</th><th class="hide-sm">Dates</th><th>Status</th><th class="hide-sm">Paid</th></tr></thead><tbody data-web><tr><td colspan="6">Loading…</td></tr></tbody></table></div>
-   <h3 style="margin-top:var(--s6)">Emails</h3>
+   <div class="card" style="padding:12px 20px"><table><thead><tr><th>Ref</th><th>Guest</th><th>Stay</th><th class="hide-sm">Dates</th><th>Status</th><th class="hide-sm">Paid</th></tr></thead><tbody data-web><tr><td colspan="6">Loading…</td></tr></tbody></table></div>
+   <h3 style="margin-top:32px">Emails</h3>
    <form class="card" data-testmail><label class="fld"><span>Send a test email to (leave empty for the business inbox)</span><input type="email" name="to"></label>
     <div class="acts"><button class="btn line" type="submit">Send test email</button></div><p data-testmail-out hidden></p></form>
-   <h3 style="margin-top:var(--s6)">Create a payment link</h3>
+   <h3 style="margin-top:32px">Create a payment link</h3>
    <p class="small">For an agreed price: a corporate or long-stay rate, a platform guest paying at the property, or a test. The guest sees the stay and the amount, and pays by Paystack.</p>
    <form class="card" data-paylink>
     <div class="grid">
@@ -223,9 +196,9 @@ body{background:var(--ivory)}
      <label class="fld"><span>Note the guest sees (optional)</span><input name="note" maxlength="200"></label>
     </div>
     <div class="acts"><button class="btn" type="submit">Create payment link</button></div>
-    <p data-paylink-out hidden></p>
+    <div data-paylink-out hidden></div>
    </form>
-   <h3 style="margin-top:var(--s6)">Calendar link for Airbnb, Booking.com and Vrbo</h3>
+   <h3 style="margin-top:32px">Calendar link for Airbnb, Booking.com and Vrbo</h3>
    <p class="small">Import this link once on each platform, so a website booking blocks those dates there too. Keep it private.</p>
    <div class="card"><p style="word-break:break-all" data-cal>Loading…</p><button class="btn line" type="button" data-copy-cal>Copy calendar link</button></div>
   </div>
@@ -258,9 +231,9 @@ body{background:var(--ivory)}
   <div data-view="team" hidden>
    <h2>Team</h2>
    <p class="small">Each person signs in with their own email and password. Use "Copy setup link" to send someone a one-time link on WhatsApp. The link lets them choose their password and works for 7 days.</p>
-   <div class="card" style="padding:var(--s3) var(--s5);overflow-x:auto"><table><thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Status</th><th class="hide-sm">Last sign-in</th><th>Actions</th></tr></thead><tbody data-team><tr><td colspan="6">Loading…</td></tr></tbody></table></div>
-   <div class="card" data-setup-link hidden><p class="small" style="margin:0 0 var(--s2)" data-setup-link-who></p><p class="link" data-setup-link-url></p><div class="acts"><button class="btn" type="button" data-copy-setup>Copy setup link</button></div></div>
-   <h3 style="margin-top:var(--s6)">Add staff member</h3>
+   <div class="card" style="padding:12px 20px;overflow-x:auto"><table><thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Status</th><th class="hide-sm">Last sign-in</th><th>Actions</th></tr></thead><tbody data-team><tr><td colspan="6">Loading…</td></tr></tbody></table></div>
+   <div class="card" data-setup-link hidden><p class="small" style="margin:0 0 8px" data-setup-link-who></p><p class="link" data-setup-link-url></p><div class="acts"><button class="btn" type="button" data-copy-setup>Copy setup link</button></div></div>
+   <h3 style="margin-top:32px">Add staff member</h3>
    <form class="card" data-team-add>
     <div class="grid">
      <label class="fld"><span>Name</span><input name="name" required></label>
@@ -271,9 +244,49 @@ body{background:var(--ivory)}
     <p class="err" data-team-err hidden></p>
    </form>
   </div>
+   </div>
+  </div>
+  <nav class="mobile-bar" aria-label="Portal sections">
+   <button type="button" data-tab="overview" aria-pressed="true">Overview</button>
+   <button type="button" data-tab="pipeline" aria-pressed="false">Pipeline</button>
+   <button type="button" data-tab="followups" aria-pressed="false">Follow-up</button>
+   <button type="button" data-tab="web" aria-pressed="false">Bookings</button>
+   <button type="button" data-more-tabs aria-pressed="false">More</button>
+  </nav>
  </section>
+
+ <div class="modal" data-lead-modal hidden>
+  <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="lead-modal-title">
+   <h2 id="lead-modal-title">Add a lead</h2>
+   <form class="step-form" data-lead-form>
+    <p class="step-lab" data-lead-step>Step 1 of 3</p>
+    <div class="step-bar" aria-hidden="true"><i data-lead-bar></i></div>
+    <fieldset data-lead-s="1"><legend>Contact and channel</legend>
+     <label class="fld"><span>Full name</span><input name="fullName" required></label>
+     <label class="fld"><span>WhatsApp or phone</span><input type="tel" name="phone"></label>
+     <label class="fld"><span>Email (optional)</span><input type="email" name="email"></label>
+     <label class="fld"><span>Channel</span><select name="channel"><option value="whatsapp">WhatsApp</option><option value="website">Website</option><option value="email">Gmail</option><option value="direct">Manual</option><option value="agent">Agent</option></select></label>
+    </fieldset>
+    <fieldset data-lead-s="2" hidden><legend>Stay dates and configuration</legend>
+     <label class="fld"><span>Stay</span><select name="stay"><option value="">Not sure yet</option><option value="entire">Entire home</option><option value="three">3 bedrooms</option><option value="two">2 bedrooms</option><option value="master">Master suite</option></select></label>
+     <label class="fld"><span>Check-in</span><input type="date" name="checkIn"></label>
+     <label class="fld"><span>Check-out</span><input type="date" name="checkOut"></label>
+     <label class="fld"><span>Organisation (optional)</span><input name="organisation"></label>
+    </fieldset>
+    <fieldset data-lead-s="3" hidden><legend>Budget, source and notes</legend>
+     <label class="fld"><span>Budget in naira (optional)</span><input name="budget" inputmode="numeric"></label>
+     <label class="fld"><span>Source</span><select name="source"><option value="whatsapp">WhatsApp</option><option value="website">Website</option><option value="gmail">Gmail</option><option value="manual">Manual</option></select></label>
+     <label class="fld"><span>Agent code (optional)</span><input name="agent"></label>
+     <label class="fld"><span>Notes</span><textarea name="notes"></textarea></label>
+    </fieldset>
+    <div class="acts"><button class="btn line" type="button" data-lead-back hidden>Back</button><button class="btn" type="button" data-lead-next>Next</button><button class="btn" type="submit" data-lead-save hidden>Save lead</button><button class="btn line" type="button" data-close-lead-modal>Cancel</button></div>
+   </form>
+  </div>
+ </div>
 </main>
 <script src="/config.js"></script>
+<script src="/pricing.js"></script>
+<script src="/admin/pipeline.js"></script>
 <script src="/admin/admin.js" defer></script>
 <script src="/admin/ops.js" defer></script>
 </body>
