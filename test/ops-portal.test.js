@@ -105,9 +105,16 @@ test('custom price keeps the 2-night minimum and 105000 naira net floor', () => 
   assert.equal(repeat.commissionRateBps, 500);
 });
 
-test('follow-up drafts are day 3 and day 7 text only', () => {
-  assert.match(O.followupBody({ full_name: 'Ada Test' }, 3), /Ada/);
-  assert.match(O.followupBody({ full_name: 'Ada Test' }, 7), /Ada/);
+test('admin CRM reads the tojayd-hq schema and does not keep a second lead pipeline', () => {
+  const ops = read('api/_lib/ops.js') + read('api/_lib/whatsapp.js') + read('db/migrations/20261224_ops_portal.sql');
+  assert.match(ops, /crm\.v_portal_leads/);
+  assert.match(ops, /crm\.enquiries/);
+  assert.match(ops, /crm\.message_drafts/);
+  assert.match(ops, /crm\.webhook_events/);
+  assert.match(ops, /crm\.stage_history/);
+  assert.doesNotMatch(ops, /crm_leads|crm_lead_events|crm_followup_drafts|whatsapp_inbox|crm_booking_terms/);
+  assert.match(read('db/migrations/20261224_ops_portal.sql'), /CREATE TABLE IF NOT EXISTS calendar_blocks/);
+  assert.match(read('db/migrations/20261224_ops_portal.sql'), /CREATE TABLE IF NOT EXISTS booking_terms/);
 });
 
 test('WhatsApp webhook fails closed without credentials and never sends', () => {
@@ -119,10 +126,27 @@ test('WhatsApp webhook fails closed without credentials and never sends', () => 
   assert.equal(W.configured(), true);
   const raw = Buffer.from('{"entry":[]}');
   assert.equal(W.signatureOk(raw, 'sha256=deadbeef'), false);
+  const good = 'sha256=' + require('crypto').createHmac('sha256', 'app-secret-value').update(raw).digest('hex');
+  assert.equal(W.signatureOk(raw, good), true);
   const src = read('api/hooks.js') + read('api/_lib/whatsapp.js') + read('api/_lib/message-transport.js');
   assert.match(src, /Never send|never send|draft/);
+  assert.match(src, /readRawBody/);
+  assert.match(src, /raw_body_unavailable/);
   assert.equal(process.env.MESSAGE_DISPATCH_MODE === 'live', false);
   assert.notEqual(process.env.BEDS24_SYNC_MODE, 'live');
+});
+
+test('WhatsApp raw body reader uses bytes and refuses a parsed object', async () => {
+  const { EventEmitter } = require('events');
+  const raw = Buffer.from('{"object":"whatsapp_business_account"}');
+  const streamed = new EventEmitter();
+  const pending = W.readRawBody(streamed);
+  streamed.emit('data', raw);
+  streamed.emit('end');
+  assert.deepEqual(await pending, raw);
+  assert.equal(await W.readRawBody({ body: { object: 'whatsapp_business_account' } }), null);
+  assert.deepEqual(await W.readRawBody({ body: raw.toString('utf8') }), raw);
+  assert.deepEqual(await W.readRawBody({ rawBody: raw }), raw);
 });
 
 test('concierge hosting fails closed without a key and PDF, and no public URL is invented', () => {

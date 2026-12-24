@@ -4,8 +4,8 @@
 var $=function(s,r){return (r||document).querySelector(s)}, $$=function(s,r){return Array.prototype.slice.call((r||document).querySelectorAll(s))};
 var esc=function(t){return String(t==null?'':t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');};
 var KEY='tojayd_admin';
-var STAGES=[['new','New'],['drafted','Drafted'],['sent','Sent'],['replied','Replied'],['qualified','Qualified'],['hold','Hold'],['won','Won'],['lost','Lost'],['do_not_contact','Do not contact']];
-var cache={leads:[],blocks:[],commissions:[],inbox:[]};
+var STAGES=[['new','New'],['drafted','Drafted'],['sent','Sent'],['replied','Replied'],['qualified','Qualified'],['hold','Hold'],['bounced','Bounced']];
+var cache={leads:[],enquiries:[],drafts:[],blocks:[],commissions:[],inbox:[]};
 
 function pw(){ return sessionStorage.getItem(KEY)||''; }
 function api(method,query,body){
@@ -18,14 +18,17 @@ function opsErr(msg){ var e=$('[data-ops-err]'); if(!e) return; e.hidden=!msg; e
 
 function loadOps(){
   return api('GET','?action=ops').then(function(j){ cache=j; opsErr(''); renderPipe(); renderBlocks(); renderCommissions(); renderFollowups(); renderInbox(); },
-    function(err){ opsErr(err==='crm_not_ready'?'The operations tables are not applied on this database yet. Guest registrations still work.':'Could not load the operations views ('+err+').'); });
-}
+    function(err){ opsErr('Could not load the operations views ('+err+').'); });
+} 
+function leadName(l){ return l.contact_name||l.full_name||l.org_name||('Lead '+l.id); }
+function leadPhone(l){ return l.contact_phone||l.phone||''; }
+function leadEmail(l){ return l.contact_email||l.email||''; }
 
 function renderPipe(){
   var host=$('[data-pipe]'); if(!host) return;
   host.innerHTML=STAGES.map(function(s){
     var cards=(cache.leads||[]).filter(function(l){return l.stage===s[0];}).map(function(l){
-      return '<article tabindex="0" data-lead="'+l.id+'"><p class="who">'+esc(l.full_name)+'</p><p class="meta">'+esc(l.phone||l.email||'No contact yet')+(l.check_in?' · '+day(l.check_in):'')+'</p></article>';
+      return '<article tabindex="0" data-lead="'+l.id+'"><p class="who">'+esc(leadName(l))+'</p><p class="meta">'+esc(leadPhone(l)||leadEmail(l)||l.org_name||'No contact yet')+'</p></article>';
     }).join('')||'<p class="small">None</p>';
     return '<section><h3>'+s[1]+'</h3>'+cards+'</section>';
   }).join('');
@@ -36,11 +39,11 @@ $('[data-pipe]')&&$('[data-pipe]').addEventListener('keydown',function(e){ var a
 function openLead(id){
   var box=$('[data-lead-detail]'); box.innerHTML='<div class="card">Loading…</div>';
   api('GET','?action=lead&id='+id).then(function(j){
-    var l=j.lead, phone=l.phone||'';
+    var l=j.lead, phone=leadPhone(l);
     var moves=STAGES.filter(function(s){return s[0]!==l.stage;}).map(function(s){return '<button class="btn line" type="button" data-move="'+s[0]+'">Move to '+s[1]+'</button>';}).join('');
-    var drafts=(j.drafts||[]).map(function(d){return '<div class="draft"><p class="small">Day '+d.day_offset+' draft, not sent</p><pre>'+esc(d.body)+'</pre>'+(phone?'<a class="btn line" target="_blank" rel="noopener" href="'+esc(wa(phone,d.body))+'">Open WhatsApp</a>':'')+'</div>';}).join('');
-    box.innerHTML='<div class="card"><h3>'+esc(l.full_name)+'</h3><p>'+esc(l.phone||'')+' '+esc(l.email||'')+'</p><p class="small">Stage: '+esc(l.stage)+'</p><div class="acts">'+
-      (phone?'<a class="btn" target="_blank" rel="noopener" href="'+esc(wa(phone,'Hello '+l.full_name.split(' ')[0]+', this is Tojayd Stays.'))+'">Open WhatsApp</a>':'')+moves+'</div>'+
+    var drafts=(j.drafts||[]).map(function(d){return '<div class="draft"><p class="small">'+esc(d.template_key||'Draft')+', not sent</p><pre>'+esc(d.body)+'</pre>'+(phone?'<a class="btn line" target="_blank" rel="noopener" href="'+esc(wa(phone,d.body))+'">Open WhatsApp</a>':'')+'</div>';}).join('');
+    box.innerHTML='<div class="card"><h3>'+esc(leadName(l))+'</h3><p>'+esc(phone)+' '+esc(leadEmail(l))+'</p><p class="small">Stage: '+esc(l.stage)+'</p><div class="acts">'+
+      (phone?'<a class="btn" target="_blank" rel="noopener" href="'+esc(wa(phone,'Hello '+String(leadName(l)).split(' ')[0]+', this is Tojayd Stays.'))+'">Open WhatsApp</a>':'')+moves+'</div>'+
       '<h3>Follow-up drafts</h3>'+(drafts||'<p class="small">No drafts yet.</p>')+'</div>';
     box.setAttribute('data-current',id);
   },function(){ box.innerHTML='<div class="card err">Could not load this lead.</div>'; });
@@ -123,9 +126,10 @@ function renderCommissions(){
 
 function renderFollowups(){
   var host=$('[data-followups]'); if(!host) return;
-  var leads=cache.leads||[];
-  if(!leads.length){ host.innerHTML='<div class="card">No leads yet. Website enquiries appear here after the CRM tables are applied.</div>'; return; }
-  host.innerHTML=leads.map(function(l){ return '<article class="card"><h3>'+esc(l.full_name)+'</h3><p class="small">Stage '+esc(l.stage)+(l.next_follow_up_on?' · next '+day(l.next_follow_up_on):'')+'</p><button class="btn line" type="button" data-open-lead="'+l.id+'">Open drafts</button></article>'; }).join('');
+  var drafts=cache.drafts||[], enquiries=cache.enquiries||[];
+  if(!drafts.length&&!enquiries.length){ host.innerHTML='<div class="card">No CRM drafts or open enquiries on this database yet.</div>'; return; }
+  host.innerHTML=(enquiries.length?'<h3>Open enquiries</h3>'+enquiries.map(function(e){ return '<article class="card"><h3>'+esc(e.full_name||'Enquiry '+e.id)+'</h3><p class="small">'+esc(e.source||'')+' · '+esc(e.status||'')+(e.check_in?' · '+day(e.check_in):'')+'</p></article>'; }).join(''):'')+
+    (drafts.length?'<h3>Drafts awaiting review</h3>'+drafts.map(function(d){ return '<article class="draft"><p class="small">'+esc(d.template_key||'Draft')+' · '+esc(d.status||'draft')+', not sent</p><pre>'+esc(d.body_text||'')+'</pre></article>'; }).join(''):'');
 }
 $('[data-followups]')&&$('[data-followups]').addEventListener('click',function(e){ var b=e.target.closest('[data-open-lead]'); if(b){ $$('[data-tab]').forEach(function(x){ if(x.getAttribute('data-tab')==='pipeline') x.click(); }); openLead(+b.getAttribute('data-open-lead')); } });
 

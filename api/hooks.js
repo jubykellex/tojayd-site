@@ -7,9 +7,6 @@ const S = require('./_lib/server');
 const W = require('./_lib/whatsapp');
 const O = require('./_lib/ops');
 
-function raw(req) {
-  return new Promise((ok, no) => { const c = []; req.on('data', d => c.push(d)); req.on('end', () => ok(Buffer.concat(c))); req.on('error', no); });
-}
 
 function kindOf(req) {
   const qs = S.query(req);
@@ -33,10 +30,11 @@ async function whatsapp(req, res) {
   const q = S.db();
   if (!q) return S.fail(res, 503, 'not_configured');
   try {
-    const body = await raw(req);
+    const body = await W.readRawBody(req);
+    if (!body) return S.fail(res, 401, 'raw_body_unavailable');
     if (!W.signatureOk(body, req.headers['x-hub-signature-256'])) return S.fail(res, 401, 'bad_signature');
     let payload = {}; try { payload = JSON.parse(body.toString('utf8')); } catch (e) {}
-    await W.storeInbound(q, W.inboundMessages(payload));
+    await W.storeInbound(q, payload, true);
     return S.send(res, 200, { ok: true });
   } catch (e) {
     console.error('whatsapp webhook', e && e.code || 'error');

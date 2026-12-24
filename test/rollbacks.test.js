@@ -28,7 +28,7 @@ test('rollbacks are re-runnable and careful: every DROP uses IF EXISTS; no exten
     assert.ok(sql.length > 20, m + ' rollback is empty');
     for (const line of sql.split('\n')) if (/\bDROP\b/i.test(line)) assert.match(line, /IF EXISTS/i, m + ': ' + line.trim());
     assert.ok(!/DROP EXTENSION/i.test(sql), m + ' must not drop an extension');
-    assert.ok(!/\bDROP TABLE(?! IF EXISTS (?:booking_pay_refs|scheduled_guest_messages|beds24_sync_log|turnover_pin_attempts|turnover_checks|portal_users|whatsapp_inbox|crm_booking_terms|crm_followup_drafts|crm_lead_events|crm_leads|calendar_blocks))/i.test(sql), m + ' drops an unexpected table');
+    assert.ok(!/\bDROP TABLE(?! IF EXISTS (?:booking_pay_refs|scheduled_guest_messages|beds24_sync_log|turnover_pin_attempts|turnover_checks|portal_users|booking_terms|calendar_blocks))/i.test(sql), m + ' drops an unexpected table');
     assert.ok(!/\bDELETE\b|\bTRUNCATE\b/i.test(sql), m + ' must not delete rows');
   }
 });

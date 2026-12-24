@@ -53,18 +53,21 @@ module.exports = S.handler(async (req, res, q) => {
     }
     if (action === 'ops') {
       const O = require('./_lib/ops');
-      if (!(await O.ready(q))) return S.fail(res, 503, 'crm_not_ready');
+      const crm = await O.crmReady(q), site = await O.siteReady(q);
       return S.send(res, 200, {
-        leads: await O.listLeads(q),
-        blocks: await O.listBlocks(q),
+        crmReady: crm,
+        leads: crm ? await O.listLeads(q) : [],
+        enquiries: crm ? await O.listEnquiries(q) : [],
+        drafts: crm ? await O.listDrafts(q) : [],
+        blocks: site ? await O.listBlocks(q) : [],
         commissions: await O.commissions(q),
-        inbox: await O.inbox(q),
+        inbox: crm ? await O.inbox(q) : [],
         stages: O.STAGES,
       });
     }
     if (action === 'lead') {
       const O = require('./_lib/ops');
-      if (!(await O.ready(q))) return S.fail(res, 503, 'crm_not_ready');
+      if (!(await O.crmReady(q))) return S.fail(res, 503, 'crm_not_ready');
       const detail = await O.leadDetail(q, id);
       if (!detail) return S.fail(res, 404, 'not_found');
       return S.send(res, 200, detail);
@@ -98,28 +101,28 @@ module.exports = S.handler(async (req, res, q) => {
   }
   if (b.action === 'lead_add') {
     const O = require('./_lib/ops');
-    if (!(await O.ready(q))) return S.fail(res, 503, 'crm_not_ready');
+    if (!(await O.crmReady(q))) return S.fail(res, 503, 'crm_not_ready');
     const r = await O.addLead(q, b, O.actor(req));
     if (r.error) return S.fail(res, r.status, r.error);
     return S.send(res, 200, r.body);
   }
   if (b.action === 'lead_move') {
     const O = require('./_lib/ops');
-    if (!(await O.ready(q))) return S.fail(res, 503, 'crm_not_ready');
+    if (!(await O.crmReady(q))) return S.fail(res, 503, 'crm_not_ready');
     const r = await O.moveLead(q, id, S.str(b.stage, 30), O.actor(req));
     if (r.error) return S.fail(res, r.status, r.error);
     return S.send(res, 200, r.body);
   }
   if (b.action === 'block_add') {
     const O = require('./_lib/ops');
-    if (!(await O.ready(q))) return S.fail(res, 503, 'crm_not_ready');
+    if (!(await O.siteReady(q))) return S.fail(res, 503, 'ops_not_ready');
     const r = await O.addBlock(q, b, O.actor(req));
     if (r.error) return S.fail(res, r.status, r.error);
     return S.send(res, 200, r.body);
   }
   if (b.action === 'block_release') {
     const O = require('./_lib/ops');
-    if (!(await O.ready(q))) return S.fail(res, 503, 'crm_not_ready');
+    if (!(await O.siteReady(q))) return S.fail(res, 503, 'ops_not_ready');
     const r = await O.releaseBlock(q, id);
     if (r.error) return S.fail(res, r.status, r.error);
     return S.send(res, 200, r.body);
@@ -132,7 +135,7 @@ module.exports = S.handler(async (req, res, q) => {
   }
   if (b.action === 'price_save') {
     const O = require('./_lib/ops');
-    if (!(await O.ready(q))) return S.fail(res, 503, 'crm_not_ready');
+    if (!(await O.siteReady(q))) return S.fail(res, 503, 'ops_not_ready');
     const r = await O.saveCustomPrice(q, b, O.actor(req));
     if (r.error) return S.send(res, r.status, { error: r.error, quote: r.quote || null });
     const host = String(req.headers['x-forwarded-host'] || req.headers.host || 'tojaydlagos.com');
