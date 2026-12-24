@@ -50,13 +50,28 @@
   <ul class="ticks"><li>Minimum stay 2 nights, on every date</li><li>Check-in from 2pm, check-out by 11am</li><li>Refundable caution deposit, paid separately</li><li>Pay through the Tojayd Paystack link or business account only, never an agent or an individual</li><li>The exact address is shared once your booking is confirmed</li></ul>
   <div class="b24" id="b24" hidden><h2 style="font-size:1.6rem;margin:var(--s6) 0 var(--s3)">Live availability</h2><iframe id="b24frame" title="Live availability and booking" loading="lazy"></iframe></div>
   <details class="faq" style="margin-top:var(--s6)"><summary>Prefer a form?</summary>
-   <form id="nf" onsubmit="return false" style="padding-bottom:var(--s5)">
-    <label class="fld"><span>Full name</span><input name="name" autocomplete="name" required></label>
-    <label class="fld"><span>Email</span><input type="email" name="email" autocomplete="email" required></label>
-    <label class="fld"><span>WhatsApp or phone</span><input type="tel" name="phone" autocomplete="tel"></label>
-    <label class="fld"><span>Anything we should know</span><textarea name="message"></textarea></label>
-    <button class="btn" type="submit">Send on WhatsApp</button>
+   <form id="nf" onsubmit="return false" novalidate class="nfm" aria-label="Booking request form">
+    <p class="nf-step" data-nf-step aria-live="polite" hidden></p>
+    <div class="nf-bar" data-nf-bar aria-hidden="true" hidden><i></i></div>
+    <fieldset class="nf-s" data-step="1"><legend>Your name</legend>
+     <label class="fld"><span>Full name</span><input name="name" autocomplete="name" required></label>
+    </fieldset>
+    <fieldset class="nf-s" data-step="2"><legend>Anything we should know</legend>
+     <label class="fld"><span>Anything we should know (optional)</span><textarea name="message"></textarea></label>
+    </fieldset>
+    <fieldset class="nf-s" data-step="3"><legend>How we reach you</legend>
+     <label class="fld"><span>WhatsApp or phone number</span><input type="tel" name="phone" inputmode="tel" autocomplete="tel" required></label>
+     <label class="fld"><span>Email (optional)</span><input type="email" name="email" inputmode="email" autocomplete="email"></label>
+    </fieldset>
+    <p class="nf-err" data-nf-err role="alert" hidden></p>
+    <div class="nf-nav">
+     <button class="btn line nf-back" type="button" data-nf-back hidden>Back</button>
+     <button class="btn nf-next" type="button" data-nf-next hidden>Next</button>
+     <button class="btn nf-send" type="submit" data-nf-send>Send on WhatsApp</button>
+    </div>
+    <noscript><p class="small">JavaScript is switched off, so this form cannot open WhatsApp. <a class="tlink" href="https://wa.me/2347070069822" target="_blank" rel="noopener">Message us on WhatsApp</a> with your name, dates and phone number instead.</p></noscript>
     <p class="small" style="margin-top:var(--s3)">This opens WhatsApp with your request and the dates above written out, addressed to +234 707 006 9822. Nothing is sent until you press send in WhatsApp.</p>
+    <p class="small">How we use your details: see our <a class="tlink" href="/privacy/">privacy notice</a>.</p>
    </form>
   </details>
   <p class="small" style="margin-top:var(--s5)">Rates: Friday and Saturday nights +10%. 15 to 23 December and 3 to 5 January +15%. 24 December to 2 January +25%. Only the higher applies. 7 nights or more −10%, 28 nights or more −20%, not on 24 December to 2 January nights. <a class="tlink" href="/policies/">Policies</a></p>
@@ -67,7 +82,7 @@
  <div class="mast"><img src="/logo/lockup-ivory.png" width="511" height="112" alt="TOJAYD" loading="lazy"><p class="tag">Lagos property you can trust from anywhere.</p></div>
  <div class="cols">
   <div><h2>Stays</h2><ul><li><a href="/stays/entire-home/">Entire home</a></li><li><a href="/stays/three-bedrooms/">3 bedrooms</a></li><li><a href="/stays/two-bedrooms/">2 bedrooms</a></li><li><a href="/stays/master-suite/">Master suite</a></li><li><a href="/book/">Check dates and prices</a></li></ul></div>
-  <div><h2>Guests</h2><ul><li><a href="/guide/">Guest guide</a></li><li><a href="/guest-details/">Register for your stay</a></li><li><a href="/area/">Sangotedo</a></li><li><a href="/shortlet-sangotedo-lagos/">4-bedroom shortlet</a></li><li><a href="/near-novare-lekki-mall-sangotedo/">Near Novare Mall</a></li><li><a href="/corporate-stays/">Corporate stays</a></li><li><a href="/faq/">Questions</a></li><li><a href="/policies/">Policies</a></li></ul></div>
+  <div><h2>Guests</h2><ul><li><a href="/guide/">Guest guide</a></li><li><a href="/guest-details/">Register for your stay</a></li><li><a href="/area/">Sangotedo</a></li><li><a href="/shortlet-sangotedo-lagos/">4-bedroom shortlet</a></li><li><a href="/near-novare-lekki-mall-sangotedo/">Near Novare Mall</a></li><li><a href="/corporate-stays/">Corporate stays</a></li><li><a href="/faq/">Questions</a></li><li><a href="/policies/">Policies</a></li><li><a href="/privacy/">Privacy</a></li></ul></div>
   <div><h2>Follow</h2><ul><li><a href="https://www.instagram.com/tojaydlagos" rel="noopener" target="_blank" data-ev="instagram_click">Instagram</a></li><li><a href="https://www.airbnb.co.uk/rooms/1834225631207003331" rel="noopener" target="_blank" data-ev="airbnb_click">Airbnb</a></li><li><a href="https://x.com/tojaydlagos" rel="noopener" target="_blank">X</a></li><li><a href="https://www.facebook.com/profile.php?id=61596945311346" rel="noopener" target="_blank">Facebook</a></li><li><a href="https://www.tiktok.com/@tojaydlagos3" rel="noopener" target="_blank">TikTok</a></li></ul></div>
   <div><h2>Speak to us</h2><p><a href="https://wa.me/2347070069822" class="wa-link" data-ev="whatsapp_click" rel="noopener" target="_blank">WhatsApp +234 707 006 9822</a></p><p><a href="tel:+2347070069822">Call +234 707 006 9822</a></p><p>Sangotedo, Lagos. The exact address is shared once your booking is confirmed.</p></div>
  </div>

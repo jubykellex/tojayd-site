@@ -20,6 +20,10 @@ function fakeDb(state) {
     }
     if (/FROM bookings WHERE pay_ref = \$1/.test(text)) return state.bookings.filter(b => b.pay_ref === p[0]).map(b => ({ ...b }));
     if (/FROM bookings WHERE link_token = \$1/.test(text)) return state.bookings.filter(b => b.link_token === p[0]).map(b => ({ ...b }));
+    if (/FROM calendar_blocks/.test(text)) {
+      if (state.noBlocksTable) { const e = new Error('relation "calendar_blocks" does not exist'); e.code = '42P01'; throw e; }
+      return (state.blocks || []).filter(b => !b.released_at).map(b => ({ id: b.id, a: ds(b.check_in), b: ds(b.check_out), check_in: ds(b.check_in), check_out: ds(b.check_out) }));
+    }
     if (/SELECT check_in::text AS a, check_out::text AS b FROM bookings/.test(text))
       return state.bookings.filter(b => blocking(b) && b.id !== p[0]).map(b => ({ a: ds(b.check_in), b: ds(b.check_out) }));
     if (/SELECT id, check_in::text AS a, check_out::text AS b FROM bookings/.test(text))

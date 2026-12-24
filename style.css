@@ -723,6 +723,20 @@ footer .cols{border-color:var(--line-plum)}
 @media (prefers-reduced-motion:reduce){.cal .d{transition:none}}
 .cal .d.s:hover:not(:disabled),.cal .d.e:hover:not(:disabled){background:var(--plum)}
 
+/* enquiry form, one question at a time (all fields show when JavaScript is off) */
+.nfm fieldset{border:0;margin:0;padding:0;min-width:0}
+.nfm legend{padding:0;margin:0 0 var(--s3);font:500 var(--fs-h3)/1.15 var(--serif)}
+.nf-js legend{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.nf-step{margin:0 0 var(--s2);font-size:var(--fs-meta);font-weight:500;color:var(--ink-2)}
+.nf-bar{height:2px;margin:0 0 var(--s4);background:var(--line);overflow:hidden}
+.nf-bar i{display:block;height:100%;background:var(--gold);transform-origin:left center;transition:transform .25s var(--ease)}
+.nf-err{margin:0 0 var(--s3);color:var(--err);font-size:var(--fs-meta);font-weight:500}
+.nfm [aria-invalid=true]{border-color:var(--err)}
+.nf-nav{display:flex;gap:var(--s3);flex-wrap:wrap}
+.nf-nav .btn{min-height:48px;flex:1 1 auto}
+.nf-nav .nf-back{flex:0 0 auto}
+@media (prefers-reduced-motion:reduce){.nf-bar i{transition:none}}
+
 /* staff portal link: quiet, in the footer legal line */
 footer .legal .staff{color:inherit;opacity:.6;margin-left:.75em;font-size:.75rem;letter-spacing:.04em;text-decoration:none;padding:.5em 0;display:inline-block}
 footer .legal .staff:hover,footer .legal .staff:focus-visible{opacity:1;text-decoration:underline}

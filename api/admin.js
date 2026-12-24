@@ -51,6 +51,24 @@ module.exports = S.handler(async (req, res, q) => {
       res.setHeader('Cache-Control', 'private, no-store');
       return res.end(Buffer.from(rows[0].data_b64, 'base64'));
     }
+    if (action === 'ops') {
+      const O = require('./_lib/ops');
+      if (!(await O.ready(q))) return S.fail(res, 503, 'crm_not_ready');
+      return S.send(res, 200, {
+        leads: await O.listLeads(q),
+        blocks: await O.listBlocks(q),
+        commissions: await O.commissions(q),
+        inbox: await O.inbox(q),
+        stages: O.STAGES,
+      });
+    }
+    if (action === 'lead') {
+      const O = require('./_lib/ops');
+      if (!(await O.ready(q))) return S.fail(res, 503, 'crm_not_ready');
+      const detail = await O.leadDetail(q, id);
+      if (!detail) return S.fail(res, 404, 'not_found');
+      return S.send(res, 200, detail);
+    }
     if (action === 'bookings') {
       const rows = await q(`SELECT id, link_token, stay_option, guest_name, email, phone, check_in::text AS check_in, check_out::text AS check_out, guests, amount, status, pay_ref, paid_at, notes
         FROM bookings WHERE channel = 'website' AND status IN ('paid','pending_payment','payment_link','refund_due') ORDER BY check_in DESC LIMIT 100`);
@@ -77,6 +95,48 @@ module.exports = S.handler(async (req, res, q) => {
     const N = require('./_lib/notify'), to = S.str(b.to, 160) || N.OWNER_TO();
     const r = await N.sendDetailed(to, 'Tojayd test email', { label: 'Test email', heading: 'Emails are working', photo: 'living-1-960.jpg', lines: ['This is a test from tojaydlagos.com, in the same design guests will see. If you can read this, booking alerts, confirmations and reminders will arrive.', N.details([['Example stay', 'Entire home'], ['Check-in', 'Fri, 1 January 2027, from 2pm'], ['Paid', '₦350,000']]), N.button(N.SITE + '/book/', 'Check dates and prices')] });
     return S.send(res, 200, { ok: r.ok, error: r.error || null, to, from: N.FROM() });
+  }
+  if (b.action === 'lead_add') {
+    const O = require('./_lib/ops');
+    if (!(await O.ready(q))) return S.fail(res, 503, 'crm_not_ready');
+    const r = await O.addLead(q, b, O.actor(req));
+    if (r.error) return S.fail(res, r.status, r.error);
+    return S.send(res, 200, r.body);
+  }
+  if (b.action === 'lead_move') {
+    const O = require('./_lib/ops');
+    if (!(await O.ready(q))) return S.fail(res, 503, 'crm_not_ready');
+    const r = await O.moveLead(q, id, S.str(b.stage, 30), O.actor(req));
+    if (r.error) return S.fail(res, r.status, r.error);
+    return S.send(res, 200, r.body);
+  }
+  if (b.action === 'block_add') {
+    const O = require('./_lib/ops');
+    if (!(await O.ready(q))) return S.fail(res, 503, 'crm_not_ready');
+    const r = await O.addBlock(q, b, O.actor(req));
+    if (r.error) return S.fail(res, r.status, r.error);
+    return S.send(res, 200, r.body);
+  }
+  if (b.action === 'block_release') {
+    const O = require('./_lib/ops');
+    if (!(await O.ready(q))) return S.fail(res, 503, 'crm_not_ready');
+    const r = await O.releaseBlock(q, id);
+    if (r.error) return S.fail(res, r.status, r.error);
+    return S.send(res, 200, r.body);
+  }
+  if (b.action === 'price_quote') {
+    const O = require('./_lib/ops');
+    const ev = O.quoteCustom(b);
+    if (!ev.ok) return S.fail(res, 400, ev.error);
+    return S.send(res, 200, ev);
+  }
+  if (b.action === 'price_save') {
+    const O = require('./_lib/ops');
+    if (!(await O.ready(q))) return S.fail(res, 503, 'crm_not_ready');
+    const r = await O.saveCustomPrice(q, b, O.actor(req));
+    if (r.error) return S.send(res, r.status, { error: r.error, quote: r.quote || null });
+    const host = String(req.headers['x-forwarded-host'] || req.headers.host || 'tojaydlagos.com');
+    return S.send(res, 200, { id: r.body.id, url: 'https://' + host + '/pay/?b=' + r.body.token, quote: r.body.quote });
   }
   if (b.action === 'paylink') {
     const r = await require('./_lib/booking').createLink(q, b);

@@ -7,7 +7,7 @@ const fs = require('fs'), path = require('path');
 const ROOT = path.join(__dirname, '..'), MIG = path.join(ROOT, 'db', 'migrations'), RB = path.join(ROOT, 'db', 'rollbacks');
 // The production apply order from docs/deploy-runbook-booking-safety.md (alert_leases must come after pay_refs and refund_alert_sent).
 const APPLY_ORDER = ['2026-12-17_bookings_no_overlap', '2026-12-17_booking_pay_refs', '2026-12-17b_guest_invites_unique_booking',
-  '2026-12-17_refund_alert_sent', '2026-12-17b_alert_leases', '2026-12-17c_confirmation_sent', '20261223_phase1_booking_automation', '20261223_turnover_checks', '20261223_portal_users'];
+  '2026-12-17_refund_alert_sent', '2026-12-17b_alert_leases', '2026-12-17c_confirmation_sent', '20261223_phase1_booking_automation', '20261223_turnover_checks', '20261223_portal_users', '20261224_ops_portal'];
 const migrations = fs.readdirSync(MIG).filter(f => f.endsWith('.sql')).map(f => f.replace(/\.sql$/, ''));
 const runbookPath = path.join(ROOT, 'docs', 'deploy-runbook-booking-safety.md');
 const runbook = fs.existsSync(runbookPath) ? fs.readFileSync(runbookPath, 'utf8') : '';
@@ -28,7 +28,7 @@ test('rollbacks are re-runnable and careful: every DROP uses IF EXISTS; no exten
     assert.ok(sql.length > 20, m + ' rollback is empty');
     for (const line of sql.split('\n')) if (/\bDROP\b/i.test(line)) assert.match(line, /IF EXISTS/i, m + ': ' + line.trim());
     assert.ok(!/DROP EXTENSION/i.test(sql), m + ' must not drop an extension');
-    assert.ok(!/\bDROP TABLE(?! IF EXISTS (?:booking_pay_refs|scheduled_guest_messages|beds24_sync_log|turnover_pin_attempts|turnover_checks|portal_users))/i.test(sql), m + ' drops an unexpected table');
+    assert.ok(!/\bDROP TABLE(?! IF EXISTS (?:booking_pay_refs|scheduled_guest_messages|beds24_sync_log|turnover_pin_attempts|turnover_checks|portal_users|whatsapp_inbox|crm_booking_terms|crm_followup_drafts|crm_lead_events|crm_leads|calendar_blocks))/i.test(sql), m + ' drops an unexpected table');
     assert.ok(!/\bDELETE\b|\bTRUNCATE\b/i.test(sql), m + ' must not delete rows');
   }
 });
