@@ -92,11 +92,15 @@ if(A.GA4_ID){ /* sets cookies: load only after consent */
 /* ---------- Wave 1B: booking progress (defined before the enquiry form uses it) ---------- */
 function setBookStep(n){
   var list=$('[data-book-steps]'); if(!list) return;
+  var names={1:'Dates and space',2:'Guest details',3:'Confirm and pay'};
   $$('[data-book-step]',list).forEach(function(li){
     var s=+li.getAttribute('data-book-step');
     li.classList.toggle('is-done',s<n);
     if(s===n) li.setAttribute('aria-current','step'); else li.removeAttribute('aria-current');
   });
+  var fill=$('[data-book-fill]'); if(fill) fill.style.transform='scaleX('+(n/3)+')';
+  var lab=$('[data-book-step-label]'); if(lab) lab.textContent='Step '+n+' of 3';
+  var compact=$('[data-book-compact]'); if(compact) compact.textContent='Step '+n+' of 3 · '+(names[n]||'');
 }
 window.tojaydBookStep=setBookStep;
 
@@ -129,9 +133,9 @@ tabs.forEach(function(t,i){t.addEventListener('click',function(){selTab(t)});
 /* ---------- lightbox ---------- */
 var lb=$('#lb');
 if(lb){ var lbImg=$('#lbImg'), lbCap=$('#lbCap'), lbCt=$('#lbCt'), set=[], idx=0, lastFocus=null;
-  var lbFile=function(k){if(k==='living-portrait'||k==='master-portrait'||k==='shower-ensuite')return '/img/'+k+'-1080x1350.webp';return '/img/'+k+'-1600.webp';}; var show=function(i){idx=(i+set.length)%set.length; var k=set[idx][0]; lbImg.src=lbFile(k); lbImg.alt=set[idx][1]; lbCap.textContent=set[idx][1]; lbCt.textContent=(idx+1)+' of '+set.length; var n=new Image(); n.src=lbFile(set[(idx+1)%set.length][0]);};
-  var openLb=function(list,i){set=list;lastFocus=document.activeElement;lb.hidden=false;lb.classList.add('open');document.body.style.overflow='hidden';show(i);$('#lbX').focus();track('gallery_open');};
-  var closeLb=function(){lb.classList.remove('open');lb.hidden=true;document.body.style.overflow='';if(lastFocus)lastFocus.focus();};
+  var lbFile=function(k){if(k==='living-portrait'||k==='master-portrait'||k==='shower-ensuite')return '/img/'+k+'-1080x1350.webp';return '/img/'+k+'-1600.webp';}; var show=function(i){idx=(i+set.length)%set.length; var k=set[idx][0]; lbImg.src=lbFile(k); lbImg.alt=set[idx][1]; lbCap.textContent=(typeof roomOf==='function'?roomOf(k)+' · ':'')+set[idx][1]; lbCt.textContent=(idx+1)+' / '+set.length; var n=new Image(); n.src=lbFile(set[(idx+1)%set.length][0]);};
+  var openLb=function(list,i){set=list;lastFocus=document.activeElement;lb.hidden=false;lb.classList.remove('closing');requestAnimationFrame(function(){lb.classList.add('open');});document.body.style.overflow='hidden';show(i);$('#lbX').focus();track('gallery_open');};
+  var closeLb=function(){lb.classList.add('closing');lb.classList.remove('open'); var done=function(){lb.hidden=true;lb.classList.remove('closing');document.body.style.overflow='';if(lastFocus)lastFocus.focus();}; if(reduce) done(); else setTimeout(done,150);};
   document.addEventListener('click',function(e){var b=e.target.closest('[data-lb]'); if(!b)return; e.preventDefault(); var h=b.closest('[data-photos]'); var al=b.querySelector('.all'); if(al&&al.offsetParent!==null&&window.openPhotoGrid){window.openPhotoGrid(h);return;} openLb(JSON.parse(h.getAttribute('data-photos')),+b.getAttribute('data-i'));});
   $('#lbX').onclick=closeLb; $('#lbPv').onclick=function(){show(idx-1)}; $('#lbNx').onclick=function(){show(idx+1)};
   lb.addEventListener('click',function(e){if(e.target===lb)closeLb()});
@@ -182,6 +186,7 @@ $$('[data-widget]').forEach(function(w){
         if(!shown){shown=true;track('quote_shown',{stay:k,nights:r.nights,total:r.total});}
       } }
     q.innerHTML=h; req.href=waUrl(text(r)); LAST={stay:s.name,k:k,ci:ci.value,co:co.value,gu:gu.value,r:r};
+    if(typeof refreshBookSum==='function') refreshBookSum();
     /* other ways to book */
     var links=[]; if(C.AIRBNB&&C.AIRBNB[k])links.push(['Book on Airbnb instead',C.AIRBNB[k],'airbnb_click']); if(C.BOOKING_COM&&k==='entire')links.push(['Book on Booking.com instead',C.BOOKING_COM,'bookingcom_click']);
     if(links.length){also.hidden=false; also.innerHTML='Prefer a platform?'+links.map(function(l){return '<a class="btn line" target="_blank" rel="noopener" data-ev="'+l[2]+'" href="'+l[1]+'">'+l[0]+'</a>'}).join('');} else also.hidden=true;
@@ -285,6 +290,10 @@ if(cf){
     cSteps.forEach(function(st,j){st.hidden=j!==i;});
     cStepEl.textContent='Step '+(i+1)+' of '+cSteps.length; cStepEl.hidden=false;
     cBar.hidden=false; $('i',cBar).style.transform='scaleX('+((i+1)/cSteps.length)+')';
+    var cfFill=$('[data-cf-fill]'); if(cfFill) cfFill.style.transform='scaleX('+((i+1)/cSteps.length)+')';
+    var cfLab=$('[data-cf-rail-label]'); if(cfLab) cfLab.textContent='Step '+(i+1)+' of '+cSteps.length;
+    var cfNames=['Company and contact','Stay length, dates and rooms','Invoice, relocation needs and submit'];
+    var cfCompact=$('[data-cf-compact]'); if(cfCompact) cfCompact.textContent='Step '+(i+1)+' of '+cSteps.length+' · '+cfNames[i];
     cBack.hidden=i===0; cNext.hidden=i===cSteps.length-1; cSend.hidden=i!==cSteps.length-1;
     cSetProgress(i+1);
     if(move){ var f=$('input,select,textarea',cSteps[i]); if(f)f.focus(); }
@@ -340,7 +349,7 @@ if(lb&&$('[data-photos]')){
   var pg=document.createElement('div'); pg.className='pg'; pg.id='pg'; pg.hidden=true; pg.setAttribute('role','dialog'); pg.setAttribute('aria-modal','true'); pg.setAttribute('aria-labelledby','pg-h');
   pg.innerHTML='<div class="pg-top"><h2 id="pg-h">All photos</h2><button type="button" class="pg-x" aria-label="Close all photos">&times;</button></div><div class="pg-body"></div>';
   document.body.insertBefore(pg,lb); var pgBody=$('.pg-body',pg), pgBack=null;
-  var closeGrid=function(){pg.classList.remove('open');pg.hidden=true;document.body.style.overflow='';if(pgBack)pgBack.focus();};
+  var closeGrid=function(){pg.classList.add('closing');pg.classList.remove('open'); var done=function(){pg.hidden=true;pg.classList.remove('closing');document.body.style.overflow='';if(pgBack)pgBack.focus();}; if(reduce) done(); else setTimeout(done,150);};
   window.openPhotoGrid=function(holder){
     var list=JSON.parse(holder.getAttribute('data-photos')), groups=[], by={};
     list.forEach(function(p,i){var r=roomOf(p[0]); if(!by[r]){by[r]=[];groups.push(r);} by[r].push(i);});
@@ -354,7 +363,7 @@ if(lb&&$('[data-photos]')){
         if(!NO960[k]){im.srcset='/img/'+k+'-480.webp 480w, /img/'+k+'-960.webp 960w'; im.sizes='(max-width:860px) 50vw, 400px';}
         b.appendChild(im); b.addEventListener('click',function(){openLb(list,i);}); g.appendChild(b);});
     });
-    pgBack=document.activeElement; pg.hidden=false; pg.classList.add('open'); pg.scrollTop=0; document.body.style.overflow='hidden'; $('.pg-x',pg).focus(); track('gallery_grid_open');
+    pgBack=document.activeElement; pg.hidden=false; pg.classList.remove('closing'); requestAnimationFrame(function(){pg.classList.add('open');}); pg.scrollTop=0; document.body.style.overflow='hidden'; $('.pg-x',pg).focus(); track('gallery_grid_open');
   };
   $('.pg-x',pg).onclick=closeGrid;
   /* phones show three tiles and no "All photos" label, so add a full-width button under each gallery */
@@ -385,7 +394,7 @@ $$('[data-map]').forEach(function(m){ var b=$('button',m); if(!b)return; b.addEv
 /* ---------- Wave 1B: homepage sticky conversion bar, after the hero ---------- */
 var cbar=$('#cbar'), hero=$('.hero6');
 if(cbar&&hero){
-  var setCbar=function(on){ cbar.hidden=!on; document.body.classList.toggle('cbar-on',on); };
+  var setCbar=function(on){ cbar.hidden=false; cbar.classList.toggle('is-on',on); document.body.classList.toggle('cbar-on',on); };
   if('IntersectionObserver' in window){
     new IntersectionObserver(function(es){ es.forEach(function(x){ setCbar(!x.isIntersecting); }); },{threshold:0.05}).observe(hero);
   } else {
@@ -424,4 +433,61 @@ if(!reduce&&'IntersectionObserver' in window){ document.documentElement.classLis
   var pend=one.concat(grp);
   var sweep=function(){ pend=pend.filter(function(el){ if(el.getBoundingClientRect().top<innerHeight*0.95){el.classList.add('in');rio.unobserve(el);return false;} return true; }); if(!pend.length)window.removeEventListener('scroll',sweep); };
   pend.forEach(function(el){rio.observe(el);}); sweep(); window.addEventListener('scroll',sweep,{passive:true}); }
+
+/* ---------- Wave 3A: homepage gallery filters ---------- */
+var filters=$('.gal-filters');
+if(filters){
+  var slides=$$('[data-home-gal] .slide');
+  filters.addEventListener('click',function(e){
+    var b=e.target.closest('[data-filter]'); if(!b) return;
+    var f=b.getAttribute('data-filter');
+    $$('[data-filter]',filters).forEach(function(x){ x.setAttribute('aria-pressed', x===b ? 'true' : 'false'); });
+    var photos=[];
+    slides.forEach(function(sl){
+      var on=f==='all'||sl.getAttribute('data-cat')===f;
+      sl.classList.toggle('is-out', !on);
+      sl.hidden=!on;
+      if(on){
+        var btn=sl.querySelector('[data-lb]');
+        var img=sl.querySelector('img');
+        photos.push([sl.getAttribute('data-key')||'', (img&&img.alt)||'']);
+        if(btn) btn.setAttribute('data-i', String(photos.length-1));
+      }
+    });
+    var gal=$('[data-home-gal]');
+    if(gal) gal.setAttribute('data-photos', JSON.stringify(photos));
+    var car=$('.car'); if(car) car.scrollTo({left:0,behavior:reduce?'auto':'smooth'});
+  });
+}
+
+/* ---------- Wave 3A: live booking summary ---------- */
+function refreshBookSum(){
+  var w=$('[data-widget]'); if(!w||!P) return;
+  var f=$('form',w); if(!f) return;
+  var stayEl=$('input[name=stay]:checked',w); var stay=stayEl?stayEl.value:(( $('.stay-fixed',w)||{}).value||'entire');
+  var s=P.STAYS[stay]; if(!s) return;
+  var ci=f.elements.checkin, co=f.elements.checkout, gu=f.elements.guests;
+  var stayLab=$('[data-sum-stay]'); if(stayLab) stayLab.textContent=s.name+', sleeps '+s.guests;
+  var totalLab=$('[data-sum-total]'), mbar=$('[data-mbar-total]'), cta=$('[data-mbar-cta]');
+  var readyDates=$('[data-ready-dates]'), readyGuests=$('[data-ready-guests]'), readyStay=$('[data-ready-stay]');
+  if(readyStay) readyStay.classList.add('is-on');
+  if(readyGuests) readyGuests.classList.toggle('is-on', !!(gu&&gu.value));
+  if(readyDates) readyDates.classList.toggle('is-on', !!(ci&&ci.value&&co&&co.value));
+  if(ci&&co&&ci.value&&co.value){
+    var r=P.quote(stay,ci.value,co.value,+(gu&&gu.value||2));
+    if(r.ok){
+      if(totalLab) totalLab.textContent=r.nights+' nights, '+fmt(r.total)+' ('+fmtN(r.totalNgn)+')';
+      if(mbar) mbar.textContent=fmtN(r.totalNgn);
+      if(cta) cta.textContent='Book and pay';
+    } else {
+      if(totalLab) totalLab.textContent=r.error||'Check your dates';
+      if(mbar) mbar.textContent=r.error||'Check dates';
+    }
+  } else {
+    if(totalLab) totalLab.textContent='From '+fmt(s.gbp)+' a night ('+fmtN(s.ngn)+')';
+    if(mbar) mbar.textContent='From '+fmtN(s.ngn);
+  }
+}
+document.addEventListener('change',function(e){ if(e.target&&e.target.closest&&e.target.closest('[data-widget], .qbar, [data-visualiser]')) refreshBookSum(); });
+refreshBookSum();
 })();

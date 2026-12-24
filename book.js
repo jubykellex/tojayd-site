@@ -99,13 +99,24 @@ function setup(w,A,blocked){
   var av=$('[data-avail]',pay), pf=$('[data-pf]',pay), open=$('[data-open]',pay);
   if(open) open.addEventListener('click',function(){ pf.hidden=false; open.hidden=true; pf.elements.name.focus(); step(2); });
 
+  function liveAvail(kind, text){
+    var live=$('[data-avail-live]', w) || $('[data-avail-live]');
+    var ready=$('[data-ready-avail]');
+    if(ready) ready.classList.toggle('is-on', kind==='ok');
+    if(!live) return;
+    live.hidden=false; live.className='avail-live'+(kind?(' '+kind):'');
+    live.innerHTML='<svg class="i" aria-hidden="true"><use href="/assets/icons.svg#'+(kind==='ok'?'i-check':(kind==='no'?'i-x':'i-clock'))+'"/></svg>'+text;
+    requestAnimationFrame(function(){ live.classList.add('is-in'); });
+  }
   function check(){
-    var k=stay(), a=ci.value, b=co.value; if(!a||!b||b<=a){ pay.hidden=true; return; }
+    var k=stay(), a=ci.value, b=co.value; if(!a||!b||b<=a){ pay.hidden=true; liveAvail('', ''); var live=$('[data-avail-live]'); if(live){ live.hidden=true; live.classList.remove('is-in'); } return; }
+    liveAvail('', 'Checking dates...');
     var taken=nights(a,b).filter(function(n){return blocked[n]}), r=P.quote(k,a,b,+gu.value);
     pay.hidden=false; av.className='avail '+(taken.length?'no':'ok');
-    if(taken.length){ av.textContent='Some of these nights are already booked. Please choose other dates.'; if(open)open.hidden=true; if(pf)pf.hidden=true; step(1); return; }
-    if(!r.ok){ pay.hidden=true; step(1); return; }
+    if(taken.length){ av.textContent='Some of these nights are already booked. Please choose other dates.'; liveAvail('no','Some of these nights are already booked'); if(open)open.hidden=true; if(pf)pf.hidden=true; step(1); return; }
+    if(!r.ok){ pay.hidden=true; step(1); liveAvail('no', r.error||'Check your dates'); return; }
     av.textContent='These dates are available.';
+    liveAvail('ok','These dates are available');
     if(open){ if(pf.hidden){ open.hidden=false; step(1); } open.textContent='Book and pay '+ngn(r.totalNgn); $('[data-paybtn]',pay).textContent='Pay '+ngn(r.totalNgn)+' securely'; }
   }
   if(pf) pf.addEventListener('submit',function(e){ e.preventDefault(); var er=$('[data-perr]',pf), btn=$('[data-paybtn]',pf); er.hidden=true;
