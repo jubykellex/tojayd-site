@@ -3,6 +3,9 @@
 // GET  /api/admin/?action=get&id=N             -> one invite with answers and file list
 // GET  /api/admin/?action=file&id=N            -> one uploaded file (binary)
 // GET  /api/admin/?action=overview             -> executive command-center metrics
+// GET  /api/admin/?action=export-csv&month=YYYY-MM -> owner financial CSV (excludes paid test booking 4)
+// GET  /api/admin/?action=pricing-rules        -> saved seasonal and weekend pricing rules
+// GET  /api/admin/?action=post-stay            -> checked-out guests and draft-only review messages
 // GET  /api/admin/?action=pipeline             -> unified hospitality pipeline cards
 // GET  /api/admin/?action=enquiry&id=N         -> one CRM enquiry
 // GET  /api/admin/?action=bookings             -> website bookings and the calendar link for the platforms
@@ -16,6 +19,7 @@ const S = require('./_lib/server');
 const G = require('./_lib/guest');
 const A = require('./_lib/agreement');
 const P = require('../pricing.js');
+const R = require('../admin/revenue.js');
 
 const PAID = ['paid', 'confirmed', 'registered', 'checked_in', 'checked_out'];
 const TEST_BOOKING_ID = 4;
@@ -214,6 +218,144 @@ async function computeOverview(q) {
   };
 }
 
+const PRICING_RULES_SQL = `CREATE TABLE IF NOT EXISTS admin_pricing_rules (
+  id serial PRIMARY KEY,
+  name text NOT NULL,
+  stay_option text,
+  start_date date NOT NULL,
+  end_date date NOT NULL,
+  weekend_only boolean NOT NULL DEFAULT false,
+  weekend_uplift_pct numeric,
+  seasonal_adjust_pct numeric,
+  extended_stay_discount_pct numeric,
+  min_nights integer NOT NULL DEFAULT 2,
+  active boolean NOT NULL DEFAULT true,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+)`;
+
+async function ensurePricingRules(q) {
+  try {
+    await q(PRICING_RULES_SQL);
+    return true;
+  } catch (e) {
+    if (missing(e)) return false;
+    try { await q('SELECT 1 FROM admin_pricing_rules LIMIT 1'); return true; }
+    catch (e2) { if (missing(e2)) return false; throw e2; }
+  }
+}
+
+function mapRule(row) {
+  return {
+    id: row.id,
+    name: row.name,
+    stayOption: row.stay_option || '',
+    startDate: ds(row.start_date),
+    endDate: ds(row.end_date),
+    weekendOnly: !!row.weekend_only,
+    weekendUpliftPct: row.weekend_uplift_pct == null ? null : Number(row.weekend_uplift_pct),
+    seasonalAdjustPct: row.seasonal_adjust_pct == null ? null : Number(row.seasonal_adjust_pct),
+    extendedStayDiscountPct: row.extended_stay_discount_pct == null ? null : Number(row.extended_stay_discount_pct),
+    minNights: Number(row.min_nights) || 2,
+    active: row.active !== false && row.active !== 'f',
+    createdAt: row.created_at,
+    updatedAt: row.updated_at
+  };
+}
+
+async function listPricingRules(q) {
+  const ready = await ensurePricingRules(q);
+  if (!ready) return { tableReady: false, rules: [] };
+  const rows = await safe(q, `SELECT id, name, stay_option, start_date::text AS start_date, end_date::text AS end_date,
+      weekend_only, weekend_uplift_pct, seasonal_adjust_pct, extended_stay_discount_pct, min_nights, active, created_at, updated_at
+    FROM admin_pricing_rules ORDER BY start_date, id`, [], []);
+  return { tableReady: true, rules: rows.map(mapRule) };
+}
+
+function readRuleBody(b) {
+  const name = S.str(b.name, 80);
+  const stay = S.str(b.stayOption || b.stay, 10);
+  const startDate = S.str(b.startDate, 10), endDate = S.str(b.endDate, 10);
+  if (!name) return { error: 'missing_name' };
+  if (!S.isDate(startDate) || !S.isDate(endDate) || endDate < startDate) return { error: 'bad_dates' };
+  if (stay && !P.STAYS[stay]) return { error: 'bad_stay' };
+  const minNights = Math.max(2, parseInt(b.minNights, 10) || 2);
+  const numOrNull = v => (v == null || v === '' ? null : Number(v));
+  const weekend = numOrNull(b.weekendUpliftPct), seasonal = numOrNull(b.seasonalAdjustPct), extended = numOrNull(b.extendedStayDiscountPct);
+  if ([weekend, seasonal, extended].some(v => v != null && (!Number.isFinite(v) || v < -50 || v > 200))) return { error: 'bad_percent' };
+  return {
+    name, stay: stay || null, startDate, endDate, minNights,
+    weekendOnly: !!b.weekendOnly,
+    weekendUpliftPct: weekend, seasonalAdjustPct: seasonal, extendedStayDiscountPct: extended,
+    active: b.active !== false
+  };
+}
+
+async function savePricingRule(q, b) {
+  const ready = await ensurePricingRules(q);
+  if (!ready) return { status: 503, error: 'pricing_rules_unavailable' };
+  const rule = readRuleBody(b);
+  if (rule.error) return { status: 400, error: rule.error };
+  const id = parseInt(b.id, 10) || 0;
+  if (id) {
+    const rows = await q(`UPDATE admin_pricing_rules SET name=$2, stay_option=$3, start_date=$4, end_date=$5, weekend_only=$6,
+        weekend_uplift_pct=$7, seasonal_adjust_pct=$8, extended_stay_discount_pct=$9, min_nights=$10, active=$11, updated_at=now()
+      WHERE id=$1 RETURNING id`,
+      [id, rule.name, rule.stay, rule.startDate, rule.endDate, rule.weekendOnly, rule.weekendUpliftPct, rule.seasonalAdjustPct, rule.extendedStayDiscountPct, rule.minNights, rule.active]);
+    if (!rows[0]) return { status: 404, error: 'not_found' };
+    return { status: 200, body: { ok: true, id, publicCheckoutUnchanged: true } };
+  }
+  const rows = await q(`INSERT INTO admin_pricing_rules (name, stay_option, start_date, end_date, weekend_only, weekend_uplift_pct, seasonal_adjust_pct, extended_stay_discount_pct, min_nights, active)
+    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
+    [rule.name, rule.stay, rule.startDate, rule.endDate, rule.weekendOnly, rule.weekendUpliftPct, rule.seasonalAdjustPct, rule.extendedStayDiscountPct, rule.minNights, rule.active]);
+  return { status: 200, body: { ok: true, id: rows[0].id, publicCheckoutUnchanged: true } };
+}
+
+async function togglePricingRule(q, id, active) {
+  const ready = await ensurePricingRules(q);
+  if (!ready) return { status: 503, error: 'pricing_rules_unavailable' };
+  const rows = await q(`UPDATE admin_pricing_rules SET active=$2, updated_at=now() WHERE id=$1 RETURNING id, active`, [id, !!active]);
+  if (!rows[0]) return { status: 404, error: 'not_found' };
+  return { status: 200, body: { ok: true, id: rows[0].id, active: rows[0].active !== false, publicCheckoutUnchanged: true } };
+}
+
+async function loadExportBookings(q) {
+  const rows = await safe(q, `SELECT b.id, b.pay_ref, b.link_token, b.channel, b.stay_option, b.guest_name,
+      b.check_in::text AS check_in, b.check_out::text AS check_out, b.amount, b.status, b.notes, b.created_at,
+      t.commission_ngn
+    FROM bookings b
+    LEFT JOIN booking_terms t ON t.booking_id = b.id
+    ORDER BY b.check_in, b.id`, [], null);
+  if (rows) return rows;
+  const plain = await safe(q, `SELECT id, pay_ref, link_token, channel, stay_option, guest_name,
+      check_in::text AS check_in, check_out::text AS check_out, amount, status, notes, created_at
+    FROM bookings ORDER BY check_in, id`, [], null);
+  if (plain) return plain;
+  return safe(q, `SELECT id, channel, stay_option, guest_name,
+      check_in::text AS check_in, check_out::text AS check_out, amount, status, notes, created_at
+    FROM bookings ORDER BY check_in, id`, [], []);
+}
+
+async function listPostStay(q) {
+  const today = todayLagos();
+  const from = addDays(today, -30), until = addDays(today, -1);
+  const rows = await safe(q, `SELECT id, channel, stay_option, guest_name, phone, email,
+      check_in::text AS check_in, check_out::text AS check_out, status, notes
+    FROM bookings
+    WHERE check_out >= $1 AND check_out <= $2
+    ORDER BY check_out DESC, id DESC LIMIT 200`, [from, until], []);
+  return { today, guests: R.postStayGuests(rows, today), draftOnly: true };
+}
+
+function sendCsv(res, month, csv) {
+  res.statusCode = 200;
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', 'attachment; filename="tojayd-owner-' + month + '.csv"');
+  res.setHeader('Cache-Control', 'private, no-store');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.end(csv);
+}
+
 async function enquiryDetail(q, id) {
   const rows = await safe(q, `SELECT e.id, e.source, e.channel::text AS channel, e.status::text AS status, e.received_at,
       e.check_in::text AS check_in, e.check_out::text AS check_out, e.unit_size::text AS unit_size, e.outcome_raw, e.guests_count,
@@ -270,6 +412,14 @@ const handler = S.handler(async (req, res, q) => {
   if (req.method === 'GET') {
     const action = qs.get('action');
     if (action === 'overview') return S.send(res, 200, await computeOverview(q));
+    if (action === 'export-csv') {
+      const month = String(qs.get('month') || '');
+      if (!R.monthBounds(month)) return S.fail(res, 400, 'bad_month');
+      const csv = R.toCsv(await loadExportBookings(q), month);
+      return sendCsv(res, month, csv);
+    }
+    if (action === 'pricing-rules') return S.send(res, 200, await listPricingRules(q));
+    if (action === 'post-stay') return S.send(res, 200, await listPostStay(q));
     if (action === 'pipeline') {
       const cards = await listPipeline(q);
       return S.send(res, 200, { cards, stages: ['new', 'contacted', 'quoted', 'booked', 'lost'] });
@@ -393,6 +543,26 @@ const handler = S.handler(async (req, res, q) => {
     if (r.error) return S.fail(res, r.status, r.error);
     return S.send(res, 200, r.body);
   }
+  if (b.action === 'rate_simulate') {
+    const listed = await listPricingRules(q);
+    const sim = R.simulateStay({
+      stay: S.str(b.stay, 10), checkIn: S.str(b.checkIn, 10), checkOut: S.str(b.checkOut, 10),
+      weekendUpliftPct: b.weekendUpliftPct, seasonalAdjustPct: b.seasonalAdjustPct, extendedStayDiscountPct: b.extendedStayDiscountPct,
+      rules: b.applyRules === false ? [] : listed.rules
+    });
+    if (!sim.ok) return S.fail(res, 400, sim.error);
+    return S.send(res, 200, Object.assign({ rulesApplied: b.applyRules === false ? 0 : listed.rules.filter(r => r.active).length, tableReady: listed.tableReady }, sim));
+  }
+  if (b.action === 'pricing_rule_save') {
+    const r = await savePricingRule(q, b);
+    if (r.error) return S.fail(res, r.status, r.error);
+    return S.send(res, 200, r.body);
+  }
+  if (b.action === 'pricing_rule_toggle') {
+    const r = await togglePricingRule(q, id, b.active !== false && b.active !== 'false' && b.active !== 0);
+    if (r.error) return S.fail(res, r.status, r.error);
+    return S.send(res, 200, r.body);
+  }
   if (b.action === 'price_quote') {
     const O = require('./_lib/ops');
     const ev = O.quoteCustom(b);
@@ -450,4 +620,12 @@ handler.enquiryStage = enquiryStage;
 handler.leadStage = leadStage;
 handler.sourceBucket = sourceBucket;
 handler.isTestBooking = isTestBooking;
+handler.listPricingRules = listPricingRules;
+handler.listPostStay = listPostStay;
+handler.loadExportBookings = loadExportBookings;
+handler.simulateStay = R.simulateStay;
+handler.reviewRequestDraft = R.reviewRequestDraft;
+handler.repeatDirectDraft = R.repeatDirectDraft;
+handler.toCsv = R.toCsv;
+handler.csvEscape = R.csvEscape;
 module.exports = handler;

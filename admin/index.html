@@ -74,8 +74,17 @@
   <div class="tabs" role="group" aria-label="View"><button type="button" data-tab="overview" aria-pressed="true">Overview</button><button type="button" data-tab="pipeline" aria-pressed="false">Pipeline</button><button type="button" data-tab="list" aria-pressed="false">Guest registrations</button><button type="button" data-tab="calendar" aria-pressed="false">Calendar</button><button type="button" data-tab="prices" aria-pressed="false">Prices</button><button type="button" data-tab="commissions" aria-pressed="false">Commissions</button><button type="button" data-tab="followups" aria-pressed="false">Follow-ups</button><button type="button" data-tab="inbox" aria-pressed="false">WhatsApp</button><button type="button" data-tab="turnover" aria-pressed="false">Turnover checks</button><button type="button" data-tab="new" aria-pressed="false">New booking link</button><button type="button" data-tab="web" aria-pressed="false">Website bookings</button><button type="button" data-tab="team" data-owner-only aria-pressed="false">Team</button><a class="tab-link" href="/turnover/" style="margin-left:auto">Turnover checklist</a><button type="button" data-logout>Lock</button></div>
 
   <div data-view="overview">
-   <h2>Overview</h2>
-   <p class="small">Live figures from bookings, the CRM pipeline, follow-up drafts, registrations and turnover checks. Paid test booking 4 is left out of revenue.</p>
+   <div class="view-head">
+    <div>
+     <h2>Overview</h2>
+     <p class="small">Live figures from bookings, the CRM pipeline, follow-up drafts, registrations and turnover checks. Paid test booking 4 is left out of revenue.</p>
+    </div>
+    <form class="export-bar" data-export-form>
+     <label class="fld"><span>Month</span><input type="month" name="month" required></label>
+     <button class="btn" type="submit">Export owner CSV</button>
+    </form>
+   </div>
+   <p class="small" data-export-out hidden></p>
    <p class="err" data-overview-err hidden></p>
    <div class="kpi-strip" data-kpis></div>
    <div class="mix-grid" data-mix></div>
@@ -124,6 +133,41 @@
   </div>
 
   <div data-view="prices" hidden>
+   <h2>Live rate and revenue simulator</h2>
+   <p class="small">Plan a stay against the rate card, then try a weekend uplift, a seasonal adjustment or an extended-stay discount. Direct booking is compared with a 15% OTA commission. Saving a rule does not change the live checkout rate card.</p>
+   <form class="card" data-sim-form>
+    <div class="grid">
+     <label class="fld"><span>Stay</span><select name="stay"><option value="entire">Entire home</option><option value="three">3 bedrooms</option><option value="two">2 bedrooms</option><option value="master">Master suite</option></select></label>
+     <label class="fld"><span>Check-in</span><input type="date" name="checkIn" required></label>
+     <label class="fld"><span>Check-out</span><input type="date" name="checkOut" required></label>
+     <label class="fld"><span>Weekend uplift % (optional)</span><input type="number" name="weekendUpliftPct" min="0" max="200" step="0.5" placeholder="Leave empty for the rate card"></label>
+     <label class="fld"><span>Seasonal adjustment % (optional)</span><input type="number" name="seasonalAdjustPct" min="-50" max="200" step="0.5" placeholder="Applied to every night"></label>
+     <label class="fld"><span>Extended-stay discount % (optional)</span><input type="number" name="extendedStayDiscountPct" min="0" max="50" step="0.5" placeholder="Used from 7 nights"></label>
+    </div>
+    <label class="chk-line"><input type="checkbox" name="applyRules" checked> Apply saved active rules</label>
+    <div class="acts"><button class="btn" type="submit">Simulate stay</button></div>
+    <p class="err" data-sim-err hidden></p>
+    <div data-sim-out hidden></div>
+   </form>
+   <h3>Saved seasonal and date-range rules</h3>
+   <p class="small">Rules such as Detty December, Easter or a weekend uplift. Toggle a rule off without deleting it. These rules stay in the staff portal until a later checkout update uses them.</p>
+   <p class="small" data-rules-note></p>
+   <div class="card" style="padding:12px 20px;overflow-x:auto"><table><thead><tr><th>Rule</th><th>Dates</th><th>Stay</th><th class="hide-sm">Adjustments</th><th>Min nights</th><th>Status</th><th></th></tr></thead><tbody data-rules><tr><td colspan="7">Loading…</td></tr></tbody></table></div>
+   <form class="card" data-rule-form>
+    <div class="grid">
+     <label class="fld"><span>Rule name</span><input name="name" maxlength="80" required placeholder="Detty December"></label>
+     <label class="fld"><span>Stay (optional)</span><select name="stayOption"><option value="">Every stay</option><option value="entire">Entire home</option><option value="three">3 bedrooms</option><option value="two">2 bedrooms</option><option value="master">Master suite</option></select></label>
+     <label class="fld"><span>First night</span><input type="date" name="startDate" required></label>
+     <label class="fld"><span>Last night</span><input type="date" name="endDate" required></label>
+     <label class="fld"><span>Weekend uplift %</span><input type="number" name="weekendUpliftPct" min="0" max="200" step="0.5"></label>
+     <label class="fld"><span>Seasonal adjustment %</span><input type="number" name="seasonalAdjustPct" min="-50" max="200" step="0.5"></label>
+     <label class="fld"><span>Extended-stay discount %</span><input type="number" name="extendedStayDiscountPct" min="0" max="50" step="0.5"></label>
+     <label class="fld"><span>Minimum nights</span><input type="number" name="minNights" min="2" max="30" value="2"></label>
+    </div>
+    <label class="chk-line"><input type="checkbox" name="weekendOnly"> Weekend nights only</label>
+    <button class="btn" type="submit">Save rule</button>
+    <p class="err" data-rule-err hidden></p>
+   </form>
    <h2>Custom price and payment link</h2>
    <p class="small">The public rate card stays unchanged. A custom amount is for an agreed stay. Commission is 10% of the room total for a first stay through an agent, or 5% for a repeat guest. The net floor is ₦105,000 a night. Minimum stay is 2 nights.</p>
    <form class="card step-form" data-price-form>
@@ -162,7 +206,16 @@
   <div data-view="followups" hidden>
    <h2>Follow-up drafts</h2>
    <p class="small">Day 3 and day 7 drafts for website and admin leads. Copy a draft and send it yourself. This page never sends a message.</p>
+   <div class="pills" data-follow-filter role="group" aria-label="Follow-up view">
+    <button type="button" data-follow="drafts" aria-pressed="true">Lead drafts</button>
+    <button type="button" data-follow="poststay" aria-pressed="false">Post-stay reviews and repeat guests</button>
+   </div>
    <div data-followups></div>
+   <div data-poststay hidden>
+    <h3>Post-stay reviews and repeat guests</h3>
+    <p class="small">Paid guests who checked out 1 to 30 days ago. Paid test booking 4 is left out. Review drafts are meant from 24 hours after check-out. Copy a draft and send it yourself. This page never sends a message.</p>
+    <div data-poststay-list></div>
+   </div>
   </div>
 
   <div data-view="inbox" hidden>
@@ -287,6 +340,7 @@
 <script src="/config.js"></script>
 <script src="/pricing.js"></script>
 <script src="/admin/pipeline.js"></script>
+<script src="/admin/revenue.js"></script>
 <script src="/admin/admin.js" defer></script>
 <script src="/admin/ops.js" defer></script>
 </body>
