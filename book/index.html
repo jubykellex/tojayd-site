@@ -46,6 +46,16 @@
   <label class="fld"><span>Check-out</span><input type="date" name="checkout" required></label></div>
   <label class="fld"><span>Guests</span><select name="guests"></select></label>
  </form>
+ <div class="concierge" data-concierge>
+  <p class="concierge-h" id="concierge-h">Concierge requests (optional)</p>
+  <p class="small">Requests only. Nothing extra is added to the Paystack total. We follow up on WhatsApp to confirm what is possible.</p>
+  <div class="concierge-pills" role="group" aria-labelledby="concierge-h">
+   <label><input type="checkbox" name="concierge" value="Early check-in / late check-out request"><span>Early check-in / late check-out request</span></label>
+   <label><input type="checkbox" name="concierge" value="Airport transfer coordination"><span>Airport transfer coordination</span></label>
+   <label><input type="checkbox" name="concierge" value="Grocery pre-stocking"><span>Grocery pre-stocking</span></label>
+   <label><input type="checkbox" name="concierge" value="Private chef referral"><span>Private chef referral</span></label>
+  </div>
+ </div>
  <div class="quote" aria-live="polite" data-quote><p class="msg">Choose your dates to see the full price, night by night. Minimum stay 2 nights. Check-in from 2pm, check-out by 11am.</p></div>
  <div class="actions"><a class="btn" data-req href="https://wa.me/2347070069822" target="_blank" rel="noopener" data-ev="book_request_whatsapp"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 11.6a8.5 8.5 0 0 1-12.6 7.4L3.5 20.5l1.5-4.3A8.5 8.5 0 1 1 20.5 11.6z" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M9 8.5c0 3.5 3 6.5 6.5 6.5l1-1.6-2-1-1 .9c-1-.4-2.4-1.8-2.8-2.8l.9-1-1-2z" fill="currentColor"/></svg>Request to book on WhatsApp</a></div>
  <ul class="book-reass" data-reass>

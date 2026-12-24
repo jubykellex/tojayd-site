@@ -815,3 +815,23 @@ footer .legal .staff:hover,footer .legal .staff:focus-visible{opacity:1;text-dec
   .guide-sec[open] summary,.guide-sec summary{display:block}
   .guide-page .ph-head{padding-top:0}
 }
+
+/* ---------- Wave 2A: corporate enquiry, concierge requests ---------- */
+.corp-spec{grid-template-columns:repeat(4,minmax(0,1fr))}
+@media (max-width:820px){.corp-spec{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.corp-how{margin:0 0 var(--s6);padding:0 0 0 1.2em}
+.corp-how li{margin:0 0 var(--s3)}
+.corp-form{max-width:40rem;background:var(--white);border:1px solid var(--line);padding:var(--s6);border-radius:var(--r)}
+.corp-ok{margin:0 0 var(--s4);padding:var(--s4);border:1px solid var(--line);background:var(--ivory);color:var(--ink)}
+@media (max-width:640px){.corp-form .row2{grid-template-columns:minmax(0,1fr)}}
+.concierge{margin:var(--s5) 0 0;padding:var(--s4);border:1px solid var(--line);border-radius:var(--r);background:var(--ivory)}
+.concierge-h{margin:0 0 var(--s2);font:500 var(--fs-h3)/1.2 var(--serif)}
+.concierge .small{margin:0 0 var(--s3)}
+.concierge-pills{display:flex;flex-wrap:wrap;gap:var(--s2)}
+.concierge-pills label{position:relative;cursor:pointer}
+.concierge-pills input{position:absolute;opacity:0;pointer-events:none}
+.concierge-pills span{display:inline-flex;align-items:center;min-height:40px;padding:var(--s2) var(--s4);border:1px solid var(--line);border-radius:999px;background:var(--white);font-size:var(--fs-meta);color:var(--ink-2);text-align:left}
+.concierge-pills label:hover span{border-color:var(--ink);color:var(--ink)}
+.concierge-pills input:checked+span{border-color:var(--ink);background:var(--ink);color:var(--ivory)}
+.concierge-pills input:focus-visible+span{outline:2px solid var(--gold-text);outline-offset:2px}
+.concierge-shortcuts a{background:var(--white)}

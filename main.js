@@ -11,6 +11,61 @@ try{ if(agent) sessionStorage.setItem('tjAgent',agent); else agent=sessionStorag
 var src=(qs.get('utm_source')||'').replace(/[^\w-]/g,'').slice(0,20);
 try{ if(src) sessionStorage.setItem('tjSrc',src); else src=sessionStorage.getItem('tjSrc')||''; }catch(e){}
 
+/* first-party attribution: session only, no cookies, no third-party tracker */
+function clipAttr(v,n){ return String(v||'').replace(/[\u0000-\u001f]/g,'').trim().slice(0,n); }
+function readAttr(){
+  var a={utm_source:'',utm_medium:'',utm_campaign:'',referrer:'',landing:''};
+  try{ var raw=sessionStorage.getItem('tjAttr'); if(raw){ var p=JSON.parse(raw); if(p&&typeof p==='object') a=Object.assign(a,p); } }catch(e){}
+  return a;
+}
+function saveAttr(a){ try{ sessionStorage.setItem('tjAttr',JSON.stringify(a)); }catch(e){} }
+var ATTR=readAttr();
+if(!ATTR.landing) ATTR.landing=clipAttr(location.pathname+(location.search||''),180);
+if(!ATTR.referrer) ATTR.referrer=clipAttr(document.referrer,180);
+['utm_source','utm_medium','utm_campaign'].forEach(function(k){
+  var v=clipAttr(qs.get(k),80);
+  if(v && !ATTR[k]) ATTR[k]=v;
+});
+if(!ATTR.utm_source && src) ATTR.utm_source=src;
+saveAttr(ATTR);
+window.tojaydAttr=function(){ return readAttr(); };
+function attrNote(){
+  var a=readAttr(), bits=[];
+  if(a.utm_source) bits.push('utm_source='+a.utm_source);
+  if(a.utm_medium) bits.push('utm_medium='+a.utm_medium);
+  if(a.utm_campaign) bits.push('utm_campaign='+a.utm_campaign);
+  if(a.referrer) bits.push('referrer='+a.referrer);
+  if(a.landing) bits.push('landing='+a.landing);
+  return bits.length?('Attribution: '+bits.join('; ')):'';
+}
+function conciergeList(){
+  return $$('input[name=concierge]:checked').map(function(x){ return x.value; });
+}
+function conciergeNote(){
+  var list=conciergeList();
+  return list.length?('Concierge requests (no extra charge added): '+list.join('; ')):'';
+}
+function stayNotes(extra){
+  extra=extra||'';
+  var bits=[extra], c=conciergeNote(), a=attrNote();
+  if(c && extra.indexOf('Concierge requests')<0) bits.push(c);
+  if(a && extra.indexOf('Attribution:')<0) bits.push(a);
+  return bits.filter(Boolean).join('\n').slice(0,1000);
+}
+window.tojaydStayNotes=stayNotes;
+function enquiryPayload(base){
+  var a=readAttr();
+  base=base||{};
+  base.utm_source=a.utm_source||'';
+  base.utm_medium=a.utm_medium||'';
+  base.utm_campaign=a.utm_campaign||'';
+  base.referrer=a.referrer||'';
+  base.landing=a.landing||'';
+  base.message=stayNotes(base.message||'');
+  return base;
+}
+window.tojaydEnquiryPayload=enquiryPayload;
+
 /* ---------- analytics hooks (no keys shipped; see config.js) ---------- */
 window.dataLayer=window.dataLayer||[];
 function track(name,props){ props=props||{}; props.page=location.pathname; if(agent)props.agent=agent;
@@ -110,6 +165,7 @@ $$('[data-widget]').forEach(function(w){
     else if(ci.value&&co.value){t+='\nDates: '+ci.value+' to '+co.value+'\nGuests: '+gu.value;}
     else{t+='\nGuests: '+gu.value+'\nMy dates are: ';}
     if(agent)t+='\nAgent code: '+agent; if(src)t+='\nFound you via: '+src;
+    var extra=stayNotes(''); if(extra) t+='\n'+extra;
     return t+'\nPlease confirm availability.';}
   function render(){var k=stay(), s=P.STAYS[k], r=null, h='';
     if(from) from.innerHTML='From <b class="num">'+fmt(s.gbp)+'</b> a night ('+fmtN(s.ngn)+'), Sunday to Thursday nights';
@@ -139,6 +195,7 @@ $$('[data-widget]').forEach(function(w){
   ci.addEventListener('change',function(){ if(ci.value){var mn=iso(addDays(new Date(ci.value+'T00:00:00Z'),P.minNights(ci.value))); if(!co.value||co.value<mn)co.value=mn;} render();});
   co.addEventListener('change',render); gu.addEventListener('change',render);
   fillGuests(); render();
+  $$('input[name=concierge]').forEach(function(x){ x.addEventListener('change',render); });
 });
 
 /* ---------- enquiry form: one question per screen, then opens WhatsApp with everything written out ---------- */
@@ -186,9 +243,94 @@ if(nf){
     var L=LAST||{};
     var t='Hello Tojayd, booking request.\nName: '+val('name')+(val('email')?'\nEmail: '+val('email'):'')+'\nPhone: '+val('phone')+(L.stay?'\nStay: '+L.stay:'')+(L.ci?'\nCheck-in: '+L.ci:'')+(L.co?'\nCheck-out: '+L.co:'')+(L.gu?'\nGuests: '+L.gu:'')
       +(L.r&&L.r.ok?'\nPrice shown: '+fmt(L.r.total)+' for '+L.r.nights+' nights, plus '+fmt(L.r.deposit)+' deposit':'')+(agent?'\nAgent code: '+agent:'')+(val('message')?'\nNote: '+val('message'):'');
+    var extra=stayNotes(''); if(extra) t+='\n'+extra;
     track('book_request_form');
-    try{ fetch('/api/enquiry/',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:val('name'),phone:val('phone'),email:val('email'),message:val('message'),stay:L.k||'',checkIn:L.ci||'',checkOut:L.co||'',guests:L.gu||''})}).catch(function(){}); }catch(x){}
+    try{ fetch('/api/enquiry/',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(enquiryPayload({name:val('name'),phone:val('phone'),email:val('email'),message:val('message'),stay:L.k||'',checkIn:L.ci||'',checkOut:L.co||'',guests:L.gu||'',source:'book'}))}).catch(function(){}); }catch(x){}
     window.open(waUrl(t),'_blank','noopener'); });
+}
+
+/* ---------- Wave 2A: corporate / relocation enquiry, 3 steps ---------- */
+var cf=$('#cf');
+if(cf){
+  var cSteps=$$('.nf-s',cf), cStepEl=$('[data-cf-step-label]',cf), cBar=$('[data-cf-bar]',cf), cErr=$('[data-cf-err]',cf),
+      cOk=$('[data-cf-ok]',cf), cBack=$('[data-cf-back]',cf), cNext=$('[data-cf-next]',cf), cSend=$('[data-cf-send]',cf), cCur=0;
+  function cField(n){ return cf.elements.namedItem(n); }
+  var cVal=function(n){ var el=cField(n); return (el&&el.value||'').trim(); };
+  function cError(field,msg){ cErr.textContent=msg; cErr.hidden=false;
+    $$('[aria-invalid]',cf).forEach(function(x){x.removeAttribute('aria-invalid');x.removeAttribute('aria-describedby');});
+    if(field&&field.setAttribute){ field.setAttribute('aria-invalid','true'); cErr.id='cf-err'; field.setAttribute('aria-describedby','cf-err'); field.focus(); } }
+  function cClear(){ cErr.hidden=true; cErr.textContent=''; $$('[aria-invalid]',cf).forEach(function(x){x.removeAttribute('aria-invalid');x.removeAttribute('aria-describedby');}); }
+  function cSetProgress(n){
+    $$('[data-cf-step]').forEach(function(li){
+      var s=+li.getAttribute('data-cf-step');
+      li.classList.toggle('is-done',s<n);
+      if(s===n) li.setAttribute('aria-current','step'); else li.removeAttribute('aria-current');
+    });
+  }
+  function cCheck(i){
+    if(i===0){
+      if(cVal('company').length<2){ cError(cField('company'),'Please enter the company or household name.'); return false; }
+      if(cVal('name').length<2){ cError(cField('name'),'Please enter the contact name.'); return false; }
+      if(!cVal('email')||!cField('email').checkValidity()){ cError(cField('email'),'Please enter a work email we can reply to.'); return false; }
+      if(cVal('phone').replace(/\D/g,'').length<7){ cError(cField('phone'),'Please enter a WhatsApp or phone number we can reach you on.'); return false; }
+    }
+    if(i===1){
+      if(!cVal('staylength')){ cError(cField('staylength'),'Please choose the stay length.'); return false; }
+      if(cVal('checkin')&&cVal('checkout')&&cVal('checkout')<=cVal('checkin')){ cError(cField('checkout'),'Check-out must be after check-in.'); return false; }
+    }
+    return true;
+  }
+  function cShow(i,move){
+    cCur=i; cClear();
+    cSteps.forEach(function(st,j){st.hidden=j!==i;});
+    cStepEl.textContent='Step '+(i+1)+' of '+cSteps.length; cStepEl.hidden=false;
+    cBar.hidden=false; $('i',cBar).style.transform='scaleX('+((i+1)/cSteps.length)+')';
+    cBack.hidden=i===0; cNext.hidden=i===cSteps.length-1; cSend.hidden=i!==cSteps.length-1;
+    cSetProgress(i+1);
+    if(move){ var f=$('input,select,textarea',cSteps[i]); if(f)f.focus(); }
+  }
+  function cMessage(){
+    return ['Source: corporate-stays','Company: '+cVal('company'),'Stay length: '+cVal('staylength'),
+      'Invoice: '+cVal('invoice'), cVal('message')?('Needs: '+cVal('message')):''].filter(Boolean).join('\n');
+  }
+  function cWhatsApp(){
+    var t='Hello Tojayd, corporate or relocation enquiry.\nCompany: '+cVal('company')+'\nName: '+cVal('name')+'\nEmail: '+cVal('email')+'\nPhone: '+cVal('phone')
+      +'\nStay length: '+cVal('staylength')+'\nRooms: '+cVal('stay')+'\nGuests: '+cVal('guests')
+      +(cVal('checkin')?'\nCheck-in: '+cVal('checkin'):'')+(cVal('checkout')?'\nCheck-out: '+cVal('checkout'):'')
+      +'\nInvoice: '+cVal('invoice')+(cVal('message')?'\nNeeds: '+cVal('message'):'')+(agent?'\nAgent code: '+agent:'');
+    var extra=attrNote(); if(extra) t+='\n'+extra;
+    return t;
+  }
+  cf.classList.add('nf-js'); cShow(0,false);
+  cf.addEventListener('input',function(e){ if(e.target.getAttribute('aria-invalid')==='true') cClear(); });
+  cNext.addEventListener('click',function(){ if(cCheck(cCur)) cShow(cCur+1,true); });
+  cBack.addEventListener('click',function(){ if(cCur>0) cShow(cCur-1,true); });
+  cf.addEventListener('keydown',function(e){ if(e.key!=='Enter'||e.target.tagName!=='INPUT'||cCur===cSteps.length-1)return; e.preventDefault(); cNext.click(); });
+  cf.addEventListener('submit',function(e){ e.preventDefault();
+    if(cCur<cSteps.length-1){ cNext.click(); return; }
+    if(!cCheck(0)){ cShow(0,false); cCheck(0); return; }
+    if(!cCheck(1)){ cShow(1,false); cCheck(1); return; }
+    cClear(); cOk.hidden=true;
+    var payload=enquiryPayload({
+      name:cVal('name'), phone:cVal('phone'), email:cVal('email'), message:cMessage(),
+      stay:cVal('stay'), checkIn:cVal('checkin'), checkOut:cVal('checkout'), guests:cVal('guests'),
+      source:'corporate-stays', company:cVal('company')
+    });
+    cSend.disabled=true;
+    track('corporate_enquiry');
+    fetch('/api/hooks/?kind=enquiry',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)})
+      .then(function(r){ return r.json().then(function(j){ if(!r.ok) throw j; return j; }); })
+      .then(function(){
+        cSend.disabled=false;
+        cOk.hidden=false;
+        cOk.textContent='Thank you. We have your enquiry and will reply with availability and a written quote.';
+        cf.querySelector('.nf-nav').hidden=true;
+      })
+      .catch(function(){
+        cSend.disabled=false;
+        window.open(waUrl(cWhatsApp()),'_blank','noopener');
+      });
+  });
 }
 /* ---------- v5: all-photos grid, grouped by room ---------- */
 var ROOMS=[[/^(stairs|living-4)/,'Stairs and hall'],[/^(living|dining)/,'Living and kitchen'],[/^master/,'Master suite'],[/^bed2/,'Bedroom 2'],[/^(bed3|bedroom-small)/,'Bedroom 3'],[/^bed4/,'Bedroom 4'],[/^shower/,'Bathrooms']];
