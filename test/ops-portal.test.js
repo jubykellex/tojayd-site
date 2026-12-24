@@ -131,6 +131,7 @@ test('WhatsApp webhook fails closed without credentials and never sends', () => 
   const src = read('api/hooks.js') + read('api/_lib/whatsapp.js') + read('api/_lib/message-transport.js');
   assert.match(src, /Never send|never send|draft/);
   assert.match(src, /readRawBody/);
+  assert.match(src, /arrayBuffer/);
   assert.match(src, /raw_body_unavailable/);
   assert.equal(process.env.MESSAGE_DISPATCH_MODE === 'live', false);
   assert.notEqual(process.env.BEDS24_SYNC_MODE, 'live');
@@ -174,20 +175,13 @@ function vercelLazyJsonRequest(raw, extra = {}) {
   return req;
 }
 
-function mockRes() {
-  return {
-    statusCode: 200,
-    headers: {},
-    body: '',
-    headersSent: false,
-    setHeader(k, v) { this.headers[k] = v; },
-    end(chunk) { this.body = chunk == null ? '' : Buffer.isBuffer(chunk) ? chunk : String(chunk); this.headersSent = true; },
-  };
-}
-
-function jsonBody(res) {
-  return JSON.parse(Buffer.isBuffer(res.body) ? res.body.toString('utf8') : String(res.body || '{}'));
-}
+test('WhatsApp raw body reader keeps original bytes when Vercel lazily parses JSON', async () => {
+  const raw = Buffer.from('{ "object" : "whatsapp_business_account", "entry" : [] }');
+  const req = vercelLazyJsonRequest(raw);
+  const got = await W.readRawBody(req);
+  assert.equal(req.bodyAccessed(), false);
+  assert.deepEqual(got, raw);
+});
 
 test('WhatsApp handler verifies HMAC of original bytes when Vercel lazily parses JSON', async () => {
   const crypto = require('crypto');
@@ -198,42 +192,50 @@ test('WhatsApp handler verifies HMAC of original bytes when Vercel lazily parses
   const resigned = Buffer.from(JSON.stringify(JSON.parse(raw.toString('utf8'))));
   assert.notDeepEqual(raw, resigned);
   const good = 'sha256=' + crypto.createHmac('sha256', 'app-secret-value').update(raw).digest('hex');
-  const req = vercelLazyJsonRequest(raw, { headers: { 'x-hub-signature-256': good } });
-  global.__TOJAYD_DB = async () => [];
-  const res = mockRes();
-  await hooks(req, res);
-  assert.equal(req.bodyAccessed(), false);
-  assert.equal(res.statusCode, 200);
-  assert.deepEqual(jsonBody(res), { ok: true });
 
-  const bad = vercelLazyJsonRequest(raw, { headers: { 'x-hub-signature-256': 'sha256=' + crypto.createHmac('sha256', 'app-secret-value').update(resigned).digest('hex') } });
-  const badRes = mockRes();
-  await hooks(bad, badRes);
-  assert.equal(bad.bodyAccessed(), false);
-  assert.equal(badRes.statusCode, 401);
-  assert.equal(jsonBody(badRes).error, 'bad_signature');
+  const req = vercelLazyJsonRequest(raw, { headers: { 'x-hub-signature-256': good } });
+  const fromNode = await W.readRawBody(req);
+  assert.equal(req.bodyAccessed(), false);
+  assert.deepEqual(fromNode, raw);
+  assert.equal(W.signatureOk(fromNode, good), true);
+
+  global.__TOJAYD_DB = async () => [];
+  const res = await hooks.fetch(new Request('https://tojaydlagos.com/api/hooks/?kind=whatsapp', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-hub-signature-256': good },
+    body: raw,
+  }));
+  assert.equal(res.status, 200);
+  assert.deepEqual(await res.json(), { ok: true });
+
+  const bad = await hooks.fetch(new Request('https://tojaydlagos.com/api/hooks/?kind=whatsapp', {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      'x-hub-signature-256': 'sha256=' + crypto.createHmac('sha256', 'app-secret-value').update(resigned).digest('hex'),
+    },
+    body: raw,
+  }));
+  assert.equal(bad.status, 401);
+  assert.equal((await bad.json()).error, 'bad_signature');
 
   delete global.__TOJAYD_DB;
-  const noDb = vercelLazyJsonRequest(raw, { headers: { 'x-hub-signature-256': good } });
-  const noDbRes = mockRes();
-  await hooks(noDb, noDbRes);
-  assert.equal(noDb.bodyAccessed(), false);
-  assert.equal(noDbRes.statusCode, 503);
-  assert.equal(jsonBody(noDbRes).error, 'not_configured');
+  const noDb = await hooks.fetch(new Request('https://tojaydlagos.com/api/hooks/?kind=whatsapp', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-hub-signature-256': good },
+    body: raw,
+  }));
+  assert.equal(noDb.status, 503);
+  assert.equal((await noDb.json()).error, 'not_configured');
 });
 
 test('WhatsApp GET challenge still works, and enquiry plus concierge stay on the shared hooks function', async () => {
   const hooks = require('../api/hooks');
   process.env.WHATSAPP_VERIFY_TOKEN = 'verify-token-value';
   process.env.WHATSAPP_APP_SECRET = 'app-secret-value';
-  const challengeRes = mockRes();
-  await hooks({
-    method: 'GET',
-    url: '/api/hooks/?kind=whatsapp&hub.mode=subscribe&hub.verify_token=verify-token-value&hub.challenge=challenge-ok',
-    headers: {},
-  }, challengeRes);
-  assert.equal(challengeRes.statusCode, 200);
-  assert.equal(String(challengeRes.body), 'challenge-ok');
+  const challengeRes = await hooks.fetch(new Request('https://tojaydlagos.com/api/hooks/?kind=whatsapp&hub.mode=subscribe&hub.verify_token=verify-token-value&hub.challenge=challenge-ok'));
+  assert.equal(challengeRes.status, 200);
+  assert.equal(await challengeRes.text(), 'challenge-ok');
 
   global.__TOJAYD_DB = async text => {
     if (/FROM crm\.v_portal_leads/.test(text)) return [{ one: 1 }];
@@ -244,20 +246,17 @@ test('WhatsApp GET challenge still works, and enquiry plus concierge stay on the
     if (/INSERT INTO crm\.enquiries/.test(text)) return [{ id: 11 }];
     return [];
   };
-  const enquiryRes = mockRes();
-  await hooks({
+  const enquiryRes = await hooks.fetch(new Request('https://tojaydlagos.com/api/hooks/?kind=enquiry', {
     method: 'POST',
-    url: '/api/hooks/?kind=enquiry',
     headers: { 'content-type': 'application/json' },
-    body: { name: 'Test Guest', phone: '08000000000', email: 'guest@example.com' },
-  }, enquiryRes);
-  assert.equal(enquiryRes.statusCode, 200);
-  assert.deepEqual(jsonBody(enquiryRes), { ok: true, id: 11 });
+    body: JSON.stringify({ name: 'Test Guest', phone: '08000000000', email: 'guest@example.com' }),
+  }));
+  assert.equal(enquiryRes.status, 200);
+  assert.deepEqual(await enquiryRes.json(), { ok: true, id: 11 });
 
-  const conciergeRes = mockRes();
-  await hooks({ method: 'GET', url: '/api/hooks/?kind=concierge', headers: {} }, conciergeRes);
-  assert.equal(conciergeRes.statusCode, 404);
-  assert.equal(jsonBody(conciergeRes).error, 'not_found');
+  const conciergeRes = await hooks.fetch(new Request('https://tojaydlagos.com/api/hooks/?kind=concierge'));
+  assert.equal(conciergeRes.status, 404);
+  assert.equal((await conciergeRes.json()).error, 'not_found');
   delete global.__TOJAYD_DB;
 });
 
