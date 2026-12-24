@@ -26,23 +26,41 @@ function signatureOk(raw, header) {
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 
-function readRawBody(req) {
-  return new Promise((ok, no) => {
-    if (Buffer.isBuffer(req.rawBody)) return ok(req.rawBody);
-    if (typeof req.rawBody === 'string' && req.rawBody.length) return ok(Buffer.from(req.rawBody));
-    if (Buffer.isBuffer(req.body)) return ok(req.body);
-    if (typeof req.body === 'string' && req.body.length) return ok(Buffer.from(req.body));
-    // A parsed object cannot be used for HMAC: Vercel or a proxy may already have consumed the stream.
-    if (req.body && typeof req.body === 'object') return ok(null);
-    if (!req || typeof req.on !== 'function') return ok(null);
+function asRawBuffer(value) {
+  if (Buffer.isBuffer(value) && value.length) return value;
+  if (typeof value === 'string' && value.length) return Buffer.from(value);
+  return null;
+}
+
+// Read the Node request stream without touching Vercel's lazy req.body getter.
+function readRequestStream(req) {
+  return new Promise((resolve, reject) => {
+    if (!req || typeof req.on !== 'function') return resolve(null);
+    // Stream already consumed: waiting for another 'end' would hang, and a parsed object is not the signed bytes.
+    if (req.readableEnded || req.complete) return resolve(null);
     const chunks = [];
-    let done = false;
-    const finish = buf => { if (!done) { done = true; ok(buf); } };
-    req.on('data', d => chunks.push(Buffer.isBuffer(d) ? d : Buffer.from(d)));
+    let settled = false;
+    const finish = value => { if (!settled) { settled = true; resolve(value); } };
+    req.on('data', chunk => chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)));
     req.on('end', () => finish(chunks.length ? Buffer.concat(chunks) : null));
-    req.on('error', no);
-    if (req.readableEnded) finish(chunks.length ? Buffer.concat(chunks) : null);
+    req.on('error', err => { if (!settled) { settled = true; reject(err); } });
   });
+}
+
+async function readRawBody(req) {
+  if (!req) return null;
+  const preset = asRawBuffer(req.rawBody);
+  if (preset) return preset;
+  // Vercel sets request.body with a lazy getter. For application/json, the first access
+  // parses the payload and consumes the stream, so HMAC must use the raw bytes first.
+  const streamed = await readRequestStream(req);
+  if (streamed && streamed.length) return streamed;
+  // Stream unavailable. Never re-serialise a parsed object and treat that as the signed bytes.
+  try {
+    const body = req.body;
+    if (Buffer.isBuffer(body) || typeof body === 'string') return asRawBuffer(body);
+  } catch (e) {}
+  return null;
 }
 
 function inboundMessages(payload) {
