@@ -253,8 +253,12 @@ async function listReadinessBookings(q) {
 }
 async function listReadinessInvites(q) {
   try {
-    return await q(`SELECT i.id, i.booking_id, i.stay_option, i.check_in::text AS check_in, i.check_out::text AS check_out,
+    return await q(`SELECT i.id, i.booking_id, i.token, i.stay_option, i.check_in::text AS check_in, i.check_out::text AS check_out,
         i.status, i.guest_name_hint, i.details->>'name' AS guest_name, i.details->>'email' AS email, i.ids_deleted_at,
+        i.owner_signed_at, i.owner_signed_name, i.signed_at, i.created_at,
+        coalesce((i.details->>'idOnWhatsApp') = 'true', false) AS id_on_whatsapp,
+        coalesce((i.details->>'idWhatsAppVerified') = 'true', false) AS id_whatsapp_verified,
+        i.details->>'idWhatsAppNote' AS id_whatsapp_note,
         (SELECT count(*) FROM guest_files f WHERE f.invite_id = i.id)::int AS files
       FROM guest_invites i WHERE i.status <> 'cancelled' ORDER BY i.check_in LIMIT 300`);
   } catch (e) {
@@ -289,9 +293,9 @@ async function listExecutiveBookings(q) {
   }
 }
 
-async function listCheckinSent(q) {
+async function listOpsMap(q, key) {
   try {
-    const rows = await q(`SELECT value FROM site_settings WHERE key = $1`, ['ops_checkin_sent']);
+    const rows = await q(`SELECT value FROM site_settings WHERE key = $1`, [key]);
     if (!rows[0] || !rows[0].value) return {};
     const parsed = JSON.parse(rows[0].value);
     return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
@@ -299,6 +303,187 @@ async function listCheckinSent(q) {
     if (missing(e) || e instanceof SyntaxError) return {};
     throw e;
   }
+}
+
+async function saveOpsMap(q, key, map) {
+  try {
+    await q(`INSERT INTO site_settings (key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`,
+      [key, JSON.stringify(map || {})]);
+    return true;
+  } catch (e) {
+    if (missing(e)) return false;
+    throw e;
+  }
+}
+
+async function listCheckinSent(q) {
+  return listOpsMap(q, 'ops_checkin_sent');
+}
+
+async function listIdWhatsApp(q) {
+  return listOpsMap(q, 'ops_id_whatsapp');
+}
+
+async function listOwnerSignoff(q) {
+  return listOpsMap(q, 'ops_owner_signoff');
+}
+
+async function listPriorityOverrides(q) {
+  return listOpsMap(q, 'ops_priority');
+}
+
+async function findInviteForBooking(q, bookingId, inviteId) {
+  if (inviteId) {
+    const rows = await q(`SELECT id, booking_id, status, details, owner_signed_at, owner_signed_name, token
+      FROM guest_invites WHERE id = $1`, [inviteId]).catch(e => { if (missing(e)) return []; throw e; });
+    if (rows[0]) return rows[0];
+  }
+  if (!bookingId) return null;
+  try {
+    const byBooking = await q(`SELECT id, booking_id, status, details, owner_signed_at, owner_signed_name, token
+      FROM guest_invites WHERE booking_id = $1 AND status <> 'cancelled' ORDER BY id DESC LIMIT 1`, [bookingId]);
+    if (byBooking[0]) return byBooking[0];
+  } catch (e) { if (!missing(e)) throw e; }
+  return null;
+}
+
+function parseDetails(raw) {
+  if (!raw) return {};
+  if (typeof raw === 'object') return raw;
+  try { return JSON.parse(raw); } catch (e) { return {}; }
+}
+
+async function markIdWhatsApp(q, opts) {
+  const bookingId = parseInt(opts.bookingId || opts.id, 10) || 0;
+  const inviteId = parseInt(opts.inviteId, 10) || 0;
+  const verified = opts.verified !== false && opts.verified !== 'false' && opts.verified !== 0;
+  const note = S.str(opts.note, 200);
+  if (bookingId === 4) return { status: 409, error: 'test_booking_locked' };
+  const invite = await findInviteForBooking(q, bookingId, inviteId);
+  if (invite) {
+    const details = parseDetails(invite.details);
+    details.idOnWhatsApp = true;
+    details.idWhatsAppVerified = verified;
+    details.idWhatsAppNote = verified ? (note || details.idWhatsAppNote || 'ID checked via WhatsApp') : '';
+    details.idWhatsAppVerifiedAt = verified ? new Date().toISOString() : null;
+    try {
+      await q(`UPDATE guest_invites SET details = $2::jsonb, updated_at = now() WHERE id = $1`, [invite.id, JSON.stringify(details)]);
+    } catch (e) { if (!missing(e)) throw e; }
+  }
+  const map = await listIdWhatsApp(q);
+  const notes = await listOpsMap(q, 'ops_id_whatsapp_notes');
+  const key = String(bookingId || (invite && invite.id) || '');
+  if (!key) return { status: 400, error: 'missing_id' };
+  if (verified) {
+    map[key] = new Date().toISOString();
+    notes[key] = note || 'ID checked via WhatsApp';
+  } else {
+    delete map[key];
+    delete notes[key];
+  }
+  const persisted = await saveOpsMap(q, 'ops_id_whatsapp', map) && await saveOpsMap(q, 'ops_id_whatsapp_notes', notes);
+  return {
+    status: 200,
+    body: {
+      ok: true, id: bookingId || (invite && invite.id), inviteId: invite ? invite.id : null,
+      verified, note: verified ? (notes[key] || '') : '', persisted, draftOnly: true
+    }
+  };
+}
+
+async function markOwnerSignoff(q, opts, who) {
+  const bookingId = parseInt(opts.bookingId || opts.id, 10) || 0;
+  const inviteId = parseInt(opts.inviteId, 10) || 0;
+  const signed = opts.signed !== false && opts.signed !== 'false' && opts.signed !== 0;
+  const name = S.str(opts.name, 120) || who || 'Owner';
+  if (bookingId === 4) return { status: 409, error: 'test_booking_locked' };
+  const invite = await findInviteForBooking(q, bookingId, inviteId);
+  if (invite) {
+    try {
+      if (signed) {
+        if (invite.status === 'submitted') {
+          await q(`UPDATE guest_invites SET status='verified', owner_signed_name=$2, owner_signed_at=now(), updated_at=now() WHERE id=$1`, [invite.id, name]);
+        } else {
+          await q(`UPDATE guest_invites SET owner_signed_name=$2, owner_signed_at=now(), updated_at=now() WHERE id=$1`, [invite.id, name]);
+        }
+      } else {
+        await q(`UPDATE guest_invites SET owner_signed_name=NULL, owner_signed_at=NULL, updated_at=now() WHERE id=$1 AND status <> 'verified'`, [invite.id]);
+      }
+    } catch (e) { if (!missing(e)) throw e; }
+  }
+  const map = await listOwnerSignoff(q);
+  const key = String(bookingId || (invite && invite.id) || '');
+  if (!key) return { status: 400, error: 'missing_id' };
+  if (signed) map[key] = new Date().toISOString();
+  else delete map[key];
+  const persisted = await saveOpsMap(q, 'ops_owner_signoff', map);
+  return {
+    status: 200,
+    body: {
+      ok: true, id: bookingId || (invite && invite.id), inviteId: invite ? invite.id : null,
+      signed, ownerSignedAt: signed ? map[key] : null, name: signed ? name : '', persisted, draftOnly: true
+    }
+  };
+}
+
+async function enquiryEvents(q, id) {
+  try {
+    return await q(`SELECT from_stage, to_stage, changed_by AS actor, changed_at AS created_at
+      FROM crm.stage_history WHERE entity = 'enquiry' AND entity_id = $1 ORDER BY changed_at ASC LIMIT 50`, [id]);
+  } catch (e) { if (missing(e)) return []; throw e; }
+}
+
+async function patchEnquiry(q, id, b, who) {
+  const cur = (await q(`SELECT id, status::text AS status, outcome_raw FROM crm.enquiries WHERE id = $1`, [id]).catch(e => { if (missing(e)) return []; throw e; }))[0];
+  if (!cur) return { status: 404, error: 'not_found' };
+  if (b.notes != null) {
+    await q(`UPDATE crm.enquiries SET outcome_raw = $2, updated_at = now() WHERE id = $1`, [id, S.str(b.notes, 1000) || null]);
+  }
+  if (b.priority) {
+    const map = await listPriorityOverrides(q);
+    map['enquiry:' + id] = S.str(b.priority, 20);
+    await saveOpsMap(q, 'ops_priority', map);
+  }
+  return { status: 200, body: { ok: true, id, kind: 'enquiry', notes: b.notes != null ? S.str(b.notes, 1000) : cur.outcome_raw, priority: b.priority || null, actor: who } };
+}
+
+async function patchLead(q, id, b, who) {
+  const cur = (await q(`SELECT id, notes, why_they_fit FROM crm.leads WHERE id = $1 AND merged_into_id IS NULL`, [id]).catch(e => { if (missing(e)) return []; throw e; }))[0];
+  if (!cur) return { status: 404, error: 'not_found' };
+  if (b.notes != null) {
+    const notes = S.str(b.notes, 1000) || null;
+    await q(`UPDATE crm.leads SET notes = $2, why_they_fit = $2, last_touch_at = now(), updated_at = now() WHERE id = $1`, [id, notes]);
+  }
+  if (b.priority) {
+    const map = await listPriorityOverrides(q);
+    map['lead:' + id] = S.str(b.priority, 20);
+    await saveOpsMap(q, 'ops_priority', map);
+  }
+  return { status: 200, body: { ok: true, id, kind: 'lead', notes: b.notes != null ? S.str(b.notes, 1000) : (cur.notes || cur.why_they_fit), priority: b.priority || null, actor: who } };
+}
+
+async function bookingActivity(q, id) {
+  const booking = (await q(`SELECT id, guest_name, status, pay_ref, paid_at, created_at, check_in::text AS check_in, check_out::text AS check_out, notes
+    FROM bookings WHERE id = $1`, [id]).catch(e => { if (missing(e)) return []; throw e; }))[0];
+  if (!booking) return null;
+  const invite = await findInviteForBooking(q, id, 0);
+  const idMap = await listIdWhatsApp(q);
+  const signMap = await listOwnerSignoff(q);
+  const sentMap = await listCheckinSent(q);
+  const events = [];
+  if (booking.created_at) events.push({ type: 'created', label: 'Booking created', when: booking.created_at });
+  if (booking.paid_at) events.push({ type: 'payment', label: 'Payment recorded', when: booking.paid_at });
+  if (invite && invite.signed_at) events.push({ type: 'signed', label: 'Guest signed', when: invite.signed_at });
+  if (invite && (invite.details && parseDetails(invite.details).idWhatsAppVerifiedAt)) {
+    events.push({ type: 'id', label: 'ID verified on WhatsApp', when: parseDetails(invite.details).idWhatsAppVerifiedAt });
+  } else if (idMap[String(id)]) {
+    events.push({ type: 'id', label: 'ID verified on WhatsApp', when: idMap[String(id)] });
+  }
+  if (invite && invite.owner_signed_at) events.push({ type: 'owner', label: 'Owner sign-off', when: invite.owner_signed_at });
+  else if (signMap[String(id)]) events.push({ type: 'owner', label: 'Owner sign-off', when: signMap[String(id)] });
+  if (sentMap[String(id)]) events.push({ type: 'checkin', label: 'Check-in marked sent', when: sentMap[String(id)] });
+  events.sort((a, b) => String(a.when).localeCompare(String(b.when)));
+  return { booking, invite, events };
 }
 
 async function inbox(q) {
@@ -319,5 +504,6 @@ module.exports = {
   listBlocks, addBlock, releaseBlock, quoteCustom, saveCustomPrice, commissions, inbox, captureEnquiry, phoneNorm,
   listInsightBookings, listInsightBlocks,
   listReadinessBookings, listReadinessInvites, listReadinessTurnover, listCheckinSent,
-  listExecutiveBookings,
+  listExecutiveBookings, listOpsMap, saveOpsMap, listIdWhatsApp, listOwnerSignoff, listPriorityOverrides,
+  findInviteForBooking, markIdWhatsApp, markOwnerSignoff, enquiryEvents, patchEnquiry, patchLead, bookingActivity,
 };

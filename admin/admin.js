@@ -87,6 +87,7 @@ $('[data-testmail]').addEventListener('submit',function(e){ e.preventDefault(); 
   api('POST','',{action:'test_email',to:this.elements.to.value}).then(function(j){ o.textContent=j.ok?'Sent to '+j.to+' from '+j.from+'. Check the inbox (and spam).':'Not sent: '+j.error; },function(err){ if(err!=='auth') o.textContent='Not sent: '+err; }); });
 $('[data-paylink]').addEventListener('submit',function(e){ e.preventDefault(); var f=this, o=$('[data-paylink-out]');
   var b={action:'paylink'}; ['stay','name','checkIn','checkOut','amountNgn','note'].forEach(function(k){b[k]=f.elements[k].value;});
+  if(window.TojaydDates){ b.checkIn=TojaydDates.ukToIso(b.checkIn)||b.checkIn; b.checkOut=TojaydDates.ukToIso(b.checkOut)||b.checkOut; }
   api('POST','',b).then(function(j){ o.hidden=false; var draft=j.whatsappDraft||'';
     o.innerHTML='<p><b>Payment link:</b> <span style="word-break:break-all">'+esc(j.url)+'</span></p><p class="small">WhatsApp quote, ready to copy. Nothing is sent from this page.</p><pre class="quote-box">'+esc(draft)+'</pre><div class="acts"><button class="btn line" type="button" data-cp>Copy link</button><button class="btn" type="button" data-cq>Copy WhatsApp quote</button></div>';
     $('[data-cp]',o).onclick=function(){ navigator.clipboard&&navigator.clipboard.writeText(j.url); this.textContent='Copied'; toast('Copied'); };
@@ -186,6 +187,7 @@ document.querySelector('[data-drawer-body]')&&document.querySelector('[data-draw
 $('[data-new]').addEventListener('submit',function(e){
   e.preventDefault(); var fm=this, out=$('[data-new-out]'), err=$('[data-new-err]'); err.hidden=true;
   var body={action:'create'}; ['stay','channel','agent','checkIn','checkOut','guestName','guestPhone','fee','deposit','payment'].forEach(function(k){body[k]=fm.elements[k].value.trim();});
+  if(window.TojaydDates){ body.checkIn=TojaydDates.ukToIso(body.checkIn)||body.checkIn; body.checkOut=TojaydDates.ukToIso(body.checkOut)||body.checkOut; }
   if(body.checkOut<=body.checkIn){ err.hidden=false; err.textContent='Departure must be after arrival.'; return; }
   api('POST','',body).then(function(j){
     var link=linkFor(j.token), i={guest_name_hint:body.guestName,stay_option:body.stay,check_in:body.checkIn,check_out:body.checkOut};
