@@ -6,9 +6,12 @@ var esc=function(t){return String(t==null?'':t).replace(/&/g,'&amp;').replace(/<
 var KEY='tojayd_admin';
 var P=window.TojaydPipeline||{};
 var Ready=window.TojaydReadiness||{};
+var Exec=window.TojaydExecutive||{};
 var STAGES=P.STAGES||[['new','New'],['contacted','Contacted'],['quoted','Quoted'],['booked','Booked'],['lost','Lost']];
-var cache={leads:[],enquiries:[],drafts:[],blocks:[],commissions:[],inbox:[],cards:[],rules:[],postStay:[],bookings:[],invites:[],readiness:[],checkinSent:{}};
+var cache={leads:[],enquiries:[],drafts:[],blocks:[],commissions:[],inbox:[],cards:[],rules:[],postStay:[],bookings:[],invites:[],readiness:[],checkinSent:{},accounts:[]};
 var pipeState={q:'',source:'all',view:'kanban',saved:'all'};
+var accountState={q:'',sort:'spend'};
+var ownerReport=null;
 var webView='all';
 try{ pipeState.saved=sessionStorage.getItem('tojayd_pipe_view')||'all'; webView=sessionStorage.getItem('tojayd_web_view')||'all'; }catch(e){}
 var followView='drafts';
@@ -189,8 +192,9 @@ function loadOps(){
     }, function(){ if(!(cache.invites||[]).length) cache.invites=[]; }),
     loadRules(),
     loadPostStay(),
-    loadReadiness()
-  ]).then(function(){ showFollowView(); renderViewPills(); applyWebView(); }).catch(function(err){ opsErr('Could not load the operations views ('+err+').'); });
+    loadReadiness(),
+    loadAccounts()
+  ]).then(function(){ showFollowView(); renderViewPills(); applyWebView(); renderAccounts(); }).catch(function(err){ opsErr('Could not load the operations views ('+err+').'); });
 }
 function monthNow(){ return new Date(Date.now()+36e5).toISOString().slice(0,7); }
 function loadRules(){
@@ -305,8 +309,136 @@ function cardMenu(c){
 function cardActs(c){ return cardMenu(c); }
 function findCard(kind,id){ return (cache.cards||[]).filter(function(c){ return c.kind===kind && Number(c.id)===Number(id); })[0]; }
 
+function selectedMonth(){
+  return (($('[data-export-form] input[name=month]')||{}).value)||monthNow();
+}
+function nairaPlain(n){ return naira(n); }
+function pctLabel(n){ return (Math.round((Number(n)||0)*10)/10).toLocaleString('en-GB')+'%'; }
+function renderOwnerReport(report){
+  var host=$('[data-owner-report]'); if(!host) return;
+  if(!report || !report.ok){ host.innerHTML='<p class="err">Could not build the owner report for this month.</p>'; return; }
+  var mix=report.mix||{};
+  var stays=['entire','three','two','master'].map(function(k){
+    var row=mix[k]||{};
+    return '<div class="mix-row"><span>'+esc(row.label||Exec.stayLabel(k))+'</span><span>'+esc(String(row.count||0))+' stays · '+esc(String(row.nights||0))+' nights · '+nairaPlain(row.revenueNgn)+'</span></div>';
+  }).join('');
+  var pipe=report.pipeline||{};
+  host.innerHTML='<article class="owner-sheet" data-print-keep>'+
+    '<p class="owner-meta small">Tojayd Stays · Sangotedo, Lagos · '+esc(report.monthLabel||report.month)+'</p>'+
+    '<p class="small">Paid stays only. Paid test booking 4 is left out of revenue, occupancy, ADR, RevPAR and lifetime spend. Figures use nights that fall in this month.</p>'+
+    '<div class="owner-kpis">'+
+      '<article class="kpi"><p class="lab">Total revenue</p><p class="val">'+nairaPlain(report.revenueNgn)+'</p><p class="sub">Paid stays in this month</p></article>'+
+      '<article class="kpi"><p class="lab">Paid bookings</p><p class="val">'+esc(String(report.paidBookings||0))+'</p><p class="sub">'+esc(String(report.paidNights||0))+' paid nights</p></article>'+
+      '<article class="kpi"><p class="lab">Occupancy</p><p class="val">'+esc(pctLabel(report.occupancyPct))+'</p><p class="sub">Paid nights / '+esc(String(report.daysInMonth||0))+' days</p></article>'+
+      '<article class="kpi"><p class="lab">ADR</p><p class="val">'+nairaPlain(report.adrNgn)+'</p><p class="sub">Revenue / paid nights</p></article>'+
+      '<article class="kpi"><p class="lab">RevPAR</p><p class="val">'+nairaPlain(report.revparNgn)+'</p><p class="sub">Revenue / days in month</p></article>'+
+      '<article class="kpi"><p class="lab">Direct share</p><p class="val">'+esc(pctLabel(report.directSharePct))+'</p><p class="sub">OTA '+esc(pctLabel(report.otaSharePct))+'</p></article>'+
+    '</div>'+
+    '<h3>Direct vs OTA share</h3>'+
+    '<div class="share-row"><span>Direct</span><span>'+esc(String((report.direct||{}).count||0))+' bookings · '+nairaPlain((report.direct||{}).revenueNgn)+' · '+esc(pctLabel(report.directSharePct))+'</span></div>'+
+    '<div class="share-row"><span>OTA</span><span>'+esc(String((report.ota||{}).count||0))+' bookings · '+nairaPlain((report.ota||{}).revenueNgn)+' · '+esc(pctLabel(report.otaSharePct))+'</span></div>'+
+    '<h3>Configuration mix</h3>'+stays+
+    '<h3>Pipeline enquiries and conversion</h3>'+
+    '<div class="share-row"><span>Enquiries this month</span><span>'+esc(String(pipe.enquiries||0))+'</span></div>'+
+    '<div class="share-row"><span>Booked</span><span>'+esc(String(pipe.booked||0))+'</span></div>'+
+    '<div class="share-row"><span>Lost</span><span>'+esc(String(pipe.lost||0))+'</span></div>'+
+    '<div class="share-row"><span>Conversion</span><span>'+esc(pctLabel(pipe.conversionPct))+'</span></div>'+
+    '<p class="small">Check-in from 2pm, check-out by 11am. Minimum stay is 2 nights. +234 707 006 9822.</p>'+
+    '</article>';
+}
+function openOwnerReport(month){
+  month=month||selectedMonth();
+  var modal=$('[data-owner-modal]'); if(!modal) return;
+  lastFocus=document.activeElement;
+  modal.hidden=false; modal.classList.remove('closing');
+  var host=$('[data-owner-report]');
+  if(ownerReport && ownerReport.month===month && ownerReport.ok) renderOwnerReport(ownerReport);
+  else if(host) host.innerHTML='<p class="small">Loading the monthly owner summary.</p>';
+  requestAnimationFrame(function(){ modal.classList.add('open'); });
+  var close=$('[data-close-owner-modal]'); if(close) close.focus();
+  api('GET','?action=owner-report&month='+encodeURIComponent(month)).then(function(j){
+    ownerReport=j; renderOwnerReport(j);
+  }, function(){
+    var local=Exec.monthlyOwnerReport?Exec.monthlyOwnerReport({month:month,bookings:cache.bookings,cards:cache.cards}):null;
+    ownerReport=local; renderOwnerReport(local);
+  });
+}
+function closeOwnerReport(){
+  var modal=$('[data-owner-modal]'); if(!modal || modal.hidden) return;
+  modal.classList.remove('open');
+  setTimeout(function(){ modal.hidden=true; if(lastFocus&&lastFocus.focus) lastFocus.focus(); }, reduceMotion?0:200);
+}
+function printOwnerReport(){
+  document.body.classList.add('print-report');
+  window.print();
+  setTimeout(function(){ document.body.classList.remove('print-report'); }, 300);
+}
+function renderShortcuts(){
+  var host=$('[data-shortcut-list]'); if(!host) return;
+  var rows=Exec.SHORTCUTS||[
+    ['Command palette','Cmd+K / Ctrl+K'],
+    ['Close drawer or modal','Esc'],
+    ['Navigate 30-day occupancy strip','Left / Right'],
+    ['Navigate palette results','Up / Down'],
+    ['Keyboard shortcuts','?']
+  ];
+  host.innerHTML=rows.map(function(r){ return '<div><dt>'+esc(r[0])+'</dt><dd><kbd>'+esc(r[1])+'</kbd></dd></div>'; }).join('');
+}
+function openShortcuts(){
+  var modal=$('[data-shortcuts-modal]'); if(!modal) return;
+  lastFocus=document.activeElement;
+  renderShortcuts();
+  modal.hidden=false;
+  requestAnimationFrame(function(){ modal.classList.add('open'); });
+  var close=$('[data-close-shortcuts]'); if(close) close.focus();
+}
+function closeShortcuts(){
+  var modal=$('[data-shortcuts-modal]'); if(!modal || modal.hidden) return;
+  modal.classList.remove('open');
+  setTimeout(function(){ modal.hidden=true; if(lastFocus&&lastFocus.focus) lastFocus.focus(); }, reduceMotion?0:200);
+}
+function typingTarget(el){
+  if(!el) return false;
+  var tag=String(el.tagName||'').toLowerCase();
+  return tag==='input'||tag==='textarea'||tag==='select'||el.isContentEditable;
+}
+function localAccounts(){
+  if(!Exec.rollupAccounts) return [];
+  return Exec.rollupAccounts({bookings:cache.bookings,cards:cache.cards,enquiries:cache.enquiries,leads:cache.leads});
+}
+function loadAccounts(){
+  return api('GET','?action=accounts').then(function(j){ cache.accounts=j.accounts||[]; renderAccounts(); }, function(){ cache.accounts=localAccounts(); renderAccounts(); });
+}
+function visibleAccounts(){
+  var rows=cache.accounts&&cache.accounts.length?cache.accounts:localAccounts();
+  rows=Exec.filterAccounts?Exec.filterAccounts(rows, accountState.q):rows;
+  return Exec.sortAccounts?Exec.sortAccounts(rows, accountState.sort):rows;
+}
+function renderAccounts(){
+  var host=$('[data-account-table]'); if(!host) return;
+  var rows=visibleAccounts();
+  host.innerHTML='<table><thead><tr><th>Account / guest</th><th>Type</th><th>Stays / enquiries</th><th>Lifetime paid spend</th><th class="hide-sm">Last activity</th><th></th></tr></thead><tbody>'+
+    (rows.map(function(a,i){
+      return '<tr data-account="'+i+'"><td>'+esc(a.name||'Account')+'<br><span class="small">'+esc(a.email||a.phone||a.org||'')+'</span></td><td>'+esc(a.type||'Lead')+'</td><td>'+esc(String(a.staysEnquiries||a.recordCount||0))+'</td><td>'+nairaPlain(a.lifetimeSpendNgn)+'</td><td class="hide-sm">'+esc(a.lastActivity?day(a.lastActivity):'')+'</td><td><div class="account-acts"><button class="btn line" type="button" data-open-account="'+i+'">Open</button><button class="btn line" type="button" data-copy-account="'+i+'">'+ico('copy')+' Copy WhatsApp draft</button></div></td></tr>';
+    }).join('')||'<tr><td colspan="6">No matching accounts.</td></tr>')+
+    '</tbody></table>';
+}
+function openAccount(account){
+  if(!account) return;
+  if(account.openKind==='booking'){ openBooking(account.openId); return; }
+  if(account.openKind==='enquiry'||account.openKind==='lead'){ openCard(account.openKind, account.openId); return; }
+  openDrawer(account.name||'Account', '<p>'+esc(account.email||'')+' '+esc(account.phone||'')+'</p><p class="small">'+esc(account.type||'')+' · '+nairaPlain(account.lifetimeSpendNgn)+'</p><div class="draft"><p class="small">WhatsApp follow-up draft, not sent</p><pre>'+esc(account.followUpDraft||'')+'</pre><button class="btn line" type="button" data-copy-body>'+ico('copy')+' Copy draft</button></div><p class="small">Nothing is sent from this drawer.</p>');
+}
+function showAccountsView(){
+  pipeState.view='accounts';
+  $$('[data-pipe-view]').forEach(function(x){ x.setAttribute('aria-pressed', String(x.getAttribute('data-pipe-view')==='accounts')); });
+  renderPipe();
+  loadAccounts();
+}
 function renderPipe(){
-  var cards=visibleCards(), host=$('[data-pipe]'), table=$('[data-pipe-table]');
+  var cards=visibleCards(), host=$('[data-pipe]'), table=$('[data-pipe-table]'), accounts=$('[data-accounts]');
+  if(accounts) accounts.hidden=pipeState.view!=='accounts';
+  if(pipeState.view==='accounts') renderAccounts();
   if(host){
     host.hidden=pipeState.view!=='kanban';
     host.innerHTML=STAGES.map(function(s){
@@ -676,6 +808,9 @@ function buildPalette(q){
   SECTIONS.forEach(function(s){ items.push({group:'Go to', label:s[1], meta:'Section', run:function(){ jump(s[0]); }}); });
   items.push({group:'Actions', label:'Add lead', meta:'Opens the lead form', run:function(){ jump('pipeline'); openLeadModal(); }});
   items.push({group:'Actions', label:'Export monthly CSV', meta:monthNow(), run:function(){ downloadCsv(($('[data-export-form] input[name=month]')||{}).value||monthNow()); }});
+  items.push({group:'Actions', label:'Owner Report', meta:selectedMonth(), run:function(){ jump('overview'); openOwnerReport(selectedMonth()); }});
+  items.push({group:'Actions', label:'Repeat guests and corporate accounts', meta:'Pipeline accounts', run:function(){ jump('pipeline'); showAccountsView(); }});
+  items.push({group:'Actions', label:'Keyboard shortcuts', meta:'?', run:openShortcuts});
   items.push({group:'Actions', label:'Copy quote or payment link', meta:selected?('Selected '+(selected.card&& (selected.card.name||selected.card.guest_name)||selected.kind)):'Select a record first', run:copySelectedLink});
   items.push({group:'Actions', label:'Lock', meta:'Sign out of the portal', run:function(){ var b=$('[data-logout]'); if(b) b.click(); }});
   (Ready.PIPELINE_VIEWS||[]).forEach(function(v){
@@ -752,6 +887,22 @@ document.addEventListener('keydown',function(e){
   if(modal && !modal.hidden){
     if(e.key==='Escape'){ e.preventDefault(); closeLeadModal(); return; }
     trapFocus(modal.querySelector('.dialog'), e);
+    return;
+  }
+  var owner=$('[data-owner-modal]');
+  if(owner && !owner.hidden){
+    if(e.key==='Escape'){ e.preventDefault(); closeOwnerReport(); return; }
+    trapFocus(owner.querySelector('.dialog'), e);
+    return;
+  }
+  var keys=$('[data-shortcuts-modal]');
+  if(keys && !keys.hidden){
+    if(e.key==='Escape'){ e.preventDefault(); closeShortcuts(); return; }
+    trapFocus(keys.querySelector('.dialog'), e);
+    return;
+  }
+  if((e.key==='?' || (e.key==='/' && e.shiftKey)) && !typingTarget(e.target) && !e.metaKey && !e.ctrlKey && !e.altKey){
+    e.preventDefault(); openShortcuts();
   }
 });
 
@@ -810,7 +961,10 @@ if(app){
   var obs=new MutationObserver(function(){
     if(!app.hidden){
       var sb=$('[data-open-palette]'); if(sb) sb.hidden=false;
-      loadOverview(); loadOps();
+      $$('[data-open-shortcuts]').forEach(function(btn){ btn.hidden=false; });
+      loadOverview(); loadOps(); loadAccounts();
+    } else {
+      $$('[data-open-shortcuts]').forEach(function(btn){ btn.hidden=true; });
     }
   });
   obs.observe(app,{attributes:true,attributeFilter:['hidden']});
@@ -849,5 +1003,30 @@ if(webBody && window.MutationObserver){
   new MutationObserver(function(){ applyWebView(); renderViewPills(); }).observe(webBody,{childList:true});
 }
 
-window.TojaydOps={ loadOverview:loadOverview, loadOps:loadOps, jump:jump, toast:toast, openDrawer:openDrawer, openBooking:openBooking, cache:cache, setPipeView:setPipeView, setWebView:setWebView };
+$('[data-open-owner-report]')&&$('[data-open-owner-report]').addEventListener('click',function(){ openOwnerReport(selectedMonth()); });
+$('[data-close-owner-modal]')&&$('[data-close-owner-modal]').addEventListener('click',closeOwnerReport);
+$('[data-owner-modal]')&&$('[data-owner-modal]').addEventListener('click',function(e){ if(e.target===this) closeOwnerReport(); });
+$('[data-print-owner]')&&$('[data-print-owner]').addEventListener('click',printOwnerReport);
+$$('[data-open-shortcuts]').forEach(function(btn){ btn.addEventListener('click',openShortcuts); });
+$('[data-close-shortcuts]')&&$('[data-close-shortcuts]').addEventListener('click',closeShortcuts);
+$('[data-shortcuts-modal]')&&$('[data-shortcuts-modal]').addEventListener('click',function(e){ if(e.target===this) closeShortcuts(); });
+$('[data-account-q]')&&$('[data-account-q]').addEventListener('input',function(){ accountState.q=this.value; renderAccounts(); });
+$('[data-account-sort]')&&$('[data-account-sort]').addEventListener('click',function(e){
+  var b=e.target.closest('[data-account-sort-by]'); if(!b) return;
+  accountState.sort=b.getAttribute('data-account-sort-by');
+  $$('[data-account-sort-by]').forEach(function(x){ x.setAttribute('aria-pressed', String(x===b)); });
+  renderAccounts();
+});
+$('[data-account-table]')&&$('[data-account-table]').addEventListener('click',function(e){
+  var open=e.target.closest('[data-open-account]');
+  if(open){ openAccount(visibleAccounts()[+open.getAttribute('data-open-account')]); return; }
+  var copy=e.target.closest('[data-copy-account]');
+  if(copy){
+    var acc=visibleAccounts()[+copy.getAttribute('data-copy-account')];
+    copyText((acc&&acc.followUpDraft)|| (Exec.followUpDraft?Exec.followUpDraft(acc||{}):''), copy);
+  }
+});
+$('[data-open-accounts]')&&$('[data-open-accounts]').addEventListener('click',function(){ jump('pipeline'); showAccountsView(); });
+
+window.TojaydOps={ loadOverview:loadOverview, loadOps:loadOps, jump:jump, toast:toast, openDrawer:openDrawer, openBooking:openBooking, cache:cache, setPipeView:setPipeView, setWebView:setWebView, openOwnerReport:openOwnerReport, openShortcuts:openShortcuts };
 })();

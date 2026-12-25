@@ -274,6 +274,21 @@ async function listReadinessTurnover(q) {
         (photo_data_b64 IS NOT NULL) AS has_photo FROM turnover_checks ORDER BY created_at DESC LIMIT 500`);
   } catch (e) { if (missing(e)) return []; throw e; }
 }
+async function listExecutiveBookings(q) {
+  try {
+    return await q(`SELECT id, channel, stay_option, guest_name, email, phone,
+        check_in::text AS check_in, check_out::text AS check_out, amount, status, notes, paid_at, created_at
+      FROM bookings ORDER BY check_in DESC LIMIT 800`);
+  } catch (e) {
+    if (!missing(e)) throw e;
+    try {
+      return await q(`SELECT id, channel, stay_option, guest_name,
+          check_in::text AS check_in, check_out::text AS check_out, amount, status, notes, paid_at, created_at
+        FROM bookings ORDER BY check_in DESC LIMIT 800`);
+    } catch (e2) { if (missing(e2)) return []; throw e2; }
+  }
+}
+
 async function listCheckinSent(q) {
   try {
     const rows = await q(`SELECT value FROM site_settings WHERE key = $1`, ['ops_checkin_sent']);
@@ -304,4 +319,5 @@ module.exports = {
   listBlocks, addBlock, releaseBlock, quoteCustom, saveCustomPrice, commissions, inbox, captureEnquiry, phoneNorm,
   listInsightBookings, listInsightBlocks,
   listReadinessBookings, listReadinessInvites, listReadinessTurnover, listCheckinSent,
+  listExecutiveBookings,
 };

@@ -8,6 +8,8 @@
 // GET  /api/admin/?action=pricing-rules        -> saved seasonal and weekend pricing rules
 // GET  /api/admin/?action=post-stay            -> checked-out guests and draft-only review messages
 // GET  /api/admin/?action=pipeline             -> unified hospitality pipeline cards
+// GET  /api/admin/?action=owner-report&month=YYYY-MM -> monthly owner report (excludes paid test booking 4)
+// GET  /api/admin/?action=accounts             -> repeat-guest and corporate rollups (excludes paid test booking 4)
 // GET  /api/admin/?action=enquiry&id=N         -> one CRM enquiry
 // GET  /api/admin/?action=bookings             -> website bookings and the calendar link for the platforms
 // POST /api/admin/ {action:'paylink', stay, checkIn, checkOut, name, amountNgn, note} -> payment link for an agreed amount
@@ -22,6 +24,7 @@ const A = require('./_lib/agreement');
 const P = require('../pricing.js');
 const R = require('../admin/revenue.js');
 const Ready = require('../admin/readiness.js');
+const Exec = require('../admin/executive.js');
 
 const PAID = ['paid', 'confirmed', 'registered', 'checked_in', 'checked_out'];
 const TEST_BOOKING_ID = 4;
@@ -457,6 +460,27 @@ function sendCsv(res, month, csv) {
   res.end(csv);
 }
 
+async function computeOwnerReport(q, month) {
+  const bounds = Exec.monthBounds(month);
+  if (!bounds) return { ok: false, error: 'bad_month' };
+  const O = require('./_lib/ops');
+  const bookings = await O.listExecutiveBookings(q);
+  const cards = await listPipeline(q);
+  return Exec.monthlyOwnerReport({ month: month, bookings: bookings, cards: cards });
+}
+
+async function computeAccounts(q) {
+  const O = require('./_lib/ops');
+  const bookings = await O.listExecutiveBookings(q);
+  const cards = await listPipeline(q);
+  return {
+    generatedAt: new Date().toISOString(),
+    accounts: Exec.rollupAccounts({ bookings: bookings, cards: cards }),
+    excludedTestBookingId: TEST_BOOKING_ID,
+    draftOnly: true
+  };
+}
+
 async function computeReadiness(q) {
   const O = require('./_lib/ops');
   const today = todayLagos();
@@ -572,6 +596,13 @@ const handler = S.handler(async (req, res, q) => {
       return S.send(res, 200, { cards, stages: ['new', 'contacted', 'quoted', 'booked', 'lost'] });
     }
     if (action === 'readiness') return S.send(res, 200, await computeReadiness(q));
+    if (action === 'owner-report') {
+      const month = String(qs.get('month') || '');
+      const report = await computeOwnerReport(q, month);
+      if (!report.ok) return S.fail(res, 400, report.error || 'bad_month');
+      return S.send(res, 200, report);
+    }
+    if (action === 'accounts') return S.send(res, 200, await computeAccounts(q));
     if (action === 'enquiry') {
       const detail = await enquiryDetail(q, id);
       if (!detail) return S.fail(res, 404, 'not_found');
@@ -769,6 +800,10 @@ const handler = S.handler(async (req, res, q) => {
 handler.computeOverview = computeOverview;
 handler.computeInsights = computeInsights;
 handler.computeReadiness = computeReadiness;
+handler.computeOwnerReport = computeOwnerReport;
+handler.computeAccounts = computeAccounts;
+handler.monthlyOwnerReport = Exec.monthlyOwnerReport;
+handler.rollupAccounts = Exec.rollupAccounts;
 handler.markCheckinSent = markCheckinSent;
 handler.listPipeline = listPipeline;
 handler.quoteMessage = quoteMessage;
