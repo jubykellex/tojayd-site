@@ -50,7 +50,7 @@ test('email template assets from PR 8 are present and look like real images', ()
 test('corporate stays page has a 3-step enquiry that posts to the shared hooks endpoint', () => {
   const html = read('corporate-stays/index.html');
   const js = read('main.js');
-  assert.match(html, /<h1>Corporate and relocation stays<\/h1>/);
+  assert.match(html, /<h1[^>]*>Corporate and relocation stays<\/h1>/);
   assert.match(html, /single company invoice/i);
   assert.match(html, /Multi-week and monthly/);
   assert.match(html, /24\/7 solar power/);

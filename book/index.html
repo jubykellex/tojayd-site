@@ -86,7 +86,7 @@
      <p data-discount></p>
      <p class="viz-note" data-quote-note>Choose your dates on the booking page for the exact total.</p>
     </div>
-    <p data-deposit>Refundable caution deposit £55 (₦100,000), paid separately</p>
+    <p data-deposit>Caution deposit £55 (₦100,000), paid separately</p>
     <p class="fee">No listing-site guest service fee</p>
     <a class="btn" data-viz-cta href="/book/?stay=entire-home&amp;nights=2">Reserve entire home</a>
    </aside>
@@ -96,7 +96,7 @@
 <div class="wrap stay-body">
  <div>
  <div class="bw" id="book" data-widget>
- <h2>Your stay</h2>
+ <h2>Your dates</h2>
  <p class="from" data-from>From <b class="num">£100</b> a night (₦175,000), Sunday to Thursday nights</p>
  <ul class="book-ready" data-ready aria-label="Step 1 readiness">
   <li data-ready-stay><svg class="i" aria-hidden="true"><use href="/assets/icons.svg#i-bed"/></svg>Stay chosen</li>
@@ -105,9 +105,10 @@
   <li data-ready-avail><svg class="i" aria-hidden="true"><use href="/assets/icons.svg#i-check"/></svg>Availability</li>
  </ul>
  <form novalidate aria-label="Dates and guests" onsubmit="return false">
-  <fieldset class="seg"><legend>Stay</legend><label><input type="radio" name="stay" value="entire" checked><span>Entire home<small>Sleeps 8, from £100</small></span></label><label><input type="radio" name="stay" value="three"><span>3 bedrooms<small>Sleeps 6, from £80</small></span></label><label><input type="radio" name="stay" value="two"><span>2 bedrooms<small>Sleeps 4, from £60</small></span></label><label><input type="radio" name="stay" value="master"><span>Master suite<small>Sleeps 2, from £35</small></span></label></fieldset>
-  <div class="row2"><label class="fld"><span><svg class="i" aria-hidden="true"><use href="/assets/icons.svg#i-calendar"/></svg> Check-in</span><input type="date" name="checkin" required></label>
-  <label class="fld"><span><svg class="i" aria-hidden="true"><use href="/assets/icons.svg#i-calendar"/></svg> Check-out</span><input type="date" name="checkout" required></label></div>
+  <fieldset class="vh" data-stay-sync><legend>Stay</legend><label><input type="radio" name="stay" value="entire" checked> Entire home</label><label><input type="radio" name="stay" value="three"> 3 bedrooms</label><label><input type="radio" name="stay" value="two"> 2 bedrooms</label><label><input type="radio" name="stay" value="master"> Master suite</label></fieldset>
+  <p class="small" data-stay-chosen>Stay chosen above: entire home. Change it with the photographs.</p>
+  <div class="row2"><label class="fld"><span><svg class="i" aria-hidden="true"><use href="/assets/icons.svg#i-calendar"/></svg> Check-in</span><input type="hidden" name="checkin" required></label>
+  <label class="fld"><span><svg class="i" aria-hidden="true"><use href="/assets/icons.svg#i-calendar"/></svg> Check-out</span><input type="hidden" name="checkout" required></label></div>
   <label class="fld"><span><svg class="i" aria-hidden="true"><use href="/assets/icons.svg#i-users"/></svg> Guests</span><select name="guests"></select></label>
  </form>
  <p class="avail-live" data-avail-live hidden></p>
@@ -144,7 +145,7 @@
    <a class="btn" href="#book" data-mbar-cta>See the price</a>
   </div>
   <h2 style="font-size:1.9rem;margin-bottom:var(--s4)">Before you send</h2>
-  <ul class="ticks ic"><li><svg class="i" aria-hidden="true"><use href="/assets/icons.svg#i-calendar"/></svg><span>Minimum stay 2 nights, on every date</span></li><li><svg class="i" aria-hidden="true"><use href="/assets/icons.svg#i-clock"/></svg><span>Check-in from 2pm, check-out by 11am</span></li><li><svg class="i" aria-hidden="true"><use href="/assets/icons.svg#i-receipt"/></svg><span>Refundable caution deposit, paid separately</span></li><li><svg class="i" aria-hidden="true"><use href="/assets/icons.svg#i-shield"/></svg><span>Pay through the Tojayd Paystack link or business account only, never an agent or an individual</span></li><li><svg class="i" aria-hidden="true"><use href="/assets/icons.svg#i-map-pin"/></svg><span>The exact address is shared once your booking is confirmed</span></li></ul>
+  <ul class="ticks ic"><li><svg class="i" aria-hidden="true"><use href="/assets/icons.svg#i-calendar"/></svg><span>Minimum stay 2 nights, on every date</span></li><li><svg class="i" aria-hidden="true"><use href="/assets/icons.svg#i-clock"/></svg><span>Check-in from 2pm, check-out by 11am</span></li><li><svg class="i" aria-hidden="true"><use href="/assets/icons.svg#i-receipt"/></svg><span>Caution deposit, paid separately</span></li><li><svg class="i" aria-hidden="true"><use href="/assets/icons.svg#i-shield"/></svg><span>Pay through the Tojayd Paystack link or business account only, never an agent or an individual</span></li><li><svg class="i" aria-hidden="true"><use href="/assets/icons.svg#i-map-pin"/></svg><span>The exact address is shared once your booking is confirmed</span></li></ul>
   <div class="b24" id="b24" hidden><h2 style="font-size:1.6rem;margin:var(--s6) 0 var(--s3)">Live availability</h2><iframe id="b24frame" title="Live availability and booking" loading="lazy"></iframe></div>
   <details class="faq" style="margin-top:var(--s6)"><summary>Prefer a form?</summary>
    <form id="nf" onsubmit="return false" novalidate class="nfm" aria-label="Booking request form">
@@ -190,5 +191,5 @@
  <span class="ct" id="lbCt"></span><figure><img id="lbImg" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" alt=""><figcaption id="lbCap"></figcaption></figure>
  <button class="pv" id="lbPv" type="button" aria-label="Previous photo"><svg class="i" aria-hidden="true"><use href="/assets/icons.svg#i-arrow-left"/></svg></button><button class="nx" id="lbNx" type="button" aria-label="Next photo"><svg class="i" aria-hidden="true"><use href="/assets/icons.svg#i-arrow-right"/></svg></button><button class="x" id="lbX" type="button" aria-label="Close"><svg class="i" aria-hidden="true"><use href="/assets/icons.svg#i-x"/></svg></button>
 </div>
-<script src="/config.js"></script><script src="/pricing.js"></script><script src="/assets/motion.js" defer></script><script src="/assets/visualiser.js" defer></script><script src="/main.js" defer></script><script src="/book.js" defer></script>
+<script src="/config.js"></script><script src="/pricing.js"></script><script src="/assets/motion.js" defer></script><script src="/main.js" defer></script><script src="/assets/visualiser.js" defer></script><script src="/assets/datepicker.js" defer></script><script src="/book.js" defer></script>
 </body></html>

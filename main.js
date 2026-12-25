@@ -157,17 +157,17 @@ $$('[data-widget]').forEach(function(w){
   var fixed=$('.stay-fixed',w);
   var pre=(qs.get('stay')||'').toLowerCase(); var map={'entire-home':'entire','three-bedrooms':'three','two-bedrooms':'two','master-suite':'master'}; pre=map[pre]||pre;
   if(!fixed&&P.STAYS[pre]){var r0=$('input[name=stay][value='+pre+']',w); if(r0)r0.checked=true;}
-  if(qs.get('checkin')&&/^\d{4}-\d{2}-\d{2}$/.test(qs.get('checkin')))ci.value=qs.get('checkin');
-  if(qs.get('checkout')&&/^\d{4}-\d{2}-\d{2}$/.test(qs.get('checkout')))co.value=qs.get('checkout');
+  if(qs.get('checkin')&&/^\d{4}-\d{2}-\d{2}$/.test(qs.get('checkin'))){ci.value=qs.get('checkin'); ci.dispatchEvent(new Event('change',{bubbles:true}));}
+  if(qs.get('checkout')&&/^\d{4}-\d{2}-\d{2}$/.test(qs.get('checkout'))){co.value=qs.get('checkout'); co.dispatchEvent(new Event('change',{bubbles:true}));}
   var nightsQs=parseInt(qs.get('nights'),10);
   if(!co.value&&ci.value&&nightsQs>=2) co.value=iso(addDays(new Date(ci.value+'T00:00:00Z'), nightsQs));
-  ci.min=iso(today()); co.min=iso(addDays(today(),2));
+  if(ci.min!==undefined) ci.min=iso(today()); if(co.min!==undefined) co.min=iso(addDays(today(),2));
   function stay(){ if(fixed) return fixed.value; var r=$('input[name=stay]:checked',w); return r?r.value:'entire'; }
   var g0=parseInt(qs.get('guests'),10)||0;
   function fillGuests(){var max=P.STAYS[stay()].guests, cur=+gu.value||g0||Math.min(2,max); gu.innerHTML='';
     for(var i=1;i<=max;i++){var o=document.createElement('option');o.value=i;o.textContent=i+(i===1?' guest':' guests');gu.appendChild(o);} gu.value=Math.min(cur,max);}
   function text(r){var s=P.STAYS[stay()], t='Hello Tojayd, I would like to book the '+s.name+'.';
-    if(r&&r.ok){t+='\nCheck-in: '+dstr(ci.value)+' (from 2pm)\nCheck-out: '+dstr(co.value)+' (by 11am)\nNights: '+r.nights+'\nGuests: '+gu.value+'\nPrice shown on the website: '+fmt(r.total)+' ('+fmtN(r.totalNgn)+')'+(r.discount?' after the '+Math.round(r.discountPct*100)+'% long-stay discount':'')+', plus a refundable deposit of '+fmt(r.deposit)+' ('+fmtN(r.depositNgn)+').';}
+    if(r&&r.ok){t+='\nCheck-in: '+dstr(ci.value)+' (from 2pm)\nCheck-out: '+dstr(co.value)+' (by 11am)\nNights: '+r.nights+'\nGuests: '+gu.value+'\nPrice shown on the website: '+fmt(r.total)+' ('+fmtN(r.totalNgn)+')'+(r.discount?' after the '+Math.round(r.discountPct*100)+'% long-stay discount':'')+', plus a caution deposit of '+fmt(r.deposit)+' ('+fmtN(r.depositNgn)+').';}
     else if(ci.value&&co.value){t+='\nDates: '+ci.value+' to '+co.value+'\nGuests: '+gu.value;}
     else{t+='\nGuests: '+gu.value+'\nMy dates are: ';}
     if(agent)t+='\nAgent code: '+agent; if(src)t+='\nFound you via: '+src;
@@ -184,7 +184,7 @@ $$('[data-widget]').forEach(function(w){
         r.lines.forEach(function(l){h+='<tr><td>'+l.label+', '+fmt(l.gbp)+' × '+l.count+'</td><td>'+fmt(l.gbp*l.count)+'</td></tr>'});
         if(r.discount)h+='<tr class="disc"><td>'+r.discountLabel+(r.lines.some(function(l){return l.label.indexOf('24 Dec')>-1})?' (not on 24 Dec to 2 Jan nights)':'')+'</td><td>−'+fmt(r.discount)+'</td></tr>';
         h+='<tr class="tot"><td>Total</td><td>'+fmt(r.total)+'<small>'+fmtN(r.totalNgn)+'</small></td></tr>';
-        h+='<tr class="dep"><td>Refundable caution deposit, paid separately</td><td>'+fmt(r.deposit)+'<br>'+fmtN(r.depositNgn)+'</td></tr></tbody></table>';
+        h+='<tr class="dep"><td>Caution deposit, paid separately</td><td>'+fmt(r.deposit)+'<br>'+fmtN(r.depositNgn)+'</td></tr></tbody></table>';
         if(!shown){shown=true;track('quote_shown',{stay:k,nights:r.nights,total:r.total});}
       } }
     q.innerHTML=h; req.href=waUrl(text(r)); LAST={stay:s.name,k:k,ci:ci.value,co:co.value,gu:gu.value,r:r};
