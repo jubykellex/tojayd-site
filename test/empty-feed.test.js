@@ -14,21 +14,29 @@ const cal = (...ev) => ['BEGIN:VCALENDAR', 'VERSION:2.0'].concat(...ev.map(([s, 
 const compact = s => s.replace(/-/g, '');
 const EMPTY = cal();
 const body = (a = 30, b = 33) => ({ stay: 'entire', checkIn: plus(a), checkOut: plus(b), guests: 2, name: 'Test Guest', email: 'g@example.com', phone: '08000000000', agree: true });
-let state, realNow, feeds, errors, realErr;
+let state, realNow, RealDate, feeds, errors, realErr;
+const NOON_UTC = Date.parse('2026-06-15T12:00:00Z');
+function freezeClock(ms) {
+  Date.now = () => ms;
+  global.Date = class extends RealDate {
+    constructor(...args) { if (args.length) super(...args); else super(ms); }
+    static now() { return ms; }
+  };
+}
 // Every fake fetch records into its own calls object; keep them all so emails sent before a later() are still counted.
 let allCalls = [];
 function install(feedMap) { global.fetch = fakeFetch({ feeds: feedMap, verify: { status: 'success', currency: 'NGN', amount: 525000 * 100 } }); allCalls.push(global.fetch.calls); }
 function use(map) { feeds = Object.assign({}, map); install(feeds); }
 // Read the feeds again: the five-minute reuse window must pass first.
 let offset = 0;
-function later(feedMap) { offset += 6 * 60e3; const t = realNow() + offset; Date.now = () => t; install(feedMap); }
+function later(feedMap) { offset += 6 * 60e3; freezeClock(NOON_UTC + offset); install(feedMap); }
 beforeEach(() => {
-  realNow = Date.now; offset = 0; allCalls = []; realErr = console.error; errors = []; console.error = (...a) => errors.push(a.join(' '));
+  realNow = Date.now; RealDate = Date; freezeClock(NOON_UTC); offset = 0; allCalls = []; realErr = console.error; errors = []; console.error = (...a) => errors.push(a.join(' '));
   process.env.PAYSTACK_SECRET_KEY = 'sk_test_x'; process.env.RESEND_API_KEY = 're_test'; process.env.NOTIFY_TO = 'owner@example.com';
   delete process.env.VERCEL_ENV; delete process.env.TEST_PRICE_OVERRIDE; delete process.env.FEED_MAX_AGE_MINUTES;
   process.env.ICAL_FEEDS = A; state = { bookings: [] }; B._resetFeeds();
 });
-afterEach(() => { Date.now = realNow; console.error = realErr; delete global.fetch; delete process.env.ICAL_FEEDS; B._resetFeeds(); });
+afterEach(() => { Date.now = realNow; global.Date = RealDate; console.error = realErr; delete global.fetch; delete process.env.ICAL_FEEDS; B._resetFeeds(); });
 const alerts = () => [].concat(...allCalls.map(c => c.emails)).filter(e => e.to === 'owner@example.com' && /calendar/i.test(e.subject));
 const suspectMsg = r => { assert.equal(r.status, 503); assert.equal(r.error, 'availability_unconfirmed'); };
 
