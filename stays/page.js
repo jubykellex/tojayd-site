@@ -4,12 +4,9 @@
   var stay = document.body && document.body.getAttribute('data-stay');
   if (!stay) return;
   function apply() {
-    var radio = document.querySelector('[data-visualiser] input[name="viz-stay"][value="' + stay + '"]');
-    if (!radio) return;
-    if (!radio.checked) {
-      radio.checked = true;
-      radio.dispatchEvent(new Event('change', { bubbles: true }));
-    }
+    var tab = document.querySelector('[data-visualiser] [role="tab"][data-stay="' + stay + '"]');
+    if (!tab) return;
+    if (tab.getAttribute('aria-selected') !== 'true') tab.click();
   }
   function boot() {
     apply();
