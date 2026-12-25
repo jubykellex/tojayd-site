@@ -19,8 +19,27 @@
     if (!iso) return '';
     return new Date(String(iso).slice(0, 10) + 'T00:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
   }
-  function empty(title, detail) {
-    return '<div class="chart-empty"><svg class="ico" width="16" height="16" aria-hidden="true"><use href="#i-layout-dashboard"/></svg><p>' + esc(title) + '</p><p class="small">' + esc(detail) + '</p></div>';
+  function empty(title, detail, action) {
+    var btn = action ? '<p><button class="btn" type="button" data-empty-tab="' + esc(action.tab) + '"' + (action.lead ? ' data-empty-lead="1"' : '') + '>' + esc(action.label) + '</button></p>' : '';
+    return '<div class="chart-empty empty-card"><svg class="ico" width="16" height="16" aria-hidden="true"><use href="#i-layout-dashboard"/></svg><h3 class="ops-heading">' + esc(title) + '</h3><p class="small">' + esc(detail) + '</p>' + btn + '</div>';
+  }
+  function sparkline(values, w, h) {
+    values = values || [];
+    w = w || 120; h = h || 28;
+    if (!values.length) return '';
+    var max = Math.max.apply(null, values.concat([1]));
+    var step = values.length > 1 ? (w - 4) / (values.length - 1) : 0;
+    var pts = values.map(function (v, i) {
+      var x = 2 + i * step;
+      var y = h - 3 - ((Number(v) || 0) / max) * (h - 6);
+      return x.toFixed(1) + ',' + y.toFixed(1);
+    }).join(' ');
+    return '<svg class="spark" viewBox="0 0 ' + w + ' ' + h + '" width="' + w + '" height="' + h + '" aria-hidden="true"><polyline fill="none" stroke="' + GOLD + '" stroke-width="1.5" points="' + pts + '"></polyline></svg>';
+  }
+  function deltaBadge(delta) {
+    if (!delta) return '';
+    var dir = delta.direction || 'flat';
+    return '<span class="kpi-delta ' + esc(dir) + '">' + esc(delta.label || '0%') + '</span>';
   }
   function figures(headers, rows) {
     return '<details class="chart-figures"><summary>Show figures</summary><div class="table-wrap"><table><thead><tr>' +
@@ -91,7 +110,7 @@
     monthly = monthly || [];
     var has = monthly.some(function (m) { return m.revenueNgn || m.paidCount; });
     if (!has) {
-      host.innerHTML = '<article class="chart-card"><h3>Monthly revenue and paid bookings</h3>' + empty('No paid stays in the last 12 months', 'Paid test booking 4 is left out of these figures.') + '</article>';
+      host.innerHTML = '<article class="chart-card"><h3 class="ops-heading">Monthly revenue and paid bookings</h3>' + empty('No paid stays in the last 12 months', 'Paid test booking 4 is left out of these figures.', { tab: 'prices', label: 'Open Pricing Simulator' }) + '</article>';
       return;
     }
     var w = 640, h = 240, padL = 44, padR = 28, padT = 16, padB = 36;
@@ -136,7 +155,7 @@
     var lost = funnel.filter(function (s) { return s.stage === 'lost'; })[0] || { count: 0, valueNgn: 0, label: 'Lost' };
     var has = funnel.some(function (s) { return s.count; });
     if (!has) {
-      host.innerHTML = '<article class="chart-card"><h3>Pipeline funnel</h3>' + empty('No pipeline records yet', 'Leads and enquiries will appear here once they are on the board.') + '</article>';
+      host.innerHTML = '<article class="chart-card"><h3 class="ops-heading">Pipeline funnel</h3>' + empty('No pipeline records yet', 'Leads and enquiries will appear here once they are on the board.', { tab: 'pipeline', label: 'Add first lead', lead: true }) + '</article>';
       return;
     }
     var max = Math.max.apply(null, funnel.map(function (s) { return s.count || 0; }).concat([1]));
@@ -174,7 +193,7 @@
   function renderOccupancy(host, occupancy, today) {
     occupancy = occupancy || [];
     if (occupancy.length !== 30) {
-      host.innerHTML = '<article class="chart-card"><h3>Next 30 nights</h3>' + empty('Occupancy is not available yet', 'The next 30 nights will show here once bookings can be read.') + '</article>';
+      host.innerHTML = '<article class="chart-card"><h3 class="ops-heading">Next 30 nights</h3>' + empty('Occupancy is not available yet', 'The next 30 nights will show here once bookings can be read.', { tab: 'web', label: 'Open website bookings' }) + '</article>';
       return;
     }
     var cells = occupancy.map(function (c, i) {
@@ -227,7 +246,7 @@
     ];
     var has = channelParts.concat(stayParts).some(function (p) { return p.count || p.value; });
     if (!has) {
-      host.innerHTML = '<article class="chart-card"><h3>Channel and stay share</h3>' + empty('No paid mix yet', 'Paid stays will fill these stacked bars. Paid test booking 4 is left out.') + '</article>';
+      host.innerHTML = '<article class="chart-card"><h3 class="ops-heading">Channel and stay share</h3>' + empty('No paid mix yet', 'Paid stays will fill these stacked bars. Paid test booking 4 is left out.', { tab: 'prices', label: 'Open Pricing Simulator' }) + '</article>';
       return;
     }
     host.innerHTML = '<article class="chart-card"><h3>Channel and stay share</h3>' +
@@ -251,6 +270,7 @@
 
   return {
     naira: naira, renderOverview: renderOverview, renderRevenue: renderRevenue,
-    renderFunnel: renderFunnel, renderOccupancy: renderOccupancy, renderMix: renderMix
+    renderFunnel: renderFunnel, renderOccupancy: renderOccupancy, renderMix: renderMix,
+    sparkline: sparkline, deltaBadge: deltaBadge
   };
 });

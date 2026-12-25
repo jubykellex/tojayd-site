@@ -191,11 +191,56 @@
       return ds(i.check_in) === cin && ds(i.check_out) === cout && cin;
     })[0] || null;
   }
+  function truthyFlag(v) {
+    return v === true || v === 'true' || v === 't' || v === 1 || v === '1';
+  }
+  function inviteDetails(invite) {
+    if (!invite) return {};
+    if (invite.details && typeof invite.details === 'object') return invite.details;
+    return {};
+  }
+  function idOnWhatsApp(invite) {
+    if (!invite) return false;
+    var d = inviteDetails(invite);
+    return truthyFlag(invite.idOnWhatsApp) || truthyFlag(invite.id_on_whatsapp) || truthyFlag(d.idOnWhatsApp);
+  }
+  function idWhatsAppVerified(invite, booking, ctx) {
+    ctx = ctx || {};
+    var map = ctx.idWhatsApp || {};
+    var bid = booking && (booking.id || booking.booking_id);
+    if (bid != null && (map[bid] || map[String(bid)])) return true;
+    if (!invite) return false;
+    var d = inviteDetails(invite);
+    return truthyFlag(invite.idWhatsAppVerified) || truthyFlag(invite.id_whatsapp_verified) || truthyFlag(d.idWhatsAppVerified);
+  }
+  function idWhatsAppNote(invite, booking, ctx) {
+    ctx = ctx || {};
+    var notes = ctx.idWhatsAppNotes || {};
+    var bid = booking && (booking.id || booking.booking_id);
+    if (bid != null && notes[bid]) return String(notes[bid]);
+    if (bid != null && notes[String(bid)]) return String(notes[String(bid)]);
+    if (!invite) return '';
+    var d = inviteDetails(invite);
+    return String(invite.idWhatsAppNote || invite.id_whatsapp_note || d.idWhatsAppNote || '');
+  }
+  function ownerSignedAt(invite, booking, ctx) {
+    ctx = ctx || {};
+    var map = ctx.ownerSignoff || {};
+    var bid = booking && (booking.id || booking.booking_id);
+    if (bid != null && (map[bid] || map[String(bid)])) return map[bid] || map[String(bid)];
+    if (!invite) return '';
+    return invite.owner_signed_at || invite.ownerSignedAt || '';
+  }
   function idUploaded(invite) {
     if (!invite) return false;
     if (invite.ids_deleted_at) return false;
     if (Number(invite.files) > 0) return true;
+    if (idWhatsAppVerified(invite)) return true;
     return invite.status === 'submitted' || invite.status === 'verified';
+  }
+  function idReadyFor(invite, booking, ctx) {
+    if (idWhatsAppVerified(invite, booking, ctx)) return true;
+    return idUploaded(invite);
   }
 
   function turnoverOpen(stay) {
@@ -232,9 +277,11 @@
     ctx = ctx || {};
     var invite = matchInvite(booking, ctx.invites);
     var paid = isPaid(booking);
-    var id = idUploaded(invite);
+    var id = idReadyFor(invite, booking, ctx);
     var clean = turnoverClear(booking, ctx.turnover);
     var sent = checkinSent(booking, ctx.checkinSent);
+    var waVerified = idWhatsAppVerified(invite, booking, ctx);
+    var signedAt = ownerSignedAt(invite, booking, ctx);
     var segments = [
       { key: 'paid', label: 'Paid', ready: paid },
       { key: 'id', label: 'ID Uploaded', ready: id },
@@ -256,6 +303,14 @@
       amount: num(booking.amount),
       status: booking.status || '',
       inviteId: invite ? invite.id : null,
+      inviteStatus: invite ? invite.status || '' : '',
+      token: invite ? (invite.token || '') : '',
+      idOnWhatsApp: idOnWhatsApp(invite),
+      idWhatsAppVerified: waVerified,
+      idWhatsAppNote: idWhatsAppNote(invite, booking, ctx),
+      ownerSigned: !!signedAt,
+      ownerSignedAt: signedAt || '',
+      ownerSignedName: invite ? (invite.owner_signed_name || invite.ownerSignedName || '') : '',
       segments: segments,
       readyCount: readyCount,
       scoreLabel: readyCount + ' of 4 ready',
@@ -315,7 +370,7 @@
     }
     if (view === 'missing_id') {
       if (isTestBooking(booking) || !isPaid(booking)) return false;
-      return !idUploaded(matchInvite(booking, ctx.invites));
+      return !idReadyFor(matchInvite(booking, ctx.invites), booking, ctx);
     }
     if (view === 'paid') return isPaid(booking);
     if (view === 'pending') return isPending(booking);
@@ -389,6 +444,10 @@
     scoreLead: scoreLead,
     matchInvite: matchInvite,
     idUploaded: idUploaded,
+    idOnWhatsApp: idOnWhatsApp,
+    idWhatsAppVerified: idWhatsAppVerified,
+    idReadyFor: idReadyFor,
+    ownerSignedAt: ownerSignedAt,
     turnoverClear: turnoverClear,
     checkinSent: checkinSent,
     arrivalReadiness: arrivalReadiness,

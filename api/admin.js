@@ -197,6 +197,24 @@ async function computeOverview(q) {
     turnoverIssues = stays.filter(s => s.count_diffs.length || s.regressed_items.length || (s.before && s.before.notes) || (s.after && s.after.notes) || (s.before && s.before.has_photo) || (s.after && s.after.has_photo) || (s.after && !s.before) || (s.before && !s.after && ds(s.before.check_out_date) && ds(s.before.check_out_date) < today));
   } catch (e) { turnoverIssues = []; }
 
+  const months = last12Months(today);
+  const monthlyMap = {};
+  months.forEach(ym => { monthlyMap[ym] = { month: ym, revenueNgn: 0, paidCount: 0 }; });
+  bookings.forEach(b => {
+    if (!isPaid(b) || isTestBooking(b)) return;
+    const paidDay = ds(b.paid_at) || ds(b.created_at) || ds(b.check_in);
+    const ym = paidDay.slice(0, 7);
+    if (!monthlyMap[ym]) return;
+    monthlyMap[ym].revenueNgn += naira(b.amount);
+    monthlyMap[ym].paidCount += 1;
+  });
+  const monthly = months.map(ym => monthlyMap[ym]);
+  const thisYm = today.slice(0, 7);
+  const prevDate = new Date(Date.UTC(Number(thisYm.slice(0, 4)), Number(thisYm.slice(5, 7)) - 2, 1));
+  const prevYm = prevDate.toISOString().slice(0, 7);
+  const thisMonth = monthlyMap[thisYm] || { revenueNgn: 0, paidCount: 0 };
+  const prevMonth = monthlyMap[prevYm] || { revenueNgn: 0, paidCount: 0 };
+
   const queue = [];
   (draftRows || []).slice(0, 8).forEach(d => {
     queue.push({ type: 'draft', title: 'Review a follow-up draft', detail: (d.template_key || 'Draft') + (d.due_on ? ', due ' + d.due_on : '') + '. Copy it yourself; nothing is sent from here.', tab: 'followups', id: d.draft_id });
@@ -226,7 +244,34 @@ async function computeOverview(q) {
       openTurnoverIssues: turnoverIssues.length
     },
     mix, upcoming, queue,
+    monthly,
+    sparks: {
+      revenue: monthly.map(m => m.revenueNgn),
+      paidBookings: monthly.map(m => m.paidCount),
+      pipeline: monthly.map(() => openCards.length),
+      drafts: monthly.map(() => (draftRows || []).length),
+      checkins: monthly.map(() => upcoming.length),
+      turnover: monthly.map(() => turnoverIssues.length)
+    },
+    deltas: {
+      revenueMtd: monthDelta(thisMonth.revenueNgn, prevMonth.revenueNgn),
+      paidBookings: monthDelta(thisMonth.paidCount, prevMonth.paidCount)
+    },
     excludedTestBookingId: TEST_BOOKING_ID
+  };
+}
+
+function monthDelta(current, previous) {
+  const curr = naira(current), prev = naira(previous);
+  if (!prev && !curr) return { pct: 0, label: '0%', direction: 'flat', previous: 0, current: 0 };
+  if (!prev && curr) return { pct: null, label: 'New', direction: 'up', previous: 0, current: curr };
+  const pct = Math.round(((curr - prev) / prev) * 100);
+  return {
+    pct,
+    label: (pct > 0 ? '+' : '') + pct + '%',
+    direction: pct > 0 ? 'up' : (pct < 0 ? 'down' : 'flat'),
+    previous: prev,
+    current: curr
   };
 }
 
@@ -491,17 +536,27 @@ async function computeReadiness(q) {
   try { turnover = require('./_lib/turnover').groupAndDiffChecks(turnRows); }
   catch (e) { turnover = []; }
   const checkinSent = await O.listCheckinSent(q);
-  const arrivals = Ready.upcomingArrivals(bookings, { today, invites, turnover, checkinSent });
+  const idWhatsApp = await O.listIdWhatsApp(q);
+  const idWhatsAppNotes = await O.listOpsMap(q, 'ops_id_whatsapp_notes');
+  const ownerSignoff = await O.listOwnerSignoff(q);
+  const arrivals = Ready.upcomingArrivals(bookings, { today, invites, turnover, checkinSent, idWhatsApp, idWhatsAppNotes, ownerSignoff });
   return {
     generatedAt: new Date().toISOString(),
     today,
     arrivals,
     invites: invites.map(i => ({
-      id: i.id, booking_id: i.booking_id || null, check_in: i.check_in, check_out: i.check_out,
+      id: i.id, booking_id: i.booking_id || null, token: i.token || '', check_in: i.check_in, check_out: i.check_out,
       status: i.status, email: i.email || '', files: i.files || 0, ids_deleted_at: i.ids_deleted_at || null,
-      guest_name: i.guest_name || i.guest_name_hint || ''
+      guest_name: i.guest_name || i.guest_name_hint || '',
+      idOnWhatsApp: !!(i.id_on_whatsapp || i.idOnWhatsApp),
+      idWhatsAppVerified: !!(i.id_whatsapp_verified || i.idWhatsAppVerified),
+      idWhatsAppNote: i.id_whatsapp_note || i.idWhatsAppNote || '',
+      owner_signed_at: i.owner_signed_at || null,
+      owner_signed_name: i.owner_signed_name || ''
     })),
     checkinSent,
+    idWhatsApp,
+    ownerSignoff,
     excludedTestBookingId: TEST_BOOKING_ID,
     draftOnly: true
   };
@@ -543,7 +598,10 @@ async function enquiryDetail(q, id) {
     receivedAt: e.received_at
   };
   enquiry.score = Ready.scoreLead(enquiry);
-  return { enquiry, drafts };
+  const events = await require('./_lib/ops').enquiryEvents(q, id);
+  const overrides = await require('./_lib/ops').listPriorityOverrides(q);
+  if (overrides['enquiry:' + id]) enquiry.priorityOverride = overrides['enquiry:' + id];
+  return { enquiry, drafts, events };
 }
 
 async function moveEnquiry(q, id, stage, who) {
@@ -608,6 +666,27 @@ const handler = S.handler(async (req, res, q) => {
       if (!detail) return S.fail(res, 404, 'not_found');
       return S.send(res, 200, detail);
     }
+    if (action === 'activity') {
+      const O = require('./_lib/ops');
+      const kind = String(qs.get('kind') || '');
+      if (kind === 'booking') {
+        const detail = await O.bookingActivity(q, id);
+        if (!detail) return S.fail(res, 404, 'not_found');
+        return S.send(res, 200, detail);
+      }
+      if (kind === 'enquiry') {
+        const detail = await enquiryDetail(q, id);
+        if (!detail) return S.fail(res, 404, 'not_found');
+        return S.send(res, 200, detail);
+      }
+      if (kind === 'lead') {
+        if (!(await O.crmReady(q))) return S.fail(res, 503, 'crm_not_ready');
+        const detail = await O.leadDetail(q, id);
+        if (!detail) return S.fail(res, 404, 'not_found');
+        return S.send(res, 200, detail);
+      }
+      return S.fail(res, 400, 'bad_kind');
+    }
     if (action === 'turnover') {
       const rows = await q(`SELECT id,stay_key,guest_name,stay_dates,check_in_date::text AS check_in_date,check_out_date::text AS check_out_date,rooms_booked,check_type,checked_by,checklist,counts,notes,video_sent,photo_mime,photo_name,photo_size,created_at,(photo_data_b64 IS NOT NULL) AS has_photo FROM turnover_checks ORDER BY created_at DESC LIMIT 500`);
       return S.send(res,200,{stays:require('./_lib/turnover').groupAndDiffChecks(rows),total:rows.length});
@@ -658,6 +737,8 @@ const handler = S.handler(async (req, res, q) => {
       if (!(await O.crmReady(q))) return S.fail(res, 503, 'crm_not_ready');
       const detail = await O.leadDetail(q, id);
       if (!detail) return S.fail(res, 404, 'not_found');
+      const overrides = await O.listPriorityOverrides(q);
+      if (overrides['lead:' + id]) detail.priorityOverride = overrides['lead:' + id];
       return S.send(res, 200, detail);
     }
     if (action === 'bookings') {
@@ -705,6 +786,37 @@ const handler = S.handler(async (req, res, q) => {
   }
   if (b.action === 'checkin_sent') {
     const r = await markCheckinSent(q, id, b.sent !== false && b.sent !== 'false' && b.sent !== 0);
+    if (r.error) return S.fail(res, r.status, r.error);
+    return S.send(res, 200, r.body);
+  }
+  if (b.action === 'id_whatsapp_verify') {
+    const O = require('./_lib/ops');
+    const r = await O.markIdWhatsApp(q, b);
+    if (r.error) return S.fail(res, r.status, r.error);
+    return S.send(res, 200, r.body);
+  }
+  if (b.action === 'owner_signoff') {
+    const O = require('./_lib/ops');
+    const r = await O.markOwnerSignoff(q, b, O.actor(req));
+    if (r.error) return S.fail(res, r.status, r.error);
+    return S.send(res, 200, r.body);
+  }
+  if (b.action === 'record_patch') {
+    const O = require('./_lib/ops');
+    const kind = S.str(b.kind, 20);
+    if (b.stage) {
+      if (kind === 'enquiry') {
+        const moved = await moveEnquiry(q, id, S.str(b.stage, 30), O.actor(req));
+        if (moved.error) return S.fail(res, moved.status, moved.error);
+      } else if (kind === 'lead') {
+        if (!(await O.crmReady(q))) return S.fail(res, 503, 'crm_not_ready');
+        const mapped = { new: 'new', contacted: 'sent', quoted: 'qualified', booked: 'qualified', lost: 'bounced' };
+        const stage = mapped[S.str(b.stage, 30)] || S.str(b.stage, 30);
+        const moved = await O.moveLead(q, id, stage, O.actor(req));
+        if (moved.error) return S.fail(res, moved.status, moved.error);
+      }
+    }
+    const r = kind === 'lead' ? await O.patchLead(q, id, b, O.actor(req)) : await O.patchEnquiry(q, id, b, O.actor(req));
     if (r.error) return S.fail(res, r.status, r.error);
     return S.send(res, 200, r.body);
   }
@@ -805,6 +917,9 @@ handler.computeAccounts = computeAccounts;
 handler.monthlyOwnerReport = Exec.monthlyOwnerReport;
 handler.rollupAccounts = Exec.rollupAccounts;
 handler.markCheckinSent = markCheckinSent;
+handler.monthDelta = monthDelta;
+handler.markIdWhatsApp = require('./_lib/ops').markIdWhatsApp;
+handler.markOwnerSignoff = require('./_lib/ops').markOwnerSignoff;
 handler.listPipeline = listPipeline;
 handler.quoteMessage = quoteMessage;
 handler.enquiryStage = enquiryStage;

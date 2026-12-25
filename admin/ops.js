@@ -7,8 +7,10 @@ var KEY='tojayd_admin';
 var P=window.TojaydPipeline||{};
 var Ready=window.TojaydReadiness||{};
 var Exec=window.TojaydExecutive||{};
+var Flows=window.TojaydFlows||{};
+var Dates=window.TojaydDates||{};
 var STAGES=P.STAGES||[['new','New'],['contacted','Contacted'],['quoted','Quoted'],['booked','Booked'],['lost','Lost']];
-var cache={leads:[],enquiries:[],drafts:[],blocks:[],commissions:[],inbox:[],cards:[],rules:[],postStay:[],bookings:[],invites:[],readiness:[],checkinSent:{},accounts:[]};
+var cache={leads:[],enquiries:[],drafts:[],blocks:[],commissions:[],inbox:[],cards:[],rules:[],postStay:[],bookings:[],invites:[],readiness:[],checkinSent:{},idWhatsApp:{},ownerSignoff:{},accounts:[]};
 var pipeState={q:'',source:'all',view:'kanban',saved:'all'};
 var accountState={q:'',sort:'spend'};
 var ownerReport=null;
@@ -68,6 +70,7 @@ function loadOverview(){
 function loadReadiness(){
   return api('GET','?action=readiness').then(function(j){
     cache.readiness=j.arrivals||[]; cache.checkinSent=j.checkinSent||{};
+    cache.idWhatsApp=j.idWhatsApp||{}; cache.ownerSignoff=j.ownerSignoff||{};
     if(j.invites && j.invites.length) cache.invites=j.invites;
     try{
       var local=JSON.parse(sessionStorage.getItem('tojayd_checkin_sent')||'{}');
@@ -83,12 +86,14 @@ function loadReadiness(){
       }
       return a;
     });
-    renderReadiness(); applyWebView(); renderViewPills();
+    renderReadiness(); applyWebView(); renderViewPills(); renderFilterCount();
   }, function(){ cache.readiness=[]; renderReadiness(); });
 }
 function scoreOf(card){
   if(card && card.score && card.score.priority) return card.score;
-  return Ready.scoreLead?Ready.scoreLead(card||{}):{priority:'Standard',explanation:'',sla:{overdue:false,label:''},valueNgn:0};
+  var scored=Ready.scoreLead?Ready.scoreLead(card||{}):{priority:'Standard',explanation:'',sla:{overdue:false,label:''},valueNgn:0};
+  if(card && card.priorityOverride) scored=Object.assign({}, scored, {priority: card.priorityOverride});
+  return scored;
 }
 function scoreHtml(card){
   var s=scoreOf(card);
@@ -115,7 +120,7 @@ function renderViewPills(){
 function setPipeView(view){
   pipeState.saved=view||'all';
   try{ sessionStorage.setItem('tojayd_pipe_view', pipeState.saved); }catch(e){}
-  renderViewPills(); renderPipe();
+  renderViewPills(); renderPipe(); renderFilterCount();
 }
 function setWebView(view){
   webView=view||'all';
@@ -145,35 +150,46 @@ function renderReadiness(){
     var labels=(a.segments||[]).map(function(s){ return '<span class="'+(s.ready?'on':'')+'">'+esc(s.label)+'</span>'; }).join('');
     return '<article class="ready-card" data-ready-id="'+a.id+'"><h3>'+esc(a.guest)+'</h3>'+
       '<p class="ready-meta">'+esc(a.stayName||a.stay||'')+' · '+day(a.checkIn)+' to '+day(a.checkOut)+'</p>'+
-      '<p><span class="ready-pill">'+esc(a.scoreLabel||'')+'</span> <span class="pill">'+esc(a.pill||'')+'</span></p>'+
+      '<p><span class="ready-pill">'+esc(a.scoreLabel||'')+'</span> <span class="pill">'+esc(a.pill||'')+'</span>'+
+      (a.ownerSigned?' <span class="pill verified">Owner signed</span>':'')+'</p>'+
       '<div class="ready-bar" aria-hidden="true">'+segs+'</div><div class="ready-segs">'+labels+'</div>'+
+      (a.idWhatsAppNote?'<p class="small">'+esc(a.idWhatsAppNote)+'</p>':'')+
+      '<label class="fld"><span>Verification note (optional)</span><input class="id-note" data-id-note="'+a.id+'" maxlength="200" placeholder="Passport checked via WhatsApp" value="'+esc(a.idWhatsAppNote||'')+'"></label>'+
       '<div class="acts">'+
       '<button class="btn" type="button" data-open-ready="'+a.id+'">Open '+ico('chevron-right')+'</button>'+
       '<button class="btn line" type="button" data-copy-ready="'+a.id+'">'+ico('copy')+' Copy check-in reminder</button>'+
       '<button class="btn line" type="button" data-toggle-checkin="'+a.id+'" data-sent="'+(a.checkinSent?'1':'0')+'">'+(a.checkinSent?'Mark check-in not sent':'Mark check-in sent')+'</button>'+
+      '<button class="btn line" type="button" data-toggle-id-wa="'+a.id+'" data-invite="'+(a.inviteId||'')+'" data-verified="'+(a.idWhatsAppVerified?'1':'0')+'">'+(a.idWhatsAppVerified?'Clear WhatsApp ID check':'Mark ID verified on WhatsApp')+'</button>'+
+      '<button class="btn line" type="button" data-owner-signoff="'+a.id+'" data-invite="'+(a.inviteId||'')+'" data-signed="'+(a.ownerSigned?'1':'0')+'">'+(a.ownerSigned?'Clear owner sign-off':'Owner sign-off')+'</button>'+
       '</div><p class="small">Draft only. Nothing is sent from this page.</p></article>';
-  }).join(''):'<article class="ready-card"><h3>No upcoming arrivals</h3><p class="small">Paid and confirmed stays in the next 30 days will show here. Paid test booking 4 is left out.</p></article>';
+  }).join(''):'<article class="empty-card ready-card"><h3>No upcoming arrivals</h3><p class="small">Paid and confirmed stays in the next 30 days will show here. Paid test booking 4 is left out.</p><button class="btn" type="button" data-jump-tab="web">Open website bookings</button></article>';
   boards.forEach(function(host){ host.innerHTML=html; });
 }
 function renderOverview(){
   if(!overview) return;
   var k=overview.kpis||{}, host=$('[data-kpis]');
   if(host){
+    var sparks=overview.sparks||{};
+    var deltas=overview.deltas||{};
     host.innerHTML=[
-      ['Confirmed revenue this month', naira(k.revenueMtdNgn), 'All time '+naira(k.revenueAllNgn), 'tag'],
-      ['Paid bookings', String(k.paidBookings||0), 'Confirmed stays on the books', 'calendar'],
-      ['Active pipeline', String(k.pipelineCount||0), 'Estimated '+naira(k.pipelineValueNgn), 'columns-3'],
-      ['Follow-up drafts', String(k.pendingDrafts||0), 'Waiting for you to copy', 'list-checks'],
-      ['Check-ins, next 14 days', String(k.upcomingCheckins||0), 'Arrivals still ahead', 'clipboard-check'],
-      ['Open turnover issues', String(k.openTurnoverIssues||0), 'Flags that still need a look', 'clipboard-list']
-    ].map(function(x){ return '<article class="kpi"><p class="lab">'+ico(x[3])+esc(x[0])+'</p><p class="val">'+esc(x[1])+'</p><p class="sub">'+esc(x[2])+'</p></article>'; }).join('');
+      ['Confirmed revenue this month', naira(k.revenueMtdNgn), 'All time '+naira(k.revenueAllNgn), 'tag', sparks.revenue, deltas.revenueMtd],
+      ['Paid bookings', String(k.paidBookings||0), 'Confirmed stays on the books', 'calendar', sparks.paidBookings, deltas.paidBookings],
+      ['Active pipeline', String(k.pipelineCount||0), 'Estimated '+naira(k.pipelineValueNgn), 'columns-3', sparks.pipeline, null],
+      ['Follow-up drafts', String(k.pendingDrafts||0), 'Waiting for you to copy', 'list-checks', sparks.drafts, null],
+      ['Check-ins, next 14 days', String(k.upcomingCheckins||0), 'Arrivals still ahead', 'clipboard-check', sparks.checkins, null],
+      ['Open turnover issues', String(k.openTurnoverIssues||0), 'Flags that still need a look', 'clipboard-list', sparks.turnover, null]
+    ].map(function(x){
+      var spark=Charts.sparkline?Charts.sparkline(x[4]||[]):'';
+      var delta=Charts.deltaBadge?Charts.deltaBadge(x[5]):'';
+      return '<article class="kpi"><p class="lab">'+ico(x[3])+esc(x[0])+'</p><p class="val">'+esc(x[1])+'</p><p class="sub">'+esc(x[2])+'</p>'+spark+delta+'</article>';
+    }).join('');
   }
   var qh=$('[data-queue]');
   if(qh){
     var items=overview.queue||[];
     qh.innerHTML=items.length?items.map(function(it){
       return '<article class="queue-card"><h3>'+esc(it.title)+'</h3><p class="small">'+esc(it.detail)+'</p><button class="btn" type="button" data-jump-tab="'+esc(it.tab)+'" data-jump-id="'+esc(it.id||'')+'">Open '+ico('chevron-right')+'</button></article>';
-    }).join(''):'<article class="queue-card"><h3>Nothing waiting</h3><p class="small">No drafts, unverified IDs, arrival packs or turnover flags need you just now.</p></article>';
+    }).join(''):'<article class="empty-card queue-card"><h3>Nothing waiting</h3><p class="small">No drafts, unverified IDs, arrival packs or turnover flags need you just now.</p><button class="btn" type="button" data-jump-tab="pipeline" data-empty-lead="1">Add first lead</button></article>';
   }
 }
 $('[data-queue]')&&$('[data-queue]').addEventListener('click',function(e){
@@ -238,7 +254,7 @@ $('[data-rules]')&&$('[data-rules]').addEventListener('click',function(e){
 });
 $('[data-rule-form]')&&$('[data-rule-form]').addEventListener('submit',function(e){
   e.preventDefault(); var f=this, err=$('[data-rule-err]'); err.hidden=true;
-  api('POST','',{action:'pricing_rule_save',name:f.elements.name.value,stayOption:f.elements.stayOption.value,startDate:f.elements.startDate.value,endDate:f.elements.endDate.value,weekendUpliftPct:f.elements.weekendUpliftPct.value,seasonalAdjustPct:f.elements.seasonalAdjustPct.value,extendedStayDiscountPct:f.elements.extendedStayDiscountPct.value,minNights:f.elements.minNights.value,weekendOnly:f.elements.weekendOnly.checked,active:true})
+  api('POST','',{action:'pricing_rule_save',name:f.elements.name.value,stayOption:f.elements.stayOption.value,startDate:(Dates.ukToIso&&Dates.ukToIso(f.elements.startDate.value))||f.elements.startDate.value,endDate:(Dates.ukToIso&&Dates.ukToIso(f.elements.endDate.value))||f.elements.endDate.value,weekendUpliftPct:f.elements.weekendUpliftPct.value,seasonalAdjustPct:f.elements.seasonalAdjustPct.value,extendedStayDiscountPct:f.elements.extendedStayDiscountPct.value,minNights:f.elements.minNights.value,weekendOnly:f.elements.weekendOnly.checked,active:true})
     .then(function(){ f.reset(); f.elements.minNights.value='2'; toast('Saved'); loadRules(); }, function(ex){ err.hidden=false; err.textContent='Could not save the rule ('+ex+').'; toast('Could not save the rule','err'); });
 });
 function renderSim(sim){
@@ -255,7 +271,7 @@ function renderSim(sim){
 }
 $('[data-sim-form]')&&$('[data-sim-form]').addEventListener('submit',function(e){
   e.preventDefault(); var f=this, err=$('[data-sim-err]'); err.hidden=true;
-  var opts={stay:f.elements.stay.value,checkIn:f.elements.checkIn.value,checkOut:f.elements.checkOut.value,weekendUpliftPct:f.elements.weekendUpliftPct.value,seasonalAdjustPct:f.elements.seasonalAdjustPct.value,extendedStayDiscountPct:f.elements.extendedStayDiscountPct.value,rules:f.elements.applyRules.checked?cache.rules:[]};
+  var opts={stay:f.elements.stay.value,checkIn:(Dates.ukToIso&&Dates.ukToIso(f.elements.checkIn.value))||f.elements.checkIn.value,checkOut:(Dates.ukToIso&&Dates.ukToIso(f.elements.checkOut.value))||f.elements.checkOut.value,weekendUpliftPct:f.elements.weekendUpliftPct.value,seasonalAdjustPct:f.elements.seasonalAdjustPct.value,extendedStayDiscountPct:f.elements.extendedStayDiscountPct.value,rules:f.elements.applyRules.checked?cache.rules:[]};
   var local=Rev.simulateStay?Rev.simulateStay(opts):null;
   if(local&&local.ok) renderSim(local);
   api('POST','',Object.assign({action:'rate_simulate',applyRules:f.elements.applyRules.checked},opts)).then(renderSim,function(ex){
@@ -274,15 +290,48 @@ function renderPostStay(){
   }).join('');
 }
 function showFollowView(){
-  var drafts=$('[data-followups]'), post=$('[data-poststay]');
+  var drafts=$('[data-followups]'), post=$('[data-poststay]'), flows=$('[data-flows]');
   if(drafts) drafts.hidden=followView!=='drafts';
   if(post) post.hidden=followView!=='poststay';
+  if(flows) flows.hidden=followView!=='flows';
   $$('[data-follow]').forEach(function(b){ b.setAttribute('aria-pressed', String(b.getAttribute('data-follow')===followView)); });
+  if(followView==='flows') renderFlows();
+}
+function renderFlows(){
+  var host=$('[data-flow-list]'); if(!host || !Flows.FLOWS) return;
+  var arrival=(cache.readiness||[])[0]||{};
+  var lead=(cache.cards||[])[0]||{};
+  var booking=(cache.bookings||[]).filter(function(b){ return Ready.isTestBooking? !Ready.isTestBooking(b): Number(b.id)!==4; })[0]||{};
+  var invite=Ready.matchInvite?Ready.matchInvite(booking, cache.invites):null;
+  host.innerHTML=Flows.FLOWS.map(function(f){
+    var opts={
+      name: arrival.guest || booking.guest_name || lead.name,
+      guest: arrival.guest || booking.guest_name,
+      stay: arrival.stay || booking.stay_option || lead.stay,
+      checkIn: arrival.checkIn || booking.check_in || lead.checkIn,
+      checkOut: arrival.checkOut || booking.check_out || lead.checkOut,
+      token: (invite && invite.token) || arrival.token || '',
+      origin: location.origin,
+      segments: arrival.segments,
+      idVerified: !!(arrival.segments && arrival.segments.filter(function(s){ return s.key==='id' && s.ready; }).length),
+      sla: lead.score && lead.score.sla
+    };
+    if(f[0]==='lead_ack'){ opts.name=lead.name; opts.stay=lead.stay; opts.checkIn=lead.checkIn; opts.checkOut=lead.checkOut; }
+    var gate=f[0]==='day_before' && Flows.dayBeforeGate?Flows.dayBeforeGate(opts):{held:false,warning:''};
+    return '<article class="flow-card"><h3>'+esc(f[1])+'</h3>'+(gate.held?'<p class="flow-warn">'+esc(gate.warning)+'</p>':'')+
+      '<pre>'+esc(Flows.draftFor(f[0], opts))+'</pre><button class="btn line" type="button" data-copy-flow>'+ico('copy')+' Copy draft</button>'+
+      '<p class="small">Draft only. Nothing is sent from this page.</p></article>';
+  }).join('');
 }
 $('[data-follow-filter]')&&$('[data-follow-filter]').addEventListener('click',function(e){
   var b=e.target.closest('[data-follow]'); if(!b) return;
   followView=b.getAttribute('data-follow'); showFollowView();
   if(followView==='poststay') loadPostStay();
+  if(followView==='flows') renderFlows();
+});
+$('[data-flows]')&&$('[data-flows]').addEventListener('click',function(e){
+  var b=e.target.closest('[data-copy-flow]'); if(!b) return;
+  var pre=b.parentNode.querySelector('pre'); copyText(pre?pre.textContent:'', b);
 });
 $('[data-poststay]')&&$('[data-poststay]').addEventListener('click',function(e){
   var b=e.target.closest('[data-copy-post]'); if(!b) return;
@@ -291,6 +340,18 @@ $('[data-poststay]')&&$('[data-poststay]').addEventListener('click',function(e){
 function visibleCards(){
   var cards=P.filterCards?P.filterCards(cache.cards,{q:pipeState.q,source:pipeState.source}):cache.cards;
   return Ready.filterPipeline?Ready.filterPipeline(cards, pipeState.saved):cards;
+}
+function activeFilterCount(){
+  var n=0;
+  if(pipeState.q) n++;
+  if(pipeState.source && pipeState.source!=='all') n++;
+  if(pipeState.saved && pipeState.saved!=='all') n++;
+  return n;
+}
+function renderFilterCount(){
+  var pill=$('[data-filter-count]'); if(!pill) return;
+  var n=activeFilterCount();
+  pill.hidden=!n; pill.textContent=String(n);
 }
 function cardMeta(c){
   var bits=[P.stayLabel?P.stayLabel(c.stay):c.stay, c.checkIn?day(c.checkIn):'', c.phone||c.email||c.org||''].filter(Boolean);
@@ -443,15 +504,16 @@ function renderPipe(){
     host.hidden=pipeState.view!=='kanban';
     host.innerHTML=STAGES.map(function(s){
       var list=cards.filter(function(c){ return c.stage===s[0]; }).map(function(c){
-        return '<article tabindex="0" draggable="false" data-kind="'+esc(c.kind)+'" data-card="'+c.id+'" data-stage="'+esc(c.stage)+'"><p class="who">'+esc(c.name)+'</p><p class="meta">'+esc(cardMeta(c))+'</p>'+scoreHtml(c)+cardMenu(c)+'</article>';
-      }).join('')||'<p class="small">None</p>';
+        return '<article tabindex="0" draggable="false" data-kind="'+esc(c.kind)+'" data-card="'+c.id+'" data-stage="'+esc(c.stage)+'"><p class="who">'+esc(c.name)+'</p><p class="meta card-date">'+esc(cardMeta(c))+'</p>'+scoreHtml(c)+cardMenu(c)+'</article>';
+      }).join('')||'<div class="empty-card"><h3>None in '+esc(s[1])+'</h3><p class="small">Move a card here, or add a lead.</p><button class="btn line" type="button" data-open-lead-modal>Add first lead</button></div>';
       return '<section data-drop-stage="'+s[0]+'"><h3>'+s[1]+'</h3>'+list+'</section>';
     }).join('');
   }
+  renderFilterCount();
   if(table){
     table.hidden=pipeState.view!=='table';
     table.innerHTML='<table><thead><tr><th>Name</th><th>Stage</th><th>Score</th><th>Source</th><th class="hide-sm">Stay</th><th class="hide-sm">Dates</th><th class="hide-sm"></th></tr></thead><tbody>'+
-      (cards.map(function(c){ return '<tr data-kind="'+esc(c.kind)+'" data-card="'+c.id+'"><td>'+esc(c.name)+'<br><span class="small">'+esc(c.phone||c.email||'')+'</span></td><td>'+esc(c.stage)+'</td><td>'+scoreHtml(c)+'</td><td>'+esc(P.sourceBucket?P.sourceBucket(c.source,c.channel):c.source)+'</td><td class="hide-sm">'+esc(P.stayLabel?P.stayLabel(c.stay):c.stay)+'</td><td class="hide-sm">'+(c.checkIn?day(c.checkIn)+' to '+day(c.checkOut):'')+'</td><td class="hide-sm">'+cardMenu(c)+'</td></tr>'; }).join('')||'<tr><td colspan="7">No matching records.</td></tr>')+
+      (cards.map(function(c){ return '<tr data-kind="'+esc(c.kind)+'" data-card="'+c.id+'"><td>'+esc(c.name)+'<br><span class="small">'+esc(c.phone||c.email||'')+'</span></td><td>'+esc(c.stage)+'</td><td>'+scoreHtml(c)+'</td><td>'+esc(P.sourceBucket?P.sourceBucket(c.source,c.channel):c.source)+'</td><td class="hide-sm">'+esc(P.stayLabel?P.stayLabel(c.stay):c.stay)+'</td><td class="hide-sm card-date">'+(c.checkIn?day(c.checkIn)+' to '+day(c.checkOut):'')+'</td><td class="hide-sm">'+cardMenu(c)+'</td></tr>'; }).join('')||'<tr><td colspan="7"><div class="empty-card"><h3>No matching records</h3><p class="small">Clear filters or add the first lead.</p><button class="btn" type="button" data-open-lead-modal>Add first lead</button></div></td></tr>')+
       '</tbody></table>';
   }
 }
@@ -477,7 +539,7 @@ function onPipeClick(e){
 $('[data-pipe]')&&$('[data-pipe]').addEventListener('click',onPipeClick);
 $('[data-pipe-table]')&&$('[data-pipe-table]').addEventListener('click',onPipeClick);
 $('[data-pipe]')&&$('[data-pipe]').addEventListener('keydown',function(e){ var a=e.target.closest('[data-card]'); if(a&&e.key==='Enter') openCard(a.getAttribute('data-kind'), +a.getAttribute('data-card')); });
-$('[data-pipe-q]')&&$('[data-pipe-q]').addEventListener('input',function(){ pipeState.q=this.value; renderPipe(); });
+$('[data-pipe-q]')&&$('[data-pipe-q]').addEventListener('input',function(){ pipeState.q=this.value; renderPipe(); renderFilterCount(); });
 $('[data-pipe-views]')&&$('[data-pipe-views]').addEventListener('click',function(e){
   var b=e.target.closest('[data-pipe-saved]'); if(!b) return;
   setPipeView(b.getAttribute('data-pipe-saved'));
@@ -490,7 +552,13 @@ $('[data-pipe-source]')&&$('[data-pipe-source]').addEventListener('click',functi
   var b=e.target.closest('[data-source]'); if(!b) return;
   pipeState.source=b.getAttribute('data-source');
   $$('[data-source]').forEach(function(x){ x.setAttribute('aria-pressed', String(x===b)); });
-  renderPipe();
+  renderPipe(); renderFilterCount();
+});
+$('[data-pipe-filters-toggle]')&&$('[data-pipe-filters-toggle]').addEventListener('click',function(){
+  var box=$('[data-pipe-filters]'); if(!box) return;
+  var open=!box.classList.contains('open');
+  box.classList.toggle('open', open);
+  this.setAttribute('aria-expanded', String(open));
 });
 $$('[data-pipe-view]').forEach(function(b){ b.addEventListener('click',function(){
   pipeState.view=b.getAttribute('data-pipe-view');
@@ -539,7 +607,31 @@ function stepper(stage){
 function timeline(items){
   var rows=(items||[]).filter(function(x){ return x && x.when; });
   if(!rows.length) return '<p class="small">No dated events yet.</p>';
-  return '<ol class="timeline">'+rows.map(function(x){ return '<li><b>'+esc(x.label)+'</b><br><span class="small">'+esc(x.when)+'</span></li>'; }).join('')+'</ol>';
+  return '<ol class="timeline">'+rows.map(function(x){ return '<li><b>'+esc(x.label)+'</b><br><span class="small">'+esc(x.when)+(x.detail?' · '+esc(x.detail):'')+'</span></li>'; }).join('')+'</ol>';
+}
+function activityItems(base, extra){
+  var rows=(base||[]).concat(extra||[]);
+  return rows.filter(function(x){ return x && (x.when || x.label); }).sort(function(a,b){ return String(a.when||'').localeCompare(String(b.when||'')); });
+}
+function quickEdit(kind, card){
+  card=card||{};
+  var stage=card.stage||'new';
+  var pr=(card.priorityOverride|| (card.score&&card.score.priority) || 'Standard');
+  return '<form class="quick-edit" data-quick-edit="'+esc(kind)+'" data-id="'+esc(card.id)+'">'+
+    '<label>Stage <select name="stage">'+STAGES.map(function(s){ return '<option value="'+s[0]+'"'+(s[0]===stage?' selected':'')+'>'+esc(s[1])+'</option>'; }).join('')+'</select></label>'+
+    '<label>Priority <select name="priority"><option'+(pr==='High'?' selected':'')+'>High</option><option'+(pr==='Warm'?' selected':'')+'>Warm</option><option'+(pr==='Standard'?' selected':'')+'>Standard</option></select></label>'+
+    '<label>Internal notes <textarea name="notes" maxlength="1000">'+esc(card.notes||'')+'</textarea></label>'+
+    '<button class="btn" type="submit">Save changes</button></form>';
+}
+function flowDraftsHtml(opts){
+  if(!Flows.FLOWS) return '';
+  opts=opts||{};
+  return '<h3>WhatsApp flow drafts</h3><p class="small">Draft only. Copy and send yourself. Nothing is sent from this drawer.</p>'+
+    Flows.FLOWS.map(function(f){
+      var gate=f[0]==='day_before' && Flows.dayBeforeGate?Flows.dayBeforeGate(opts):{held:false,warning:''};
+      var body=Flows.draftFor?Flows.draftFor(f[0], opts):'';
+      return '<div class="draft"><p class="small">'+esc(f[1])+', not sent</p>'+(gate.held?'<p class="flow-warn">'+esc(gate.warning)+'</p>':'')+'<pre>'+esc(body)+'</pre><button class="btn line" type="button" data-copy-body>'+ico('copy')+' Copy draft</button></div>';
+    }).join('');
 }
 function trapFocus(root, e){
   if(e.key!=='Tab' || !root) return;
@@ -590,15 +682,14 @@ function openEnquiry(id){
     var c=j.enquiry, phone=c.phone;
     selected={kind:'enquiry',id:id,card:c};
     if(!findCard('enquiry',id)) cache.cards.push(c);
-    var events=[
-      {label:'Received', when:c.receivedAt?day(c.receivedAt):''},
-      {label:'Drafted', when:(j.drafts&&j.drafts[0]&&j.drafts[0].due_on)?day(j.drafts[0].due_on):''},
-      {label:'Quoted', when:c.stage==='quoted'||c.stage==='booked'?(c.checkIn?day(c.checkIn):'Quoted'):''},
-      {label:'Booked', when:c.stage==='booked'?(c.checkIn?day(c.checkIn):'Booked'):''}
-    ];
-    openDrawer(c.name, '<p>'+esc(phone)+' '+esc(c.email)+'</p><p class="small">'+(c.checkIn?day(c.checkIn)+' to '+day(c.checkOut):'Dates not set')+'</p>'+
-      scoreHtml(c)+stepper(c.stage)+'<h3>Timeline</h3>'+timeline(events)+'<h3>Notes</h3><p>'+esc(c.notes||'None')+'</p>'+
-      recordActs('enquiry', c.id, phone, c)+'<h3>Follow-up drafts</h3>'+draftBlock(j.drafts));
+    var events=[{label:'Created', when:c.receivedAt?day(c.receivedAt):''}];
+    (j.events||[]).forEach(function(ev){ events.push({label:(ev.from_stage?ev.from_stage+' to ':'')+(ev.to_stage||'Updated'), when:ev.created_at?day(ev.created_at):'', detail:ev.actor||''}); });
+    (j.drafts||[]).forEach(function(d){ events.push({label:'Drafted message', when:d.due_on?day(d.due_on):'', detail:d.template_key||'Draft'}); });
+    if(c.stage==='quoted'||c.stage==='booked') events.push({label:'Quoted', when:c.checkIn?day(c.checkIn):'Quoted'});
+    if(c.stage==='booked') events.push({label:'Booked', when:c.checkIn?day(c.checkIn):'Booked'});
+    openDrawer(c.name, '<p>'+esc(phone)+' '+esc(c.email)+'</p><p class="small card-date">'+(c.checkIn?day(c.checkIn)+' to '+day(c.checkOut):'Dates not set')+'</p>'+
+      scoreHtml(c)+stepper(c.stage)+quickEdit('enquiry', c)+'<h3>Activity timeline</h3>'+timeline(activityItems(events))+'<h3>Notes</h3><p>'+esc(c.notes||'None')+'</p>'+
+      recordActs('enquiry', c.id, phone, c)+flowDraftsHtml({name:c.name,stay:c.stay,checkIn:c.checkIn,checkOut:c.checkOut,sla:scoreOf(c).sla,origin:location.origin})+'<h3>Follow-up drafts</h3>'+draftBlock(j.drafts));
   },function(){ openDrawer('Enquiry','<div class="card err">Could not load this enquiry.</div>'); });
 }
 function openLead(id){
@@ -607,11 +698,13 @@ function openLead(id){
     var l=j.lead, phone=l.contact_phone||l.phone||'';
     var card=findCard('lead',id)||{kind:'lead',id:id,name:l.contact_name||l.org_name,phone:phone,email:l.contact_email,notes:l.fit_notes,stage:P.leadStage?P.leadStage(l.stage):l.stage};
     selected={kind:'lead',id:id,card:card};
-    var events=(j.events||[]).map(function(ev){ return {label:(ev.from_stage?ev.from_stage+' to ':'')+(ev.to_stage||'Updated'), when:ev.created_at?day(ev.created_at):''}; });
-    if(l.created_at) events.unshift({label:'Received', when:day(l.created_at)});
+    if(j.priorityOverride) card.priorityOverride=j.priorityOverride;
+    var events=(j.events||[]).map(function(ev){ return {label:(ev.from_stage?ev.from_stage+' to ':'')+(ev.to_stage||'Updated'), when:ev.created_at?day(ev.created_at):'', detail:ev.actor||''}; });
+    if(l.created_at) events.unshift({label:'Created', when:day(l.created_at)});
+    (j.drafts||[]).forEach(function(d){ events.push({label:'Drafted message', when:(d.created_at||d.due_on)?day(d.created_at||d.due_on):'', detail:d.template_key||'Draft'}); });
     openDrawer(card.name, '<p>'+esc(phone)+' '+esc(l.contact_email||'')+'</p>'+scoreHtml(card)+stepper(card.stage)+
-      '<h3>Timeline</h3>'+timeline(events)+'<h3>Notes</h3><p>'+esc(card.notes||l.fit_notes||'None')+'</p>'+
-      recordActs('lead', id, phone, card)+'<h3>Follow-up drafts</h3>'+draftBlock(j.drafts));
+      quickEdit('lead', card)+'<h3>Activity timeline</h3>'+timeline(activityItems(events))+'<h3>Notes</h3><p>'+esc(card.notes||l.fit_notes||'None')+'</p>'+
+      recordActs('lead', id, phone, card)+flowDraftsHtml({name:card.name,stay:card.stay,checkIn:card.checkIn,checkOut:card.checkOut,sla:scoreOf(card).sla,origin:location.origin})+'<h3>Follow-up drafts</h3>'+draftBlock(j.drafts));
   },function(){ openDrawer('Lead','<div class="card err">Could not load this lead.</div>'); });
 }
 function openBooking(id){
@@ -619,25 +712,51 @@ function openBooking(id){
   if(!b){ toast('Booking not loaded yet','err'); return; }
   selected={kind:'booking',id:id,card:b};
   var pay=b.link_token?(location.origin+'/pay/?b='+b.link_token):'';
+  var ready=(cache.readiness||[]).filter(function(a){ return Number(a.id)===Number(id); })[0];
+  if(!ready && Ready.arrivalReadiness && Ready.isPaid && Ready.isPaid(b) && !Ready.isTestBooking(b)){
+    ready=Ready.arrivalReadiness(b,{invites:cache.invites,turnover:[],checkinSent:cache.checkinSent,idWhatsApp:cache.idWhatsApp,ownerSignoff:cache.ownerSignoff});
+  }
+  var invite=Ready.matchInvite?Ready.matchInvite(b, cache.invites):null;
+  var events=[];
+  if(b.created_at) events.push({label:'Created', when:day(b.created_at)});
+  if(b.paid_at) events.push({label:'Payment recorded', when:day(b.paid_at)});
+  if(ready && ready.idWhatsAppVerified) events.push({label:'ID verified on WhatsApp', when:ready.idWhatsAppNote||'Checked'});
+  if(ready && ready.ownerSigned) events.push({label:'Owner sign-off', when:ready.ownerSignedAt?day(ready.ownerSignedAt):'Signed'});
+  if(ready && ready.checkinSent) events.push({label:'Check-in marked sent', when:'Noted'});
   openDrawer(b.guest_name||('Booking '+id),
     '<p class="small">'+esc(b.pay_ref||'')+'</p><p>'+esc(b.email||'')+' '+esc(b.phone||'')+'</p>'+
-    '<p>'+esc((P.stayLabel&&P.stayLabel(b.stay_option))||b.stay_option)+' · '+day(b.check_in)+' to '+day(b.check_out)+'</p>'+
+    '<p class="card-date">'+esc((P.stayLabel&&P.stayLabel(b.stay_option))||b.stay_option)+' · '+day(b.check_in)+' to '+day(b.check_out)+'</p>'+
     '<p class="num">'+naira(b.amount)+' · '+esc(b.status||'')+'</p>'+
     (function(){
-      var ready=(cache.readiness||[]).filter(function(a){ return Number(a.id)===Number(id); })[0];
-      if(!ready && Ready.arrivalReadiness && Ready.isPaid && Ready.isPaid(b) && !Ready.isTestBooking(b)){
-        ready=Ready.arrivalReadiness(b,{invites:cache.invites,turnover:[],checkinSent:cache.checkinSent});
-      }
       if(!ready) return '';
       var segs=(ready.segments||[]).map(function(s){ return '<i class="'+(s.ready?'on':'')+'"></i>'; }).join('');
-      return '<p><span class="ready-pill">'+esc(ready.scoreLabel)+'</span> <span class="pill">'+esc(ready.pill)+'</span></p>'+
+      return '<p><span class="ready-pill">'+esc(ready.scoreLabel)+'</span> <span class="pill">'+esc(ready.pill)+'</span>'+(ready.ownerSigned?' <span class="pill verified">Owner signed</span>':'')+'</p>'+
         '<div class="ready-bar" aria-hidden="true">'+segs+'</div>'+
+        '<label class="fld"><span>Verification note (optional)</span><input class="id-note" data-id-note="'+id+'" maxlength="200" placeholder="Passport checked via WhatsApp" value="'+esc(ready.idWhatsAppNote||'')+'"></label>'+
         '<div class="acts"><button class="btn line" type="button" data-copy-ready="'+id+'">'+ico('copy')+' Copy check-in reminder</button>'+
-        '<button class="btn line" type="button" data-toggle-checkin="'+id+'" data-sent="'+(ready.checkinSent?'1':'0')+'">'+(ready.checkinSent?'Mark check-in not sent':'Mark check-in sent')+'</button></div>';
+        '<button class="btn line" type="button" data-toggle-checkin="'+id+'" data-sent="'+(ready.checkinSent?'1':'0')+'">'+(ready.checkinSent?'Mark check-in not sent':'Mark check-in sent')+'</button>'+
+        '<button class="btn line" type="button" data-toggle-id-wa="'+id+'" data-invite="'+(ready.inviteId||'')+'" data-verified="'+(ready.idWhatsAppVerified?'1':'0')+'">'+(ready.idWhatsAppVerified?'Clear WhatsApp ID check':'Mark ID verified on WhatsApp')+'</button>'+
+        '<button class="btn line" type="button" data-owner-signoff="'+id+'" data-invite="'+(ready.inviteId||'')+'" data-signed="'+(ready.ownerSigned?'1':'0')+'">'+(ready.ownerSigned?'Clear owner sign-off':'Owner sign-off')+'</button></div>';
     }())+
+    '<h3>Activity timeline</h3>'+timeline(activityItems(events))+
+    flowDraftsHtml({name:b.guest_name,stay:b.stay_option,checkIn:b.check_in,checkOut:b.check_out,token:invite&&invite.token,origin:location.origin,idVerified:ready&&ready.segments&&ready.segments.filter(function(s){return s.key==='id'&&s.ready;}).length,segments:ready&&ready.segments})+
     (pay?'<p class="link">'+esc(pay)+'</p><div class="acts"><button class="btn line" type="button" data-copy-pay="'+esc(pay)+'">'+ico('copy')+' Copy payment link</button></div>':'')+
     '<p class="small">Nothing is sent from this drawer.</p>');
+  api('GET','?action=activity&kind=booking&id='+id).then(function(j){
+    if(!j || !j.events) return;
+    var host=$('[data-drawer-body] .timeline');
+    if(!host) return;
+    var items=(j.events||[]).map(function(ev){ return {label:ev.label, when:ev.when?day(ev.when):''}; });
+    host.outerHTML=timeline(activityItems(items));
+  }, function(){});
 }
+$('[data-drawer-body]')&&$('[data-drawer-body]').addEventListener('submit',function(e){
+  var form=e.target.closest('[data-quick-edit]'); if(!form) return;
+  e.preventDefault();
+  var kind=form.getAttribute('data-quick-edit'), id=+form.getAttribute('data-id');
+  api('POST','',{action:'record_patch',kind:kind,id:id,stage:form.elements.stage.value,priority:form.elements.priority.value,notes:form.elements.notes.value})
+    .then(function(){ toast('Saved'); loadOps(); openCard(kind,id); }, function(err){ toast('Could not save this record ('+err+')','err'); });
+});
 $('[data-drawer-body]')&&$('[data-drawer-body]').addEventListener('click',function(e){
   var copy=e.target.closest('[data-copy-body]');
   if(copy){ var pre=copy.parentNode.querySelector('pre'); copyText(pre?pre.textContent:'', copy); return; }
@@ -693,6 +812,7 @@ if(leadForm){
     e.preventDefault();
     var f=leadForm, body={action:'lead_add'};
     ['fullName','phone','email','stay','checkIn','checkOut','organisation','channel','agent','notes','budget','source'].forEach(function(k){ body[k]=f.elements[k]?f.elements[k].value:''; });
+    if(Dates.ukToIso){ body.checkIn=Dates.ukToIso(body.checkIn)||body.checkIn; body.checkOut=Dates.ukToIso(body.checkOut)||body.checkOut; }
     api('POST','',body).then(function(){ closeLeadModal(); toast('Saved'); loadOps(); loadOverview(); },function(err){ opsErr('Could not save the lead ('+err+').'); toast('Could not save the lead','err'); });
   });
 }
@@ -705,7 +825,7 @@ function renderBlocks(){
 }
 $('[data-block-form]')&&$('[data-block-form]').addEventListener('submit',function(e){
   e.preventDefault(); var f=this, err=$('[data-block-err]'); err.hidden=true;
-  api('POST','',{action:'block_add',checkIn:f.elements.checkIn.value,checkOut:f.elements.checkOut.value,blockType:f.elements.blockType.value,notes:f.elements.notes.value})
+  api('POST','',{action:'block_add',checkIn:(Dates.ukToIso&&Dates.ukToIso(f.elements.checkIn.value))||f.elements.checkIn.value,checkOut:(Dates.ukToIso&&Dates.ukToIso(f.elements.checkOut.value))||f.elements.checkOut.value,blockType:f.elements.blockType.value,notes:f.elements.notes.value})
     .then(function(){ f.reset(); toast('Saved'); loadOps(); },function(ex){ err.hidden=false; err.textContent=ex==='taken'?'Those dates already have a booking or a block.':'Could not block those dates ('+ex+').'; toast('Could not block those dates','err'); });
 });
 $('[data-blocks]')&&$('[data-blocks]').addEventListener('click',function(e){
@@ -714,7 +834,7 @@ $('[data-blocks]')&&$('[data-blocks]').addEventListener('click',function(e){
 });
 
 function priceBody(f){
-  return {stay:f.elements.stay.value,checkIn:f.elements.checkIn.value,checkOut:f.elements.checkOut.value,name:f.elements.name.value,phone:f.elements.phone.value,email:f.elements.email.value,agent:f.elements.agent.value,repeatGuest:f.elements.repeatGuest.checked,amountNgn:f.elements.amountNgn.value,note:f.elements.note.value,floorReason:f.elements.floorReason.value};
+  return {stay:f.elements.stay.value,checkIn:(Dates.ukToIso&&Dates.ukToIso(f.elements.checkIn.value))||f.elements.checkIn.value,checkOut:(Dates.ukToIso&&Dates.ukToIso(f.elements.checkOut.value))||f.elements.checkOut.value,name:f.elements.name.value,phone:f.elements.phone.value,email:f.elements.email.value,agent:f.elements.agent.value,repeatGuest:f.elements.repeatGuest.checked,amountNgn:f.elements.amountNgn.value,note:f.elements.note.value,floorReason:f.elements.floorReason.value};
 }
 function commissionPreview(){
   var f=priceForm; if(!f) return;
@@ -977,6 +1097,34 @@ document.addEventListener('click',function(e){
   if(copy){
     var arrival=(cache.readiness||[]).filter(function(a){ return Number(a.id)===Number(copy.getAttribute('data-copy-ready')); })[0];
     copyText(reminderDraft(arrival||{}), copy);
+    return;
+  }
+  var emptyTab=e.target.closest('[data-empty-tab], [data-jump-tab]');
+  if(emptyTab && emptyTab.hasAttribute('data-empty-tab')){
+    jump(emptyTab.getAttribute('data-empty-tab'));
+    if(emptyTab.hasAttribute('data-empty-lead')) setTimeout(openLeadModal, 200);
+    return;
+  }
+  if(e.target.closest('[data-open-lead-modal]') && e.target.closest('.empty-card, .ready-board, [data-pipe], [data-pipe-table], [data-queue]')){
+    openLeadModal(); return;
+  }
+  var idWa=e.target.closest('[data-toggle-id-wa]');
+  if(idWa){
+    var bid=+idWa.getAttribute('data-toggle-id-wa'), verified=idWa.getAttribute('data-verified')!=='1';
+    var noteEl=$('[data-id-note="'+bid+'"]');
+    api('POST','',{action:'id_whatsapp_verify',id:bid,bookingId:bid,inviteId:idWa.getAttribute('data-invite')||'',verified:verified,note:noteEl?noteEl.value:''}).then(function(){
+      toast(verified?'ID marked verified on WhatsApp.':'Cleared the WhatsApp ID check.');
+      loadReadiness().then(function(){ if(selected && selected.kind==='booking') openBooking(bid); });
+    }, function(err){ toast('Could not update ID verification ('+err+')','err'); });
+    return;
+  }
+  var sign=e.target.closest('[data-owner-signoff]');
+  if(sign){
+    var sid=+sign.getAttribute('data-owner-signoff'), signed=sign.getAttribute('data-signed')!=='1';
+    api('POST','',{action:'owner_signoff',id:sid,bookingId:sid,inviteId:sign.getAttribute('data-invite')||'',signed:signed,name:'Owner'}).then(function(){
+      toast(signed?'Owner sign-off saved.':'Cleared owner sign-off.');
+      loadReadiness().then(function(){ if(selected && selected.kind==='booking') openBooking(sid); });
+    }, function(err){ toast('Could not save owner sign-off ('+err+')','err'); });
     return;
   }
   var tog=e.target.closest('[data-toggle-checkin]');
