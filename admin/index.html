@@ -34,9 +34,12 @@
  <symbol id="i-x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></symbol>
  <symbol id="i-chevron-right" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></symbol>
  <symbol id="i-more-horizontal" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></symbol>
+ <symbol id="i-printer" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect width="12" height="8" x="6" y="14"/></symbol>
+ <symbol id="i-keyboard" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10 8h.01"/><path d="M12 12h.01"/><path d="M14 8h.01"/><path d="M16 12h.01"/><path d="M18 8h.01"/><path d="M6 8h.01"/><path d="M7 16h10"/><path d="M8 12h.01"/><rect width="20" height="16" x="2" y="4" rx="2"/></symbol>
+ <symbol id="i-file-text" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></symbol>
 </svg>
 <main class="ad" id="main">
- <div class="top"><img src="/logo/lockup-plum.png" alt="TOJAYD" width="509" height="112"><div class="top-tools"><button class="search-btn" type="button" data-open-palette hidden><svg class="ico" width="16" height="16" aria-hidden="true"><use href="#i-search"/></svg> Search <kbd>⌘K</kbd></button><span class="small" data-who></span></div></div>
+ <div class="top"><img src="/logo/lockup-plum.png" alt="TOJAYD" width="509" height="112"><div class="top-tools"><button class="search-btn" type="button" data-open-palette hidden><svg class="ico" width="16" height="16" aria-hidden="true"><use href="#i-search"/></svg> Search <kbd>⌘K</kbd></button><button class="search-btn" type="button" data-open-shortcuts hidden><svg class="ico" width="16" height="16" aria-hidden="true"><use href="#i-keyboard"/></svg> Shortcuts <kbd>?</kbd></button><span class="small" data-who></span></div></div>
 
  <section data-login>
   <h1>Staff Portal</h1>
@@ -104,6 +107,7 @@
     <form class="export-bar" data-export-form>
      <label class="fld"><span>Month</span><input type="month" name="month" required></label>
      <button class="btn" type="submit"><svg class="ico" width="16" height="16" aria-hidden="true"><use href="#i-download"/></svg> Export owner CSV</button>
+     <button class="btn line" type="button" data-open-owner-report><svg class="ico" width="16" height="16" aria-hidden="true"><use href="#i-file-text"/></svg> Owner Report</button>
     </form>
    </div>
    <p class="small" data-export-out hidden></p>
@@ -139,11 +143,24 @@
     <div class="view-toggle" role="group" aria-label="Pipeline view">
      <button type="button" data-pipe-view="kanban" aria-pressed="true">Board</button>
      <button type="button" data-pipe-view="table" aria-pressed="false">Table</button>
+     <button type="button" data-pipe-view="accounts" aria-pressed="false">Accounts</button>
     </div>
     <button class="btn" type="button" data-open-lead-modal><svg class="ico" width="16" height="16" aria-hidden="true"><use href="#i-plus"/></svg> Add a lead</button>
    </div>
    <div class="pipe" data-pipe></div>
    <div class="table-wrap" data-pipe-table hidden></div>
+   <div data-accounts hidden>
+    <h3>Repeat guests and corporate accounts</h3>
+    <p class="small">Grouped by email, phone or company name from enquiries, leads and website bookings. Paid test booking 4 is left out. Follow-up drafts stay drafts. Nothing is sent from this page.</p>
+    <div class="pipe-tools">
+     <input type="search" data-account-q placeholder="Search accounts" aria-label="Search account name, email, phone or company">
+     <div class="pills" data-account-sort role="group" aria-label="Sort accounts">
+      <button type="button" data-account-sort-by="spend" aria-pressed="true">Lifetime spend</button>
+      <button type="button" data-account-sort-by="activity" aria-pressed="false">Recent activity</button>
+     </div>
+    </div>
+    <div class="table-wrap" data-account-table></div>
+   </div>
    <div data-lead-detail hidden></div>
   </div>
 
@@ -321,6 +338,9 @@
    <p class="small">Each person signs in with their own email and password. Use "Copy setup link" to send someone a one-time link on WhatsApp. The link lets them choose their password and works for 7 days.</p>
    <div class="card" style="padding:12px 20px;overflow-x:auto"><table><thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Status</th><th class="hide-sm">Last sign-in</th><th>Actions</th></tr></thead><tbody data-team><tr><td colspan="6">Loading…</td></tr></tbody></table></div>
    <div class="card" data-setup-link hidden><p class="small" style="margin:0 0 8px" data-setup-link-who></p><p class="link" data-setup-link-url></p><div class="acts"><button class="btn" type="button" data-copy-setup>Copy setup link</button></div></div>
+   <h3 style="margin-top:32px">Repeat guests and corporate accounts</h3>
+   <p class="small">The same directory as Pipeline, Accounts. Paid test booking 4 is left out. Copy a follow-up draft and send it yourself.</p>
+   <p><button class="btn line" type="button" data-open-accounts>Open accounts directory</button></p>
    <h3 style="margin-top:32px">Add staff member</h3>
    <form class="card" data-team-add>
     <div class="grid">
@@ -372,6 +392,28 @@
   </div>
  </div>
 
+ <div class="modal owner-modal" data-owner-modal hidden>
+  <div class="dialog owner-dialog" role="dialog" aria-modal="true" aria-labelledby="owner-report-title">
+   <div class="owner-toolbar">
+    <h2 id="owner-report-title">Monthly owner summary</h2>
+    <div class="acts">
+     <button class="btn" type="button" data-print-owner><svg class="ico" width="16" height="16" aria-hidden="true"><use href="#i-printer"/></svg> Print / Save PDF</button>
+     <button class="btn line" type="button" data-close-owner-modal>Close</button>
+    </div>
+   </div>
+   <div data-owner-report></div>
+  </div>
+ </div>
+
+ <div class="modal shortcuts-modal" data-shortcuts-modal hidden>
+  <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="shortcuts-title">
+   <h2 id="shortcuts-title">Keyboard shortcuts</h2>
+   <p class="small">These shortcuts work in the staff portal. Press Esc to close this sheet.</p>
+   <dl class="shortcut-list" data-shortcut-list></dl>
+   <div class="acts"><button class="btn line" type="button" data-close-shortcuts>Close</button></div>
+  </div>
+ </div>
+
  <div class="palette" data-palette hidden>
   <div class="palette-back" data-palette-back></div>
   <div class="palette-dialog" role="dialog" aria-modal="true" aria-labelledby="palette-title">
@@ -387,6 +429,7 @@
   <div class="drawer-body" data-drawer-body></div>
  </aside>
 
+ <p class="portal-foot"><button class="search-btn" type="button" data-open-shortcuts hidden><svg class="ico" width="16" height="16" aria-hidden="true"><use href="#i-keyboard"/></svg> Keyboard shortcuts</button></p>
  <div class="toast" data-toast role="status" hidden></div>
 </main>
 <script src="/config.js"></script>
@@ -395,6 +438,7 @@
 <script src="/admin/revenue.js"></script>
 <script src="/admin/charts.js"></script>
 <script src="/admin/readiness.js"></script>
+<script src="/admin/executive.js"></script>
 <script src="/admin/admin.js" defer></script>
 <script src="/admin/ops.js" defer></script>
 </body>
