@@ -16,8 +16,17 @@ function setup(feeds, env = {}) {
   state = { bookings: [] }; global.fetch = fakeFetch({ feeds }); B._resetFeeds();
   return fakeDb(state);
 }
-beforeEach(() => { realNow = Date.now; });
-afterEach(() => { Date.now = realNow; delete global.fetch; delete process.env.ICAL_FEEDS; delete process.env.FEED_MAX_AGE_MINUTES; B._resetFeeds(); });
+const NOON_UTC = Date.parse('2026-06-15T12:00:00Z');
+let RealDate;
+function freezeClock(ms) {
+  Date.now = () => ms;
+  global.Date = class extends RealDate {
+    constructor(...args) { if (args.length) super(...args); else super(ms); }
+    static now() { return ms; }
+  };
+}
+beforeEach(() => { realNow = Date.now; RealDate = Date; freezeClock(NOON_UTC); });
+afterEach(() => { Date.now = realNow; global.Date = RealDate; delete global.fetch; delete process.env.ICAL_FEEDS; delete process.env.FEED_MAX_AGE_MINUTES; B._resetFeeds(); });
 
 function refused(r) {
   assert.equal(r.status, 503); assert.equal(r.error, 'availability_unconfirmed'); assert.equal(r.message, MSG);
@@ -90,7 +99,7 @@ test('last good nights are kept for display after a feed fails', async () => {
   const q = setup({ [A]: cal([compact(plus(31)), compact(plus(32))]) });
   assert.ok((await B.blockedNights(q)).set.has(plus(31)));
   global.fetch = fakeFetch({ feeds: { [A]: new Error('down') } });
-  Date.now = () => realNow() + 6 * 60e3;       // cache expired, so the feed is read again
+  freezeClock(NOON_UTC + 6 * 60e3);       // cache expired, so the feed is read again
   const r = await B.blockedNights(q);
   assert.equal(r.feedsOk, false);
   assert.ok(r.set.has(plus(31)));
@@ -100,14 +109,14 @@ test('stale feed: each feed is tracked separately, a good one does not refresh a
   assert.equal((await B.blockedNights(q)).feedsOk, true);
   // 40 minutes later A reads fine but C fails: C last succeeded over 30 minutes ago.
   global.fetch = fakeFetch({ feeds: { [A]: cal(), [C]: new Error('down') } });
-  Date.now = () => realNow() + 40 * 60e3;
+  freezeClock(NOON_UTC + 40 * 60e3);
   assert.equal((await B.blockedNights(q)).feedsOk, false);
 });
 test('FEED_MAX_AGE_MINUTES is read from the environment', async () => {
   const q = setup({ [A]: cal() }, { FEED_MAX_AGE_MINUTES: '10' });
   assert.equal((await B.blockedNights(q)).feedsOk, true);
   global.fetch = fakeFetch({ feeds: { [A]: new Error('down') } });
-  Date.now = () => realNow() + 11 * 60e3;
+  freezeClock(NOON_UTC + 11 * 60e3);
   const r = await B.blockedNights(q);
   assert.equal(r.feedsOk, false);
   assert.equal(B.feedMaxAgeMin(), 10);

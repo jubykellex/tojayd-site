@@ -1017,3 +1017,44 @@ footer .legal .staff:hover,footer .legal .staff:focus-visible{opacity:1;text-dec
 @media (prefers-reduced-motion:reduce){
   .ready-rail .fill i,.stay-cta,.prep-card,.ready-steps li{transition:none;animation:none}
 }
+
+/* ---------- Wave 5A: FAQ search, policy jump bars ---------- */
+.faq-page .faq-tools{margin:0 0 var(--s6)}
+.faq-search{display:flex;align-items:center;gap:var(--s3);min-height:52px;padding:0 var(--s4);border:1px solid var(--line);border-radius:var(--r2);background:var(--white);margin:0 0 var(--s4)}
+.faq-search .i{color:var(--gold-text)}
+.faq-search input{flex:1;min-width:0;border:0;background:transparent;min-height:48px;font:400 var(--fs-ui)/1.4 var(--sans);color:var(--ink)}
+.faq-search input:focus{outline:none}
+.faq-search:focus-within{outline:2px solid var(--gold-text);outline-offset:3px}
+.faq-pills{display:flex;flex-wrap:wrap;gap:var(--s2);margin:0 0 var(--s3)}
+.faq-pills button{min-height:40px;padding:0 var(--s4);border:1px solid var(--line);border-radius:999px;background:var(--white);color:var(--ink-2);cursor:pointer;font-size:var(--fs-meta);transition:opacity .2s var(--ease),transform .2s var(--ease),border-color .2s var(--ease),background-color .2s var(--ease),color .2s var(--ease)}
+.faq-pills button[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:var(--ivory)}
+.faq-count{margin:0;font-size:var(--fs-meta);color:var(--ink-3)}
+.faq-page .faq summary{display:flex;align-items:center;justify-content:space-between;gap:var(--s4);padding-right:0}
+.faq-page .faq summary::after{content:none}
+.faq-page .faq .faq-chevron{flex:none;color:var(--gold-text);transition:transform .2s var(--ease)}
+.faq-page .faq details[open] .faq-chevron{transform:rotate(180deg)}
+.faq-page .faq .faq-a{overflow:hidden}
+.faq-page .faq details[open] .faq-a{opacity:1;transform:none}
+.faq-empty{margin:var(--s6) 0 0;padding:var(--s6);border:1px solid var(--line);border-radius:var(--r2);background:var(--white);text-align:center}
+.faq-empty p{margin:0 0 var(--s3);color:var(--ink-2)}
+.faq-empty .btn{margin-top:var(--s3)}
+.faq details[hidden]{display:none}
+
+.jump-bar{position:sticky;top:var(--hdr);z-index:35;display:flex;flex-wrap:nowrap;gap:var(--s2);margin:0 0 var(--s6);padding:var(--s3) 0;overflow-x:auto;-webkit-overflow-scrolling:touch;background:color-mix(in srgb,var(--ivory) 94%,transparent);border-bottom:1px solid var(--ivory-2)}
+.jump-bar a{display:inline-flex;align-items:center;gap:6px;flex:none;min-height:40px;padding:0 var(--s3);border:1px solid var(--line);border-radius:999px;background:var(--white);color:var(--ink-2);text-decoration:none;font-size:var(--fs-meta);transition:border-color .2s var(--ease),background-color .2s var(--ease),color .2s var(--ease)}
+.jump-bar a[aria-current=true],.jump-bar a:hover{border-color:var(--ink);color:var(--ink);background:var(--ivory)}
+.policy-page .prose h2,.privacy-page .prose h2{display:flex;align-items:center;gap:var(--s3);scroll-margin-top:calc(var(--hdr) + 72px)}
+.policy-page .prose h2 .i,.privacy-page .prose h2 .i{color:var(--gold-text);width:18px;height:18px}
+.policy-page,.privacy-page{background:var(--ivory);color:var(--ink)}
+.faq-page{background:var(--ivory);color:var(--ink)}
+
+@media (max-width:640px){
+  .faq-pills button{min-height:44px}
+  .jump-bar{padding-bottom:var(--s2)}
+}
+@media print{
+  .faq-tools,.faq-empty,.jump-bar{display:none!important}
+}
+@media (prefers-reduced-motion:reduce){
+  .faq-pills button,.faq-page .faq .faq-chevron,.jump-bar a,.faq-page .faq .faq-a{transition:none;animation:none}
+}
