@@ -44,39 +44,51 @@
 </div>
 <div class="wrap">
  <div class="viz" data-visualiser>
-  <div class="viz-plan" data-plan>
-   <svg viewBox="0 0 640 360" role="img" aria-labelledby="plan-title plan-desc">
-    <title id="plan-title">Schematic of the house</title>
-    <desc id="plan-desc">A simple room diagram, not to scale and without dimensions.</desc>
-    <g data-room="living"><rect class="room" x="16" y="16" width="250" height="200" rx="2"/><text x="28" y="40">Living room</text></g>
-    <g data-room="dining"><rect class="room" x="16" y="228" width="250" height="116" rx="2"/><text x="28" y="252">Dining and kitchen</text></g>
-    <g data-room="master"><rect class="room" x="278" y="16" width="170" height="156" rx="2"/><text x="290" y="40">Master suite</text><text x="290" y="58">en suite</text><text class="off-lab" data-off x="290" y="150" hidden>Not included in this stay</text></g>
-    <g data-room="bed2"><rect class="room" x="460" y="16" width="164" height="156" rx="2"/><text x="472" y="40">Bedroom 2</text><text x="472" y="58">en suite</text><text class="off-lab" data-off x="472" y="150" hidden>Not included in this stay</text></g>
-    <g data-room="bed3"><rect class="room" x="278" y="184" width="170" height="160" rx="2"/><text x="290" y="208">Bedroom 3</text><text x="290" y="226">en suite</text><text class="off-lab" data-off x="290" y="320" hidden>Not included in this stay</text></g>
-    <g data-room="bed4"><rect class="room" x="460" y="184" width="164" height="160" rx="2"/><text x="472" y="208">Bedroom 4</text><text x="472" y="226">en suite</text><text class="off-lab" data-off x="472" y="320" hidden>Not included in this stay</text></g>
-   </svg>
-   <p class="viz-schematic">Schematic of the house, not a floor plan and not to scale.</p>
-   <p class="viz-note" data-room-note hidden></p>
-   <p class="viz-note" data-off-list hidden></p>
+  <div class="viz-show" data-showcase>
+   <figure class="viz-hero">
+    <div class="viz-hero-frame">
+     <picture data-hero-pic class="is-on"><source type="image/webp" srcset="/img/living-1-480.webp 480w, /img/living-1-960.webp 960w, /img/living-1-1600.webp 1600w" sizes="(max-width:860px) 100vw, 58vw"><img data-hero-img src="/img/living-1-960.jpg" srcset="/img/living-1-960.jpg 960w, /img/living-1-1600.jpg 1600w" sizes="(max-width:860px) 100vw, 58vw" width="1600" height="1067" alt="Living room with a sofa, two blue armchairs, a round coffee table with a marble-effect top, a wall-mounted TV, a wood shelving unit and framed artwork"></picture>
+     <picture data-hero-pic aria-hidden="true"><source type="image/webp" srcset="/img/living-1-480.webp 480w, /img/living-1-960.webp 960w, /img/living-1-1600.webp 1600w" sizes="(max-width:860px) 100vw, 58vw"><img data-hero-img src="/img/living-1-960.jpg" srcset="/img/living-1-960.jpg 960w, /img/living-1-1600.jpg 1600w" sizes="(max-width:860px) 100vw, 58vw" width="1600" height="1067" alt=""></picture>
+     <p class="viz-cap" data-cap-pill>4 bedrooms · Sleeps 8 · Whole house</p>
+    </div>
+   </figure>
+   <div class="viz-thumbs" data-thumbs>
+   <button type="button" class="viz-thumb" aria-label="Show photo: Bedroom with a wood-panelled wall, cream upholstered bed, bench at the foot, bedside tables and a wall-mounted TV in a white recessed unit" aria-pressed="false"><picture><source type="image/webp" srcset="/img/master-bed-2-480.webp"><img src="/img/master-bed-2-960.jpg" width="1600" height="1067" alt="" loading="lazy" decoding="async"></picture></button><button type="button" class="viz-thumb" aria-label="Show photo: Bedroom 2: bed with upholstered headboard, artwork and mirror" aria-pressed="false"><picture><source type="image/webp" srcset="/img/bed2-1-480.webp"><img src="/img/bed2-1-960.jpg" width="1600" height="1200" alt="" loading="lazy" decoding="async"></picture></button><button type="button" class="viz-thumb" aria-label="Show photo: Bedroom 4: bed with tall headboard and curtains" aria-pressed="false"><picture><source type="image/webp" srcset="/img/bed4-1-480.webp"><img src="/img/bed4-1-960.jpg" width="1600" height="1200" alt="" loading="lazy" decoding="async"></picture></button>
   </div>
-  <div>
-   <div class="viz-choices" role="radiogroup" aria-label="Choose a stay">
-    <label><input type="radio" name="viz-stay" value="entire" checked><span>Entire home<small>Sleeps 8</small></span></label>
-    <label><input type="radio" name="viz-stay" value="three"><span>3 bedrooms<small>Sleeps 6</small></span></label>
-    <label><input type="radio" name="viz-stay" value="two"><span>2 bedrooms<small>Sleeps 4</small></span></label>
-    <label><input type="radio" name="viz-stay" value="master"><span>Master suite<small>Sleeps 2</small></span></label>
+   <p class="viz-note" data-room-note hidden></p>
+  </div>
+  <div class="viz-side">
+   <div class="viz-tabs" role="tablist" aria-label="Choose a stay">
+    <button type="button" class="viz-tab is-on" role="tab" id="viz-tab-entire" data-stay="entire" aria-selected="true" tabindex="0">Entire home<small>Sleeps 8</small></button><button type="button" class="viz-tab" role="tab" id="viz-tab-three" data-stay="three" aria-selected="false" tabindex="-1">3 bedrooms<small>Sleeps 6</small></button><button type="button" class="viz-tab" role="tab" id="viz-tab-two" data-stay="two" aria-selected="false" tabindex="-1">2 bedrooms<small>Sleeps 4</small></button><button type="button" class="viz-tab" role="tab" id="viz-tab-master" data-stay="master" aria-selected="false" tabindex="-1">Master suite<small>Sleeps 2</small></button>
    </div>
+   <div class="viz-nights">
+    <p class="viz-nights-h" id="viz-nights-h">Nights</p>
+    <div class="viz-nights-row" role="group" aria-labelledby="viz-nights-h">
+     <button type="button" data-nights-pick="2" aria-pressed="true" class="is-on">2</button>
+     <button type="button" data-nights-pick="3" aria-pressed="false">3</button>
+     <button type="button" data-nights-pick="5" aria-pressed="false">5</button>
+     <button type="button" data-nights-pick="7" aria-pressed="false">7</button>
+     <div class="viz-step">
+      <button type="button" data-nights-step="-1" aria-label="Fewer nights">−</button>
+      <span data-nights-val>2</span>
+      <button type="button" data-nights-step="1" aria-label="More nights">+</button>
+     </div>
+    </div>
+   </div>
+   <ul class="viz-incl" data-incl>
+    <li><svg class="i" aria-hidden="true"><use href="/assets/icons.svg#i-bed"/></svg><span>4 bedrooms, each en suite</span></li><li><svg class="i" aria-hidden="true"><use href="/assets/icons.svg#i-users"/></svg><span>Sleeps up to 8</span></li><li><svg class="i" aria-hidden="true"><use href="/assets/icons.svg#i-utensils"/></svg><span>Living room and kitchen</span></li><li><svg class="i" aria-hidden="true"><use href="/assets/icons.svg#i-sun"/></svg><span>24/7 solar power</span></li><li><svg class="i" aria-hidden="true"><use href="/assets/icons.svg#i-wifi"/></svg><span>Wi-Fi</span></li><li><svg class="i" aria-hidden="true"><use href="/assets/icons.svg#i-shield"/></svg><span>Secure private compound</span></li>
+   </ul>
    <aside class="viz-price" aria-live="polite">
-    <p data-cap>Entire home, sleeps 8</p>
     <p data-from-rate>From <b class="num">£100</b> a night <span>(₦175,000)</span></p>
-    <div data-quote-detail hidden>
-     <p><span data-nights data-fmt="n">0</span> nights</p>
+     <div data-quote-detail hidden>
+     <p><span data-nights data-fmt="n">2</span> nights</p>
      <p>Total <b class="num" data-total data-fmt="gbp">£0</b> <span data-total-n data-fmt="ngn">₦0</span></p>
      <p data-discount></p>
+     <p class="viz-note" data-quote-note>Choose your dates on the booking page for the exact total.</p>
     </div>
     <p data-deposit>Refundable caution deposit £55 (₦100,000), paid separately</p>
     <p class="fee">No listing-site guest service fee</p>
-    <a class="btn" data-viz-cta href="/book/?stay=entire">Check these dates</a>
+    <a class="btn" data-viz-cta href="/book/?stay=entire-home&amp;nights=2">Reserve entire home</a>
    </aside>
   </div>
  </div>

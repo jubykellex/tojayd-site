@@ -86,14 +86,16 @@ test('visualiser quotes match pricing.js for every stay', () => {
   }
 });
 
-test('homepage and book page include the schematic visualiser and fee line', () => {
+test('homepage and book page include the photo stay showcase and fee line', () => {
   for (const f of ['index.html', 'book/index.html']) {
     const html = read(f);
     assert.match(html, /data-visualiser/);
-    assert.match(html, /Schematic of the house/);
+    assert.match(html, /data-showcase/);
+    assert.match(html, /role="tablist"/);
     assert.match(html, /No listing-site guest service fee/);
-    assert.match(html, /Check these dates/);
-    assert.match(html, /Not included in this stay/);
+    assert.match(html, /Reserve entire home/);
+    assert.match(html, /\/book\/\?stay=entire-home/);
+    assert.doesNotMatch(html, /Schematic of the house/);
     assert.doesNotMatch(html, /\blocked\b/i);
   }
 });

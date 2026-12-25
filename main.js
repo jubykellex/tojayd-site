@@ -159,6 +159,8 @@ $$('[data-widget]').forEach(function(w){
   if(!fixed&&P.STAYS[pre]){var r0=$('input[name=stay][value='+pre+']',w); if(r0)r0.checked=true;}
   if(qs.get('checkin')&&/^\d{4}-\d{2}-\d{2}$/.test(qs.get('checkin')))ci.value=qs.get('checkin');
   if(qs.get('checkout')&&/^\d{4}-\d{2}-\d{2}$/.test(qs.get('checkout')))co.value=qs.get('checkout');
+  var nightsQs=parseInt(qs.get('nights'),10);
+  if(!co.value&&ci.value&&nightsQs>=2) co.value=iso(addDays(new Date(ci.value+'T00:00:00Z'), nightsQs));
   ci.min=iso(today()); co.min=iso(addDays(today(),2));
   function stay(){ if(fixed) return fixed.value; var r=$('input[name=stay]:checked',w); return r?r.value:'entire'; }
   var g0=parseInt(qs.get('guests'),10)||0;

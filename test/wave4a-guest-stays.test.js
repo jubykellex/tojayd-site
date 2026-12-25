@@ -82,9 +82,11 @@ test('every stay page loads the shared icons, motion and visualiser', () => {
     assert.match(html, /\/assets\/motion\.js/, f);
     assert.match(html, /\/assets\/visualiser\.js/, f);
     assert.match(html, /data-visualiser/, f);
-    assert.match(html, /Schematic of the house/, f);
+    assert.match(html, /data-showcase/, f);
+    assert.match(html, /role="tablist"/, f);
     assert.match(html, /No listing-site guest service fee/, f);
     assert.match(html, /Check dates for this stay/, f);
+    assert.doesNotMatch(html, /Schematic of the house/, f);
     assert.match(html, /\/book\/\?stay=/, f);
     assert.doesNotMatch(html, /<ul class="incl ic"><li><svg viewBox/, f);
     assert.doesNotMatch(html, /M9 8h\.01M12 8h\.01M15 8h\.01/, f);
