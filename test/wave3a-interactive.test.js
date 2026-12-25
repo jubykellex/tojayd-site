@@ -38,10 +38,10 @@ test('style.css has zero var(--plum uses after the ink restyle', () => {
   assert.match(css, /--gold:#B08D57/);
 });
 
-test('homepage keypad amenity keeps the words and drops the keypad icon', () => {
+test('homepage self check-in amenity drops keypad wording and the keypad icon', () => {
   const html = read('index.html');
-  assert.match(html, /Self check-in with a keypad/);
-  assert.match(html, /icons\.svg#i-clock/);
+  assert.match(html, /Self check-in/);
+  assert.doesNotMatch(html, /keypad/i);
   assert.doesNotMatch(html, /M9 8h\.01M12 8h\.01M15 8h\.01/);
   assert.doesNotMatch(html, /<rect x="5" y="3" width="14" height="18"/);
 });

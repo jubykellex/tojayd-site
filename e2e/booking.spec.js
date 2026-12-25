@@ -11,9 +11,9 @@ const OUT_7 = '2027-03-08';
 
 async function choose(page, { stay = 'entire', checkIn = IN, checkOut = OUT_2, guests } = {}) {
   await page.goto('/book/');
-  await page.locator(`label:has(input[name=stay][value=${stay}])`).click();
-  await page.locator('input[name=checkin]').fill(checkIn);
-  await page.locator('input[name=checkout]').fill(checkOut);
+  await page.locator(`[data-visualiser] [role="tab"][data-stay="${stay}"]`).click();
+  await page.locator('input[name=checkin]').evaluate((el, v) => { el.value = v; el.dispatchEvent(new Event('change', { bubbles: true })); }, checkIn);
+  await page.locator('input[name=checkout]').evaluate((el, v) => { el.value = v; el.dispatchEvent(new Event('change', { bubbles: true })); }, checkOut);
   if (guests) await page.locator('select[name=guests]').selectOption(String(guests));
 }
 

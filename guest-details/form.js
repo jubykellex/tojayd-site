@@ -82,9 +82,13 @@ function renderUploads(items){
   if(box.getAttribute('data-rendered')===sig) return; box.setAttribute('data-rendered',sig);
   box.innerHTML=items.map(function(it){
     var mine=files.filter(function(x){return x.kind===it.kind;});
-    return '<div class="up'+(mine.length?' ok':'')+'"><div class="up-h"><p><strong>'+esc(LABEL[it.kind])+(it.optional?' <span class="opt">(if we ask)</span>':'')+'</strong><br><span class="small">'+esc(it.text)+'</span></p>'+
-      '<label class="pick">'+(mine.length?'Add another':'Upload')+'<input type="file" data-kind="'+it.kind+'" accept="image/*,application/pdf"'+(it.kind==='selfie'?' capture="user"':'')+' aria-label="Upload '+esc(LABEL[it.kind])+'"></label></div>'+
+    var preview=mine.length&&mine[0].preview?'<div class="up-preview"><img src="'+esc(mine[0].preview)+'" alt="" width="72" height="72"><span>'+esc(mine[0].filename||LABEL[it.kind])+'</span></div>':'';
+    return '<div class="up'+(mine.length?' ok':'')+'" data-drop="'+it.kind+'"><div class="up-h"><p><strong>'+esc(LABEL[it.kind])+(it.optional?' <span class="opt">(if we ask)</span>':'')+'</strong><br><span class="small">'+esc(it.text)+'</span></p></div>'+
+      '<label class="up-drop"><strong>'+(mine.length?'Add another photo or PDF':'Tap to photograph or drop a file')+'</strong><span class="small">JPEG, PNG or PDF, up to 2.5 MB</span>'+
+      '<input type="file" data-kind="'+it.kind+'" accept="image/*,.pdf"'+(it.kind==='selfie'?' capture="user"':' capture="environment"')+' aria-label="Upload '+esc(LABEL[it.kind])+'"></label>'+
+      preview+
       '<p class="st" aria-live="polite">'+(mine.length?'Uploaded':'Not uploaded yet')+'</p>'+
+      '<p class="up-size" data-size hidden></p>'+
       (mine.length?'<ul class="files">'+mine.map(function(x){return '<li><span>'+esc(x.filename||LABEL[x.kind])+' · '+Math.max(1,Math.round(x.size/1024))+' KB</span><button type="button" data-remove="'+x.id+'">Remove</button></li>';}).join('')+'</ul>':'')+'</div>';
   }).join('');
 }
@@ -92,7 +96,8 @@ function renderUploads(items){
 /* Photos are shrunk on the phone (longest side 1800px, JPEG) so uploads are quick on mobile data. PDFs go as they are. */
 function prepare(file){
   return new Promise(function(resolve,reject){
-    if(file.type==='application/pdf'){ if(file.size>2.5*1024*1024) return reject('That PDF is over 2.5 MB. Please send a photo of it instead.');
+    if(file.size>8*1024*1024) return reject('That file is over 8 MB. Please send a smaller photo or PDF.');
+    if(file.type==='application/pdf'||/\.pdf$/i.test(file.name||'')){ if(file.size>2.5*1024*1024) return reject('That PDF is over 2.5 MB. Please send a photo of it instead.');
       var r=new FileReader(); r.onload=function(){resolve({mime:'application/pdf',name:file.name,data:String(r.result).split(',')[1]});}; r.onerror=function(){reject('We could not read that file.');}; return r.readAsDataURL(file); }
     var url=URL.createObjectURL(file), img=new Image();
     img.onload=function(){
@@ -124,13 +129,38 @@ function ensureToken(){
 }
 function lockStay(){ ['stay','via'].forEach(function(n){f.elements[n].disabled=true;}); ['arrive','depart'].forEach(function(n){f.elements[n].readOnly=true;}); }
 
+function takeFile(file, kind, card, input){
+  var st=$('.st',card), sizeEl=$('[data-size]',card);
+  if(sizeEl){
+    sizeEl.hidden=false;
+    sizeEl.classList.toggle('is-err', file.size>2.5*1024*1024 && (file.type==='application/pdf'||/\.pdf$/i.test(file.name||'')));
+    sizeEl.textContent=(file.name||'File')+' · '+Math.max(1,Math.round(file.size/1024))+' KB';
+  }
+  if(file.size>8*1024*1024){ st.textContent='That file is over 8 MB. Please send a smaller photo or PDF.'; if(input) input.value=''; return; }
+  st.textContent='Uploading…'; busy++; errEl.hidden=true;
+  var localPreview=null;
+  if(file.type&&file.type.indexOf('image/')===0) localPreview=URL.createObjectURL(file);
+  ensureToken().then(function(){return prepare(file);}).then(function(p){return api('POST',{action:'upload',kind:kind,mime:p.mime,name:p.name,data:p.data});})
+    .then(function(j){ if(localPreview) j.file.preview=localPreview; files.push(j.file); busy--; update(); },
+      function(err){ busy--; if(localPreview) URL.revokeObjectURL(localPreview); st.textContent=uploadError(err); if(input) input.value=''; });
+}
 f.addEventListener('change',function(e){
   var t=e.target; if(!t.matches('input[type=file][data-kind]')||!t.files[0]) return;
-  var file=t.files[0], kind=t.getAttribute('data-kind'), card=t.closest('.up'), st=$('.st',card);
-  st.textContent='Uploading…'; busy++; errEl.hidden=true;
-  ensureToken().then(function(){return prepare(file);}).then(function(p){return api('POST',{action:'upload',kind:kind,mime:p.mime,name:p.name,data:p.data});})
-    .then(function(j){ files.push(j.file); busy--; update(); },
-      function(err){ busy--; st.textContent=uploadError(err); t.value=''; });
+  takeFile(t.files[0], t.getAttribute('data-kind'), t.closest('.up'), t);
+});
+f.addEventListener('dragover',function(e){
+  var card=e.target.closest('[data-drop]'); if(!card) return;
+  e.preventDefault(); card.classList.add('is-over'); var drop=$('.up-drop',card); if(drop) drop.classList.add('is-over');
+});
+f.addEventListener('dragleave',function(e){
+  var card=e.target.closest('[data-drop]'); if(!card) return;
+  card.classList.remove('is-over'); var drop=$('.up-drop',card); if(drop) drop.classList.remove('is-over');
+});
+f.addEventListener('drop',function(e){
+  var card=e.target.closest('[data-drop]'); if(!card) return;
+  e.preventDefault(); card.classList.remove('is-over');
+  var file=e.dataTransfer&&e.dataTransfer.files&&e.dataTransfer.files[0]; if(!file) return;
+  takeFile(file, card.getAttribute('data-drop'), card, $('input[type=file]',card));
 });
 f.addEventListener('click',function(e){
   var b=e.target.closest('[data-remove]'); if(!b) return;

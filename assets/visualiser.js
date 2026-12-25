@@ -313,7 +313,7 @@
         tween(totalEl, q.total, reduce);
         if (totalNEl) { totalNEl.setAttribute('data-fmt', 'ngn'); tween(totalNEl, q.totalNgn, reduce); }
         if (discEl) discEl.textContent = q.discount ? (q.discountLabel + ', −' + fmt(q.discount)) : 'No long-stay discount on these dates';
-        if (depEl) depEl.textContent = 'Refundable caution deposit ' + fmt(q.deposit) + ' (' + fmtN(q.depositNgn) + '), paid separately';
+        if (depEl) depEl.textContent = 'Caution deposit ' + fmt(q.deposit) + ' (' + fmtN(q.depositNgn) + '), paid separately';
         if (quoteNote) {
           quoteNote.hidden = false;
           quoteNote.textContent = usedToday
@@ -322,7 +322,7 @@
         }
       } else {
         if (detail) detail.hidden = true;
-        if (depEl) depEl.textContent = 'Refundable caution deposit ' + fmt(s.depositGbp) + ' (' + fmtN(s.depositNgn) + '), paid separately';
+        if (depEl) depEl.textContent = 'Caution deposit ' + fmt(s.depositGbp) + ' (' + fmtN(s.depositNgn) + '), paid separately';
         if (discEl) discEl.textContent = '';
         if (quoteNote) quoteNote.hidden = true;
       }
@@ -334,6 +334,8 @@
         cta.setAttribute('href', href);
         cta.textContent = CTA_LABEL[stay] || CTA_LABEL.entire;
       }
+      var chosen = document.querySelector('[data-stay-chosen]');
+      if (chosen) chosen.textContent = 'Stay chosen above: ' + ((P.STAYS[stay] && P.STAYS[stay].name) || 'Entire home') + '. Change it with the photographs.';
       syncNightsUi();
     }
 
@@ -405,7 +407,9 @@
     if (stayQs) start = map[stayQs] || stayQs;
     if (!P.STAYS[start]) start = 'entire';
     var checked = document.querySelector('[data-widget] input[name=stay]:checked');
-    if (checked) start = checked.value;
+    if (checked && !stayQs) start = checked.value;
+    else if (checked && stayQs) start = map[stayQs] || stayQs;
+    if (!P.STAYS[start]) start = checked ? checked.value : 'entire';
     var nQs = parseInt(qs.get('nights'), 10);
     if (nQs >= 2) nights = Math.min(28, nQs);
     apply(start, true, true);
