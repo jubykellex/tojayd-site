@@ -20,7 +20,7 @@ Full business context lives in the ops repo `jubykellex/tojayd-hq`: read `docs/C
 - One business number everywhere: **+234 707 006 9822** (`https://wa.me/2347070069822`). The +44 number is retired.
 - Check-in from 2pm, check-out by 11am, minimum 2 nights.
 - Prices come from `pricing.js` only; don't hard-code new ones. From a night: entire home £100 / ₦175,000 (sleeps 8), 3 bedrooms £80 / ₦140,000 (6), 2 bedrooms £60 / ₦110,000 (4), master suite £35 / ₦60,000 (2).
-- Reviews: `config.js` `REVIEWS: []` stays empty until J supplies real reviews given with permission.
+- Reviews: only real reviews given with permission. The site shows approved rows from `/api/reviews/`. `config.js` `REVIEWS` may hold those same real reviews as a fallback, never samples.
 
 ## Brand and design system
 - Colours (tokens in `style.css` `:root`; never write raw hex in rules):

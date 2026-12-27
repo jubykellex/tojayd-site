@@ -108,7 +108,7 @@ test('overview counts paid revenue, pipeline value, drafts and leaves paid test 
   const inTen = new Date(Date.parse(today + 'T00:00:00Z') + 10 * 864e5).toISOString().slice(0, 10);
   const out = await admin.computeOverview(fakeOverviewDb({
     bookings: [
-      { id: 4, channel: 'website', stay_option: 'master', guest_name: 'Test Guest', check_in: '2027-01-10', check_out: '2027-01-12', amount: 1000, status: 'paid', notes: '', paid_at: today, created_at: today },
+      { id: 4, channel: 'website', stay_option: 'master', guest_name: 'Test Guest', check_in: '2027-06-01', check_out: '2027-06-03', amount: 1000, status: 'paid', notes: '', paid_at: today, created_at: today },
       { id: 12, channel: 'website', stay_option: 'entire', guest_name: 'Ada Guest', check_in: inTen, check_out: inTen, amount: 525000, status: 'paid', notes: 'Website booking', paid_at: today, created_at: today },
       { id: 13, channel: 'direct', stay_option: 'two', guest_name: 'Manual Guest', check_in: inTen, check_out: inTen, amount: 220000, status: 'registered', notes: '', paid_at: null, created_at: today }
     ],

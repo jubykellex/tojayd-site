@@ -1,4 +1,4 @@
-// Combined Hobby-plan entry for /api/whatsapp/, /api/enquiry/ and /api/concierge/.
+// Combined Hobby-plan entry for /api/whatsapp/, /api/enquiry/, /api/concierge/ and /api/reviews/.
 // vercel.json rewrites those paths here so the deployment stays within 12 serverless functions.
 // WhatsApp never sends. Concierge fails closed without a key and PDF. Enquiry capture is draft-only.
 // Web Request handler: Vercel Node helpers parse application/json and can consume the signed bytes.
@@ -7,6 +7,7 @@ const crypto = require('crypto');
 const S = require('./_lib/server');
 const W = require('./_lib/whatsapp');
 const O = require('./_lib/ops');
+const Rev = require('./_lib/reviews');
 
 function json(status, body) {
   return new Response(JSON.stringify(body), {
@@ -21,6 +22,7 @@ function kindOf(url) {
   if (path.includes('/whatsapp')) return 'whatsapp';
   if (path.includes('/enquiry')) return 'enquiry';
   if (path.includes('/concierge')) return 'concierge';
+  if (path.includes('/reviews')) return 'reviews';
   return '';
 }
 
@@ -94,6 +96,7 @@ async function fetchHandler(request) {
   if (kind === 'whatsapp') return whatsapp(request, url);
   if (kind === 'enquiry') return enquiry(request);
   if (kind === 'concierge') return concierge(request, url);
+  if (kind === 'reviews') return Rev.handlePublic(request);
   return json(404, { error: 'not_found' });
 }
 

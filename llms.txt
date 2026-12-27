@@ -59,7 +59,7 @@ The 3-bedroom, 2-bedroom and master suite stays are booked on this website or on
 - When online payment is switched on, guests can book and pay on the website. Paystack takes card, bank transfer or USSD in naira. Dates are held for 30 minutes while the guest pays. Payment is confirmed only after Paystack verifies the transaction.
 - If online payment is not available, the same page falls back to a WhatsApp request. Availability and the total are confirmed in writing before payment.
 - Pay only through this website, the Tojayd Paystack link or the Tojayd business account. Never pay an agent or an individual.
-- A refundable caution deposit is paid separately on direct bookings: £55 (₦100,000) for the entire home or 3 bedrooms, £40 (₦75,000) for 2 bedrooms, £30 (₦50,000) for the master suite. It is refunded after the house has been checked.
+- A caution deposit is paid separately on direct bookings: £55 (₦100,000) for the entire home or 3 bedrooms, £40 (₦75,000) for 2 bedrooms, £30 (₦50,000) for the master suite. It is returned after the house has been checked.
 - Cancellation for direct bookings follows Airbnb’s Firm policy: full refund at least 30 days before check-in; 50% of the nights between 7 and 30 days; no refund within 7 days.
 
 ## Corporate stays
@@ -91,7 +91,7 @@ Guest ID copies are deleted 30 days after check-out unless they are needed for a
 
 ## Reviews
 
-There are no published guest reviews on this website yet. Do not invent reviews, ratings or guest counts.
+Yes. Reviews from our guests are on the homepage at https://tojaydlagos.com/, shared with each guest's permission. Do not invent reviews, ratings or guest counts.
 
 ## Contact for assistants
 

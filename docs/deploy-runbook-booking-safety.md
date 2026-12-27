@@ -72,6 +72,7 @@ Migrations are applied by hand. All are safe to run again.
    7. `20261223_turnover_checks.sql` (additive Phase 2 turnover checklist and PIN rate-limit tables)
    8. `20261223_portal_users.sql` (additive portal accounts table for /admin/ email + password sign-in, seeds the owner and Mrs Dami)
    9. `20261224_ops_portal.sql` (additive owner date blocks and custom booking terms only; CRM leads and enquiries stay in the tojayd-hq `crm` schema)
+   10. `20261227_reviews.sql` (website guest reviews table, plus the one approved Ngozi review)
 4. **J approval required.** If any website booking was paid after step 3.5 and before the merge, run the catch-up statement from the header of `2026-12-17c_confirmation_sent.sql` once, immediately before merging (otherwise that guest could get a second confirmation email from the cron).
 5. **J approval required.** Only **then** merge PR #13 to `main`. Vercel deploys `main` automatically. `bookings_no_overlap` must exist before or together with this deploy; without it the new code answers 503 on checkout and confirmation.
 
@@ -98,6 +99,12 @@ Use obviously fake data on the Paystack **test** key only if a preview is availa
 3. **Data-loss caveats** (also in the header of each file): dropping `booking_pay_refs` forgets older payment-link references; dropping the lease or confirmation columns forgets which emails were already sent; dropping the unique index allows a second guest invite for one booking again; dropping the constraint reopens the double-payment race. The `btree_gist` extension is left installed.
 
 Each block is the content of the matching file in `db/rollbacks/`.
+
+### 4.-3 `20261227_reviews`
+
+```sql
+DROP TABLE IF EXISTS reviews;
+```
 
 ### 4.-2 `20261224_ops_portal`
 

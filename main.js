@@ -381,13 +381,63 @@ if(lb&&$('[data-photos]')){
 var mb=$('.mbar'), bk=$('#book');
 if(mb&&bk&&'IntersectionObserver' in window){ new IntersectionObserver(function(es){es.forEach(function(x){mb.classList.toggle('away',x.isIntersecting);});},{threshold:0.15}).observe(bk); }
 
-/* ---------- v5: guest reviews, only when real ones are listed in config.js ---------- */
-var RV=(C.REVIEWS||[]).filter(function(r){return r&&r.quote&&r.name;});
-if(RV.length){ $$('[data-reviews]').forEach(function(sec){ var box=$('[data-revs]',sec);
-  RV.slice(0,6).forEach(function(r){ var f=document.createElement('figure'), q=document.createElement('blockquote'), c=document.createElement('figcaption');
-    q.textContent='“'+r.quote+'”'; c.textContent=r.name+(r.stay?', '+r.stay:'')+(r.date?', '+r.date:'')+(r.source?' · '+r.source:'');
-    f.appendChild(q); f.appendChild(c); box.appendChild(f); });
-  sec.hidden=false; }); }
+/* ---------- guest reviews: approved API rows, with config.js as a real-review fallback ---------- */
+(function(){
+  var secs=$$('[data-reviews]'); if(!secs.length) return;
+  function starsEl(rating){
+    var wrap=document.createElement('span'); wrap.className='rev-stars'; wrap.setAttribute('aria-hidden','true');
+    var n=Math.max(0,Math.min(5,Number(rating)||0));
+    for(var i=1;i<=5;i++){ var s=document.createElement('span'); s.textContent='★';
+      if(n>=i) s.className='is-on'; else if(n>=i-0.5) s.className='is-half';
+      wrap.appendChild(s); }
+    return wrap;
+  }
+  function stayLine(r){
+    return [r.stay, r.stayMonth||r.date].filter(Boolean).join(' · ');
+  }
+  function card(r){
+    var f=document.createElement('figure'); f.className='rev-card';
+    var score=document.createElement('p'); score.className='rev-score';
+    score.appendChild(starsEl(r.rating));
+    var lab=document.createElement('span'); lab.className='rev-score-l';
+    var bits=[]; if(r.scoreLabel||r.score) bits.push(r.scoreLabel||r.score);
+    if(r.rating) bits.push(String(r.rating).replace(/\.0$/,'')+' out of 5');
+    lab.textContent=bits.join(' · ');
+    score.appendChild(lab); f.appendChild(score);
+    var q=document.createElement('blockquote'); q.textContent=r.text||r.quote||''; f.appendChild(q);
+    var c=document.createElement('figcaption');
+    var nm=document.createElement('span'); nm.className='rev-name'; nm.textContent=r.name||''; c.appendChild(nm);
+    var st=stayLine(r); if(st){ var ss=document.createElement('span'); ss.className='rev-stay'; ss.textContent=st; c.appendChild(ss); }
+    if(r.source){ var so=document.createElement('span'); so.className='rev-src'; so.textContent=r.source; c.appendChild(so); }
+    f.appendChild(c); return f;
+  }
+  function paint(list){
+    var rows=(list||[]).filter(function(r){ return r && (r.text||r.quote) && r.name; });
+    secs.forEach(function(sec){
+      var box=$('[data-revs]',sec), avg=$('[data-revs-avg]',sec), hint=$('[data-revs-hint]',sec);
+      if(!box) return;
+      box.textContent='';
+      if(!rows.length){ sec.hidden=true; return; }
+      rows.forEach(function(r){ box.appendChild(card(r)); });
+      box.setAttribute('data-count', String(rows.length));
+      if(avg){
+        var sum=rows.reduce(function(a,r){ return a+(Number(r.rating)||0); },0);
+        var n=rows.filter(function(r){ return Number(r.rating); }).length;
+        if(n){ avg.hidden=false; avg.textContent=(Math.round((sum/n)*10)/10)+' from '+n+' guest review'+(n===1?'':'s'); }
+        else avg.hidden=true;
+      }
+      if(hint) hint.hidden=rows.length<2;
+      sec.hidden=false;
+    });
+  }
+  var fallback=(C.REVIEWS||[]).map(function(r){ return { name:r.name, text:r.quote, stay:r.stay, stayMonth:r.date, source:r.source, rating:r.rating, scoreLabel:r.score }; });
+  if(fallback.length) paint(fallback);
+  fetch('/api/reviews/').then(function(r){ if(!r.ok) throw 0; return r.json(); }).then(function(j){
+    var list=(j&&j.reviews)||[];
+    if(list.length) paint(list);
+    else if(!fallback.length) paint([]);
+  }).catch(function(){ if(!fallback.length) paint([]); });
+})();
 
 /* ---------- v5: area map loads from OpenStreetMap only when asked ---------- */
 $$('[data-map]').forEach(function(m){ var b=$('button',m); if(!b)return; b.addEventListener('click',function(){

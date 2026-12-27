@@ -84,6 +84,7 @@
     <button type="button" data-tab="pipeline" aria-pressed="false"><svg class="ico" width="16" height="16" aria-hidden="true"><use href="#i-columns-3"/></svg> Pipeline</button>
     <button type="button" data-tab="followups" aria-pressed="false"><svg class="ico" width="16" height="16" aria-hidden="true"><use href="#i-list-checks"/></svg> Follow-ups</button>
     <button type="button" data-tab="list" aria-pressed="false"><svg class="ico" width="16" height="16" aria-hidden="true"><use href="#i-clipboard-check"/></svg> Guest registrations</button>
+    <button type="button" data-tab="reviews" aria-pressed="false"><svg class="ico" width="16" height="16" aria-hidden="true"><use href="#i-message-circle"/></svg> Reviews</button>
     <button type="button" data-tab="web" aria-pressed="false"><svg class="ico" width="16" height="16" aria-hidden="true"><use href="#i-globe"/></svg> Website bookings</button>
     <button type="button" data-tab="prices" aria-pressed="false"><svg class="ico" width="16" height="16" aria-hidden="true"><use href="#i-tag"/></svg> Prices</button>
     <button type="button" data-tab="new" aria-pressed="false"><svg class="ico" width="16" height="16" aria-hidden="true"><use href="#i-link"/></svg> New booking link</button>
@@ -96,7 +97,7 @@
     <button type="button" data-logout><svg class="ico" width="16" height="16" aria-hidden="true"><use href="#i-log-out"/></svg> Lock</button>
    </nav>
    <div class="work">
-  <div class="tabs" role="group" aria-label="View"><button type="button" data-tab="overview" aria-pressed="true">Overview</button><button type="button" data-tab="pipeline" aria-pressed="false">Pipeline</button><button type="button" data-tab="list" aria-pressed="false">Guest registrations</button><button type="button" data-tab="calendar" aria-pressed="false">Calendar</button><button type="button" data-tab="prices" aria-pressed="false">Prices</button><button type="button" data-tab="commissions" aria-pressed="false">Commissions</button><button type="button" data-tab="followups" aria-pressed="false">Follow-ups</button><button type="button" data-tab="inbox" aria-pressed="false">WhatsApp</button><button type="button" data-tab="turnover" aria-pressed="false">Turnover checks</button><button type="button" data-tab="new" aria-pressed="false">New booking link</button><button type="button" data-tab="web" aria-pressed="false">Website bookings</button><button type="button" data-tab="team" data-owner-only aria-pressed="false">Team</button><a class="tab-link" href="/turnover/" style="margin-left:auto">Turnover checklist</a><button type="button" data-logout>Lock</button></div>
+  <div class="tabs" role="group" aria-label="View"><button type="button" data-tab="overview" aria-pressed="true">Overview</button><button type="button" data-tab="pipeline" aria-pressed="false">Pipeline</button><button type="button" data-tab="list" aria-pressed="false">Guest registrations</button><button type="button" data-tab="reviews" aria-pressed="false">Reviews</button><button type="button" data-tab="calendar" aria-pressed="false">Calendar</button><button type="button" data-tab="prices" aria-pressed="false">Prices</button><button type="button" data-tab="commissions" aria-pressed="false">Commissions</button><button type="button" data-tab="followups" aria-pressed="false">Follow-ups</button><button type="button" data-tab="inbox" aria-pressed="false">WhatsApp</button><button type="button" data-tab="turnover" aria-pressed="false">Turnover checks</button><button type="button" data-tab="new" aria-pressed="false">New booking link</button><button type="button" data-tab="web" aria-pressed="false">Website bookings</button><button type="button" data-tab="team" data-owner-only aria-pressed="false">Team</button><a class="tab-link" href="/turnover/" style="margin-left:auto">Turnover checklist</a><button type="button" data-logout>Lock</button></div>
 
   <div data-view="overview">
    <div class="view-head">
@@ -293,6 +294,11 @@
    <div data-detail></div>
   </div>
 
+  <div data-view="reviews" hidden>
+   <h2>Reviews</h2>
+   <p class="small">Website reviews stay hidden until you approve them. Approve is available only when the guest agreed that Tojayd may show their first name and review. Hide takes a published review off the website.</p>
+   <div class="card" style="padding:12px 20px;overflow-x:auto"><table><thead><tr><th>Guest</th><th>Rating</th><th>Review</th><th class="hide-sm">Could be better</th><th>Consent</th><th>Status</th><th></th></tr></thead><tbody data-reviews-admin><tr><td colspan="7">Loading…</td></tr></tbody></table></div>
+  </div>
   <div data-view="web" hidden>
    <h2>Website bookings</h2>
    <p class="small">Paid online through Paystack. "Waiting to pay" holds the dates for 30 minutes, then lets them go.</p>
