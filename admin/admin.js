@@ -77,7 +77,7 @@ $('[data-setup-form]').addEventListener('submit',function(e){ e.preventDefault()
 $$('[data-tab]').forEach(function(b){ b.addEventListener('click',function(){
   $$('[data-tab]').forEach(function(x){x.setAttribute('aria-pressed',String(x===b));});
   $$('[data-view]').forEach(function(v){v.hidden=v.getAttribute('data-view')!==b.getAttribute('data-tab');});
-  if(b.getAttribute('data-tab')==='list') refresh(); if(b.getAttribute('data-tab')==='web') web(); if(b.getAttribute('data-tab')==='turnover') turnover(); if(b.getAttribute('data-tab')==='team') team();
+  if(b.getAttribute('data-tab')==='list') refresh(); if(b.getAttribute('data-tab')==='web') web(); if(b.getAttribute('data-tab')==='turnover') turnover(); if(b.getAttribute('data-tab')==='team') team(); if(b.getAttribute('data-tab')==='reviews') reviews();
   var more=$('.work > .tabs'); if(more) more.classList.remove('open');
   var moreBtn=$('[data-more-tabs]'); if(moreBtn) moreBtn.setAttribute('aria-pressed','false'); }); });
 
@@ -199,6 +199,27 @@ $('[data-new]').addEventListener('submit',function(e){
 });
 $('[data-new-out]').addEventListener('click',function(e){ var c=e.target.closest('[data-copy2]'); if(!c) return; var t=c.getAttribute('data-copy2');
   (navigator.clipboard?navigator.clipboard.writeText(t):Promise.reject()).then(function(){c.textContent='Copied'; toast('Copied');},function(){window.prompt('Copy the link:',t);}); });
+
+/* ---- guest reviews ---- */
+function reviews(){ var host=$('[data-reviews-admin]'); if(!host) return; host.innerHTML='<tr><td colspan="7">Loading…</td></tr>';
+  api('GET','?action=reviews').then(function(j){
+    var rows=j.reviews||[];
+    if(!rows.length){ host.innerHTML='<tr><td colspan="7">No reviews yet.</td></tr>'; return; }
+    host.innerHTML=rows.map(function(r){
+      var consent=r.consent===true||r.consent==='t'||r.consent==='true';
+      var approved=r.approved===true||r.approved==='t'||r.approved==='true';
+      var approve=approved?'':('<button class="btn" type="button" data-review-approve="'+Number(r.id)+'"'+(consent?'':' disabled')+'>Approve</button>');
+      var hide=approved?('<button class="btn line" type="button" data-review-hide="'+Number(r.id)+'">Hide</button>'):'';
+      return '<tr><td>'+esc(r.name)+'<div class="small">'+esc(r.stay||'')+(r.stay_month?' · '+esc(r.stay_month):'')+'<br>'+esc(r.source||'')+'</div></td><td>'+esc(r.rating)+(r.score_label?' · '+esc(r.score_label):'')+'</td><td>'+esc(r.text)+'</td><td class="hide-sm">'+esc(r.improve||'—')+'</td><td>'+(consent?'Yes':'No')+'</td><td>'+(approved?'On the website':'Waiting')+'</td><td class="acts">'+approve+hide+'</td></tr>';
+    }).join('');
+  },function(e){ if(e!=='auth') host.innerHTML='<tr><td colspan="7">Could not load reviews.</td></tr>'; });
+}
+document.addEventListener('click',function(e){
+  var a=e.target.closest('[data-review-approve]'), h=e.target.closest('[data-review-hide]');
+  if(!a&&!h) return;
+  var id=Number((a||h).getAttribute(a?'data-review-approve':'data-review-hide'));
+  api('POST','',{action:a?'review_approve':'review_hide',id:id}).then(function(){ reviews(); toast(a?'Review approved':'Review hidden'); },function(err){ if(err!=='auth') alert(err==='consent_required'?'This guest did not give permission to publish.':'Could not update the review.'); });
+});
 
 /* ---- turnover comparison ---- */
 var turnoverBlob='';

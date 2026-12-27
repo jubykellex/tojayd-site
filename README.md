@@ -15,7 +15,7 @@ Licensed under the Unsplash License (free for commercial use, no permission need
 
 ## Guest reviews
 
-Add real reviews to `REVIEWS` in `config.js`, word for word and with the guest's permission. The "What guests say" block on the home page and every stay page stays hidden while the list is empty.
+Approved guest reviews with consent load from `/api/reviews/` and appear in "What guests say" on the home page and stay pages. `REVIEWS` in `config.js` is only a fallback of real reviews, copied word for word. Guests send a review at `/review/`. Nothing is published until it is approved in `/admin/` (Reviews). See `docs/reviews.md`.
 
 ## Database migrations and the Postgres integration test
 

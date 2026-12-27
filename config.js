@@ -12,9 +12,11 @@ window.TOJAYD_CONFIG = {
   // Booking.com property URL (entire home only). Empty = hidden.
   BOOKING_COM: "",
 
-  // Guest reviews. Empty = the reviews block stays hidden. Real reviews only, copied word for word, with the guest's permission.
-  // Example: { quote: "…", name: "Adaeze", stay: "Entire home", date: "January 2027", source: "Airbnb" }
-  REVIEWS: [],
+  // Guest reviews fallback if the reviews API is unavailable. Real reviews only, copied word for word, with the guest's permission.
+  // The live list is loaded from /api/reviews/ (approved rows with consent).
+  REVIEWS: [
+    { quote: "Homely. Beautiful… You are a great host.", name: "Ngozi", stay: "Family stay", date: "December 2026", source: "Via WhatsApp", rating: 4.5, score: "9/10" }
+  ],
 
   // Visitor statistics. No keys are shipped. Plausible is cookieless (no banner). GA4 sets cookies, so the site asks for consent first.
   // If you switch either on, update the Privacy section on /policies/ to name the service.

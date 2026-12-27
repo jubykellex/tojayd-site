@@ -4,7 +4,8 @@
   "rewrites": [
     { "source": "/api/whatsapp/", "destination": "/api/hooks/?kind=whatsapp" },
     { "source": "/api/enquiry/", "destination": "/api/hooks/?kind=enquiry" },
-    { "source": "/api/concierge/", "destination": "/api/hooks/?kind=concierge" }
+    { "source": "/api/concierge/", "destination": "/api/hooks/?kind=concierge" },
+    { "source": "/api/reviews/", "destination": "/api/hooks/?kind=reviews" }
   ],
   "headers": [
     {

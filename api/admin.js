@@ -25,6 +25,7 @@ const P = require('../pricing.js');
 const R = require('../admin/revenue.js');
 const Ready = require('../admin/readiness.js');
 const Exec = require('../admin/executive.js');
+const Rev = require('./_lib/reviews');
 
 const PAID = ['paid', 'confirmed', 'registered', 'checked_in', 'checked_out'];
 const TEST_BOOKING_ID = 4;
@@ -741,6 +742,10 @@ const handler = S.handler(async (req, res, q) => {
       if (overrides['lead:' + id]) detail.priorityOverride = overrides['lead:' + id];
       return S.send(res, 200, detail);
     }
+    if (action === 'reviews') {
+      try { return S.send(res, 200, { reviews: await Rev.listAdmin(q) }); }
+      catch (e) { if (missing(e)) return S.send(res, 200, { reviews: [], tableReady: false }); throw e; }
+    }
     if (action === 'bookings') {
       const rows = await q(`SELECT id, link_token, stay_option, guest_name, email, phone, check_in::text AS check_in, check_out::text AS check_out, guests, amount, status, pay_ref, paid_at, notes
         FROM bookings WHERE channel = 'website' AND status IN ('paid','pending_payment','payment_link','refund_due') ORDER BY check_in DESC LIMIT 100`);
@@ -752,6 +757,14 @@ const handler = S.handler(async (req, res, q) => {
 
   if (req.method !== 'POST') return S.fail(res, 405, 'method');
   const b = S.body(req);
+
+  if (b.action === 'review_approve' || b.action === 'review_hide') {
+    const rid = parseInt(b.id, 10) || 0;
+    if (!rid) return S.fail(res, 400, 'missing_id');
+    const result = await Rev.setApproved(q, rid, b.action === 'review_approve');
+    if (result.error) return S.fail(res, result.status, result.error);
+    return S.send(res, 200, result);
+  }
 
   if (b.action === 'create') {
     const stay = S.str(b.stay, 10), checkIn = S.str(b.checkIn, 10), checkOut = S.str(b.checkOut, 10);

@@ -21,7 +21,8 @@ test('privacy page is published with the approved retention wording', () => {
   assert.match(html, /six years after the end of the booking/);
   assert.match(html, /Nigeria Data Protection Act 2023/);
   assert.match(html, /30 days after check-out/);
-  assert.match(html, /Last updated: 18 December 2026/);
+  assert.match(html, /Last updated: 27 December 2026/);
+  assert.match(html, /Guest reviews:/);
   assert.doesNotMatch(html, /Draft, awaiting approval/);
   assert.doesNotMatch(html, /\[For J to confirm/);
   assert.match(read('sitemap.xml'), /\/privacy\//);
