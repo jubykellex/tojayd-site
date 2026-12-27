@@ -63,6 +63,8 @@ test('thank-you branch sends 4 and 5 to Google and 3 or below to a personal foll
   assert.match(read('review/index.html'), /noindex/);
   assert.match(read('review/review.js'), /rating>=4\?'google':'followup'/);
   assert.match(read('review/review.js'), /if\(n<1\)/);
+  assert.match(read('style.css'), /\.review-wrap\{max-width:40rem;padding:var\(--s8\) var\(--gut\) var\(--s9\)\}/);
+  assert.match(read('review/index.html'), /class="wrap review-wrap"/);
 });
 
 test('public reviews endpoint lists approved rows and stores a new review unpublished', async () => {
