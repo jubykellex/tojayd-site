@@ -1220,7 +1220,7 @@ body.qb-on footer{padding-bottom:calc(var(--s10) + 88px)}
 }
 
 /* guest review form */
-.review-wrap{max-width:40rem;padding:var(--s8) 0 var(--s9)}
+.review-wrap{max-width:40rem;padding:var(--s8) var(--gut) var(--s9)}
 .review-form,.review-thanks{padding:var(--s6);background:var(--white);border:1px solid var(--line)}
 .review-form .rate{border:0;margin:0 0 var(--s5);padding:0}
 .review-form legend{font-size:var(--fs-meta);color:var(--ink-3);margin-bottom:var(--s2)}
