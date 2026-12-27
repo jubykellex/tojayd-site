@@ -62,6 +62,7 @@ test('thank-you branch sends 4 and 5 to Google and 3 or below to a personal foll
   assert.match(page, /Jubril will personally follow up/);
   assert.match(read('review/index.html'), /noindex/);
   assert.match(read('review/review.js'), /rating>=4\?'google':'followup'/);
+  assert.match(read('review/review.js'), /if\(n<1\)/);
 });
 
 test('public reviews endpoint lists approved rows and stores a new review unpublished', async () => {

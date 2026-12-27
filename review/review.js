@@ -8,13 +8,23 @@ var ratingInput=form.elements.rating, nameInput=form.elements.name;
 var GOOGLE='https://search.google.com/local/writereview?placeid=ChIJCxTGGy_1OxARDAwgCqNXuPI';
 
 function setRating(n){
-  n=Math.max(1,Math.min(5,Number(n)||0));
-  ratingInput.value=n?String(n):'';
+  n=Number(n)||0;
+  if(n<1){
+    ratingInput.value='';
+    stars.forEach(function(b,i){
+      b.setAttribute('aria-checked','false');
+      b.classList.remove('is-on');
+      b.tabIndex=i===0?0:-1;
+    });
+    return;
+  }
+  n=Math.max(1,Math.min(5,n));
+  ratingInput.value=String(n);
   stars.forEach(function(b){
     var v=Number(b.getAttribute('data-star'));
     b.setAttribute('aria-checked', v===n ? 'true' : 'false');
     b.classList.toggle('is-on', v<=n);
-    b.tabIndex = v===n || (!n && v===1) ? 0 : -1;
+    b.tabIndex = v===n ? 0 : -1;
   });
 }
 stars.forEach(function(b){

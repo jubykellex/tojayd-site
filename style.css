@@ -388,6 +388,7 @@ footer .legal{margin-top:var(--s7);font-size:.8125rem}
   .revs figure,.revs .rev-card{flex:0 0 min(86vw,22rem);scroll-snap-align:center}
   .revs[data-count="1"]{display:grid;overflow:visible}
   .revs[data-count="1"] figure{flex:none;width:100%}
+  .has-cbar .revs-sec{padding-bottom:calc(var(--s8) + 80px)}
 }
 /* all-photos grid */
 .pg{position:fixed;inset:0;z-index:85;background:var(--ivory);overflow-y:auto;display:none}
