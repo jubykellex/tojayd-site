@@ -392,9 +392,46 @@ if(mb&&bk&&'IntersectionObserver' in window){ new IntersectionObserver(function(
       wrap.appendChild(s); }
     return wrap;
   }
+  var STAY_LABELS={entire:'Entire home',three:'3-Bedroom',two:'2-Bedroom',master:'Master suite'};
   function stayLine(r){
-    return [r.stay, r.stayMonth||r.date].filter(Boolean).join(' · ');
+    var parts=[];
+    if(r.verifiedStay) parts.push('Verified stay');
+    if(r.stayOption&&STAY_LABELS[r.stayOption]) parts.push(STAY_LABELS[r.stayOption]);
+    else if(r.stay) parts.push(r.stay);
+    var mo=r.stayMonth||r.date; if(mo) parts.push(mo);
+    return parts.join(' · ');
   }
+
+  /* ---- inline photo lightbox ---- */
+  var revLBEl=null;
+  function closeRevLB(){ if(revLBEl&&revLBEl.parentNode){ revLBEl.parentNode.removeChild(revLBEl); revLBEl=null; } document.removeEventListener('keydown',revLbEsc); }
+  function revLbEsc(e){ if(e.key==='Escape') closeRevLB(); }
+  function openRevLB(src,alt){
+    closeRevLB();
+    var m=document.createElement('div'); m.className='rev-lb'; revLBEl=m;
+    var d=document.createElement('div'); d.className='rev-lb-dialog'; d.setAttribute('role','dialog'); d.setAttribute('aria-modal','true'); d.setAttribute('aria-label',alt||'Guest photo');
+    var cl=document.createElement('button'); cl.type='button'; cl.className='btn line rev-lb-close'; cl.textContent='Close'; cl.addEventListener('click',closeRevLB);
+    var img=document.createElement('img'); img.src=src; img.alt=alt||'Guest review photo'; img.className='rev-lb-img';
+    d.appendChild(cl); d.appendChild(img); m.appendChild(d);
+    m.addEventListener('click',function(e){ if(e.target===m) closeRevLB(); });
+    document.body.appendChild(m); requestAnimationFrame(function(){ m.classList.add('open'); }); document.addEventListener('keydown',revLbEsc);
+    cl.focus();
+  }
+
+  function photoStrip(photos){
+    if(!photos||!photos.length) return null;
+    var strip=document.createElement('div'); strip.className='rev-photos';
+    photos.forEach(function(p,i){
+      var btn=document.createElement('button'); btn.type='button'; btn.className='rev-photo-btn'; btn.setAttribute('aria-label','View guest photo '+(i+1));
+      var img=document.createElement('img'); img.src=p.url; img.alt='Guest photo '+(i+1); img.loading='lazy'; img.width=72; img.height=72;
+      if(p.width&&p.height){ img.setAttribute('width',p.width<p.height?72:Math.round(72*p.width/p.height)); img.setAttribute('height',p.height<p.width?72:Math.round(72*p.height/p.width)); }
+      btn.appendChild(img);
+      btn.addEventListener('click',function(){ openRevLB(p.url,'Guest photo '+(i+1)); });
+      strip.appendChild(btn);
+    });
+    return strip;
+  }
+
   function card(r){
     var f=document.createElement('figure'); f.className='rev-card';
     var score=document.createElement('p'); score.className='rev-score';
@@ -405,6 +442,8 @@ if(mb&&bk&&'IntersectionObserver' in window){ new IntersectionObserver(function(
     lab.textContent=bits.join(' · ');
     score.appendChild(lab); f.appendChild(score);
     var q=document.createElement('blockquote'); q.textContent=r.text||r.quote||''; f.appendChild(q);
+    /* Photo strip */
+    var ps=photoStrip(r.photos); if(ps) f.appendChild(ps);
     var c=document.createElement('figcaption');
     var nm=document.createElement('span'); nm.className='rev-name'; nm.textContent=r.name||''; c.appendChild(nm);
     var st=stayLine(r); if(st){ var ss=document.createElement('span'); ss.className='rev-stay'; ss.textContent=st; c.appendChild(ss); }

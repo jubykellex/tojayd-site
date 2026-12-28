@@ -201,24 +201,84 @@ $('[data-new-out]').addEventListener('click',function(e){ var c=e.target.closest
   (navigator.clipboard?navigator.clipboard.writeText(t):Promise.reject()).then(function(){c.textContent='Copied'; toast('Copied');},function(){window.prompt('Copy the link:',t);}); });
 
 /* ---- guest reviews ---- */
-function reviews(){ var host=$('[data-reviews-admin]'); if(!host) return; host.innerHTML='<tr><td colspan="7">Loading…</td></tr>';
+var STAY_LABELS={entire:'Entire home',three:'3-Bedroom',two:'2-Bedroom',master:'Master suite'};
+function photoStatusBadge(s){ var cls=s==='approved'?'rev-badge-approved':s==='rejected'?'rev-badge-rejected':'rev-badge-pending'; return '<span class="rev-badge '+cls+'">'+esc(s.charAt(0).toUpperCase()+s.slice(1))+'</span>'; }
+function photoThumbHtml(p){
+  var src='/api/admin/?action=review_photo&id='+Number(p.id);
+  return '<span class="admin-photo-wrap">'+
+    '<img src="'+src+'" alt="Guest photo" width="64" height="64" class="admin-photo-thumb" data-photo-enlarge="'+Number(p.id)+'" loading="lazy">'+
+    photoStatusBadge(p.status)+
+    (p.status!=='approved'?'<button class="btn" type="button" data-photo-approve="'+Number(p.id)+'">Approve</button>':'')+
+    (p.status!=='rejected'?'<button class="btn line" type="button" data-photo-reject="'+Number(p.id)+'">Reject</button>':'')+
+    '</span>';
+}
+function reviewStayControls(r){
+  var verified=r.verified_stay===true||r.verified_stay==='t'||r.verified_stay==='true';
+  var stayOpt=r.stay_option||'';
+  return '<div class="admin-stay-controls">'+
+    '<select class="admin-stay-sel" data-rev-stay-opt="'+Number(r.id)+'">'+
+      '<option value=""'+(stayOpt===''?' selected':'')+'>—</option>'+
+      Object.keys(STAY_LABELS).map(function(k){ return '<option value="'+k+'"'+(stayOpt===k?' selected':'')+'>'+STAY_LABELS[k]+'</option>'; }).join('')+
+    '</select>'+
+    '<label class="chk-line" style="margin-left:4px;white-space:nowrap"><input type="checkbox" data-rev-verified="'+Number(r.id)+'"'+(verified?' checked':'')+' style="margin-right:4px"> Verified stay</label>'+
+    '</div>';
+}
+function reviews(){ var host=$('[data-reviews-admin]'); if(!host) return; host.innerHTML='<tr><td colspan="8">Loading…</td></tr>';
   api('GET','?action=reviews').then(function(j){
     var rows=j.reviews||[];
-    if(!rows.length){ host.innerHTML='<tr><td colspan="7">No reviews yet.</td></tr>'; return; }
+    if(!rows.length){ host.innerHTML='<tr><td colspan="8">No reviews yet.</td></tr>'; return; }
     host.innerHTML=rows.map(function(r){
       var consent=r.consent===true||r.consent==='t'||r.consent==='true';
       var approved=r.approved===true||r.approved==='t'||r.approved==='true';
-      var approve=approved?'':('<button class="btn" type="button" data-review-approve="'+Number(r.id)+'"'+(consent?'':' disabled')+'>Approve</button>');
+      var approve=approved?'':('<button class="btn" type="button" data-review-approve="'+Number(r.id)+'"'+(consent?'':' disabled title="Guest must consent first"')+'>Approve</button>');
       var hide=approved?('<button class="btn line" type="button" data-review-hide="'+Number(r.id)+'">Hide</button>'):'';
-      return '<tr><td>'+esc(r.name)+'<div class="small">'+esc(r.stay||'')+(r.stay_month?' · '+esc(r.stay_month):'')+'<br>'+esc(r.source||'')+'</div></td><td>'+esc(r.rating)+(r.score_label?' · '+esc(r.score_label):'')+'</td><td>'+esc(r.text)+'</td><td class="hide-sm">'+esc(r.improve||'—')+'</td><td>'+(consent?'Yes':'No')+'</td><td>'+(approved?'On the website':'Waiting')+'</td><td class="acts">'+approve+hide+'</td></tr>';
+      var photos=(r.photos||[]);
+      var photoHtml=photos.length?('<div class="admin-photos">'+photos.map(photoThumbHtml).join('')+'</div>'):'';
+      return '<tr><td>'+esc(r.name)+'<div class="small">'+esc(r.stay||'')+(r.stay_month?' · '+esc(r.stay_month):'')+'<br>'+esc(r.source||'')+'</div>'+reviewStayControls(r)+'</td><td>'+esc(r.rating)+(r.score_label?' · '+esc(r.score_label):'')+'</td><td>'+esc(r.text)+'</td><td class="hide-sm">'+esc(r.improve||'—')+'</td><td>'+(consent?'Yes':'No')+'</td><td>'+(approved?'On the website':'Waiting')+'</td><td>'+photoHtml+'</td><td class="acts">'+approve+hide+'</td></tr>';
     }).join('');
-  },function(e){ if(e!=='auth') host.innerHTML='<tr><td colspan="7">Could not load reviews.</td></tr>'; });
+  },function(e){ if(e!=='auth') host.innerHTML='<tr><td colspan="8">Could not load reviews.</td></tr>'; });
 }
+
+/* ---- photo lightbox ---- */
+var photoLBBlob='';
+function closePhotoLB(){ var m=$('[data-photo-lb]'); if(!m) return; m.classList.remove('open'); setTimeout(function(){ if(m.parentNode) m.parentNode.removeChild(m); if(photoLBBlob){URL.revokeObjectURL(photoLBBlob);photoLBBlob='';} },210); document.removeEventListener('keydown',lbEsc); }
+function lbEsc(e){ if(e.key==='Escape') closePhotoLB(); }
+function openPhotoLB(id){ fetch('/api/admin/?action=review_photo&id='+encodeURIComponent(id),{headers:{'x-admin-key':pw}}).then(function(r){ if(r.status===401){lock('Your session has ended.');throw'auth';} if(!r.ok) throw 0; return r.blob(); }).then(function(blob){ photoLBBlob=URL.createObjectURL(blob); var m=document.createElement('div'); m.className='turn-modal'; m.setAttribute('data-photo-lb',''); m.innerHTML='<div class="turn-dialog" role="dialog" aria-modal="true" aria-label="Guest review photo"><button type="button" class="btn line turn-close">Close</button><img src="'+photoLBBlob+'" alt="Guest review photo" style="max-width:100%;max-height:70vh;display:block;margin:12px auto 0;border-radius:4px"></div>'; document.querySelector('.ad').appendChild(m); requestAnimationFrame(function(){ m.classList.add('open'); }); m.addEventListener('click',function(e){ if(e.target===m) closePhotoLB(); }); $('.turn-close',m).addEventListener('click',closePhotoLB); document.addEventListener('keydown',lbEsc); },function(e){ if(e!=='auth') alert('Could not load the photo.'); }); }
+
 document.addEventListener('click',function(e){
   var a=e.target.closest('[data-review-approve]'), h=e.target.closest('[data-review-hide]');
-  if(!a&&!h) return;
-  var id=Number((a||h).getAttribute(a?'data-review-approve':'data-review-hide'));
-  api('POST','',{action:a?'review_approve':'review_hide',id:id}).then(function(){ reviews(); toast(a?'Review approved':'Review hidden'); },function(err){ if(err!=='auth') alert(err==='consent_required'?'This guest did not give permission to publish.':'Could not update the review.'); });
+  if(a||h){
+    var id=Number((a||h).getAttribute(a?'data-review-approve':'data-review-hide'));
+    api('POST','',{action:a?'review_approve':'review_hide',id:id}).then(function(){ reviews(); toast(a?'Review approved':'Review hidden'); },function(err){ if(err!=='auth') alert(err==='consent_required'?'This guest did not give permission to publish.':'Could not update the review.'); });
+    return;
+  }
+  var pa=e.target.closest('[data-photo-approve]'), pr=e.target.closest('[data-photo-reject]');
+  if(pa||pr){
+    var pid=Number((pa||pr).getAttribute(pa?'data-photo-approve':'data-photo-reject'));
+    api('POST','',{action:pa?'photo_approve':'photo_reject',id:pid}).then(function(){ reviews(); toast(pa?'Photo approved':'Photo rejected'); },function(err){ if(err!=='auth') alert('Could not update the photo.'); });
+    return;
+  }
+  var el=e.target.closest('[data-photo-enlarge]');
+  if(el){ openPhotoLB(Number(el.getAttribute('data-photo-enlarge'))); return; }
+});
+
+document.addEventListener('change',function(e){
+  var sel=e.target.closest('[data-rev-stay-opt]');
+  if(sel){
+    var rid=Number(sel.getAttribute('data-rev-stay-opt'));
+    var chk=document.querySelector('[data-rev-verified="'+rid+'"]');
+    var verified=chk?chk.checked:undefined;
+    api('POST','',{action:'review_set_verified',id:rid,stay_option:sel.value||null,verified:verified}).then(function(){ toast('Stay updated'); },function(err){ if(err!=='auth') alert('Could not update stay option.'); });
+    return;
+  }
+  var vchk=e.target.closest('[data-rev-verified]');
+  if(vchk){
+    var rid2=Number(vchk.getAttribute('data-rev-verified'));
+    var staySelEl=document.querySelector('[data-rev-stay-opt="'+rid2+'"]');
+    var stayOpt=staySelEl?staySelEl.value||null:undefined;
+    api('POST','',{action:'review_set_verified',id:rid2,verified:vchk.checked,stay_option:stayOpt}).then(function(){ toast('Stay updated'); },function(err){ if(err!=='auth') alert('Could not update verified stay.'); });
+    return;
+  }
 });
 
 /* ---- turnover comparison ---- */

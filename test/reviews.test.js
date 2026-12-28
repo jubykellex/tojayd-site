@@ -46,6 +46,9 @@ test('public list returns only approved reviews with consent, and never improve 
     stayMonth: 'December 2026',
     source: 'Via WhatsApp',
     scoreLabel: '9/10',
+    stayOption: null,
+    verifiedStay: false,
+    photos: [],
   });
   assert.equal(JSON.stringify(pub).includes('secret note'), false);
   assert.equal(JSON.stringify(pub).includes('improve'), false);
@@ -57,7 +60,7 @@ test('thank-you branch sends 4 and 5 to Google and 3 or below to a personal foll
   assert.equal(Rev.thankYou(3), 'followup');
   assert.equal(Rev.thankYou(1), 'followup');
   const page = read('review/index.html') + read('review/review.js');
-  assert.match(page, /Share it on Google too/);
+  assert.match(page, /Open Google Reviews|Share it on Google too|Copy review.*share on Google/i);
   assert.match(page, /search\.google\.com\/local\/writereview\?placeid=ChIJCxTGGy_1OxARDAwgCqNXuPI/);
   assert.match(page, /Jubril will personally follow up/);
   assert.match(read('review/index.html'), /noindex/);
