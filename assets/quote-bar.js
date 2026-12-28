@@ -95,6 +95,20 @@
       cta.setAttribute('href', bookHref(stay, d, nights || 2));
       cta.textContent = 'Reserve';
     }
+    var closePrice = $('[data-close-price]');
+    var closeBook = $('[data-close-book]');
+    if (closeBook) closeBook.setAttribute('href', bookHref(stay, d, nights || 2));
+    if (closePrice) {
+      if (checkIn && checkOut && nights >= 2) {
+        var closeQ = P.quote(stay, checkIn, checkOut, guests);
+        closePrice.hidden = false;
+        if (closeQ && closeQ.ok) closePrice.textContent = closeQ.nights + ' nights, ' + fmtN(closeQ.totalNgn);
+        else closePrice.textContent = (closeQ && closeQ.error) || 'Check dates';
+      } else {
+        closePrice.hidden = true;
+        closePrice.textContent = '';
+      }
+    }
   }
 
   function setOn(on) {
@@ -128,6 +142,11 @@
       var qbar = $('.qbar');
       var qbarVisible = qbar && qbar.getBoundingClientRect().bottom > 80 && qbar.getBoundingClientRect().top < window.innerHeight;
       if (qbarVisible) { setOn(false); return; }
+      var close = $('.close6');
+      if (close) {
+        var cr = close.getBoundingClientRect();
+        if (cr.top < window.innerHeight - 40 && cr.bottom > 80) { setOn(false); return; }
+      }
       setOn(mobile ? true : scrolledPastHero());
       return;
     }
