@@ -47,12 +47,35 @@
   </fieldset>
 
   <label class="fld"><span>What did you love?</span><textarea name="text" maxlength="600" required rows="4"></textarea></label>
-  <label class="fld"><span>Anything we could do better? <em>Optional</em></span><textarea name="improve" maxlength="600" rows="3"></textarea></label>
+  <label class="fld"><span>Anything we could do better? <em>Optional — private, never published</em></span><textarea name="improve" maxlength="600" rows="3"></textarea></label>
+
+  <label class="fld"><span>Stay size <em>Optional</em></span>
+   <select name="stay_option">
+    <option value="">Prefer not to say</option>
+    <option value="entire">Entire home</option>
+    <option value="three">3-Bedroom</option>
+    <option value="two">2-Bedroom</option>
+    <option value="master">Master suite</option>
+   </select>
+  </label>
+
+  <div class="fld photo-field" data-photo-field>
+   <span class="photo-label">Add photos <em>Optional · up to 3</em></span>
+   <div class="photo-drop" data-photo-drop aria-label="Drop photos here or tap to add" tabindex="0" role="button" aria-describedby="photo-hint">
+    <svg class="photo-drop-ico" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+    <span>Drop photos here or <span class="photo-link">tap to add</span></span>
+    <input type="file" accept="image/jpeg,image/png,image/webp" multiple data-photo-input aria-label="Add photos" style="position:absolute;inset:0;opacity:0;cursor:pointer">
+   </div>
+   <p class="photo-count small" data-photo-count id="photo-hint">0 of 3 photos</p>
+   <div class="photo-thumbs" data-photo-thumbs aria-label="Selected photos" role="list"></div>
+   <p class="err" data-photo-err role="alert" hidden></p>
+  </div>
+
   <label class="fld"><span>First name</span><input type="text" name="name" maxlength="40" autocomplete="given-name" required></label>
   <label class="fld"><span>Month of your stay</span><input type="month" name="stay_month" required></label>
 
-  <label class="consent"><input type="checkbox" name="consent" value="yes"> <span>Tojayd may show my first name and review on its website and social media.</span></label>
-  <p class="small">Read how we use this in our <a href="/privacy/">privacy notice</a>. A review is shown on the website only after we have your permission and we have approved it.</p>
+  <label class="consent"><input type="checkbox" name="consent" value="yes"> <span>Tojayd may show my first name and review on its website and social media. Any photos I attach may also be shown publicly, after Tojayd approves them.</span></label>
+  <p class="small">Read how we use this in our <a href="/privacy/">privacy notice</a>. A review and any photos are shown on the website only after we have your permission and we have approved them.</p>
 
   <p class="err" data-review-err role="alert" hidden></p>
   <button class="btn" type="submit">Send my review</button>
@@ -62,7 +85,16 @@
   <h2 data-thanks-h>Thank you</h2>
   <p data-thanks-p></p>
   <div data-thanks-google hidden>
-   <a class="btn review-google" data-google-btn href="https://search.google.com/local/writereview?placeid=ChIJCxTGGy_1OxARDAwgCqNXuPI" target="_blank" rel="noopener">Share it on Google too</a>
+   <div class="thanks-review-preview card" data-thanks-preview hidden>
+    <p class="small" style="margin:0 0 var(--s3);color:var(--ink-3)">Your review</p>
+    <blockquote class="thanks-review-text" data-thanks-text></blockquote>
+   </div>
+   <button class="btn" type="button" data-copy-share-btn>Copy review &amp; share on Google</button>
+   <p class="thanks-copy-confirm small" data-copy-confirm hidden aria-live="polite">Review copied — paste it into Google Reviews</p>
+   <div class="thanks-fallbacks">
+    <button class="btn line" type="button" data-copy-only-btn>Copy review text</button>
+    <a class="btn line review-google" data-google-btn href="https://search.google.com/local/writereview?placeid=ChIJCxTGGy_1OxARDAwgCqNXuPI" target="_blank" rel="noopener">Open Google Reviews</a>
+   </div>
   </div>
   <div data-thanks-follow hidden>
    <p>If you would like to add anything else, message us on WhatsApp.</p>

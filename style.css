@@ -1246,3 +1246,54 @@ body.qb-on footer{padding-bottom:calc(var(--s10) + 88px)}
 .rev-proof.on-photo{margin:0;background:var(--scrim);border-color:var(--line-ink);color:var(--ivory)}
 .rev-proof.on-photo .rev-proof-avg,.rev-proof.on-photo blockquote{color:var(--ivory)}
 .bw .rev-proof{margin-top:var(--s4)}
+
+/* ---- review photo upload picker ---- */
+.photo-field{display:flex;flex-direction:column;gap:var(--s3)}
+.photo-label{font-size:var(--fs-ui);font-weight:500;color:var(--ink)}
+.photo-label em{font-style:normal;font-weight:400;color:var(--ink-3)}
+.photo-drop{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:var(--s2);padding:var(--s5) var(--s4);border:1.5px dashed var(--gold);background:var(--ivory);border-radius:var(--r2);cursor:pointer;text-align:center;min-height:100px;transition:background .15s,border-color .15s}
+.photo-drop:focus-visible{outline:2px solid var(--gold-text);outline-offset:2px}
+.photo-drop.drag-over{background:#EFE8DC;border-style:solid}
+.photo-drop-ico{color:var(--gold-text);opacity:.7}
+.photo-link{color:var(--gold-text);text-decoration:underline}
+.photo-count{margin:0;color:var(--ink-3)}
+.photo-thumbs{display:flex;flex-wrap:wrap;gap:var(--s3)}
+.photo-thumb-item{position:relative;display:flex;flex-direction:column;align-items:center;gap:var(--s1)}
+.photo-thumb-item img{width:80px;height:80px;object-fit:cover;border-radius:var(--r);border:1px solid var(--line)}
+.photo-remove{position:absolute;top:-6px;right:-6px;width:22px;height:22px;border-radius:50%;background:var(--ink);color:var(--ivory);border:0;cursor:pointer;font-size:.85rem;line-height:1;display:flex;align-items:center;justify-content:center;padding:0}
+.photo-remove:focus-visible{outline:2px solid var(--gold-text);outline-offset:2px}
+
+/* ---- review card photo strip (public) ---- */
+.rev-photos{display:flex;flex-wrap:wrap;gap:var(--s2);margin:var(--s3) 0}
+.rev-photo-btn{background:transparent;border:1px solid var(--line);border-radius:var(--r);padding:0;cursor:pointer;overflow:hidden;width:72px;height:72px;flex:none}
+.rev-photo-btn img{width:100%;height:100%;object-fit:cover;display:block}
+.rev-photo-btn:focus-visible{outline:2px solid var(--gold-text);outline-offset:2px}
+
+/* ---- review lightbox (public) ---- */
+.rev-lb{position:fixed;inset:0;z-index:300;background:rgba(28,26,34,.72);display:flex;align-items:center;justify-content:center;opacity:0;transition:opacity .2s var(--ease)}
+.rev-lb.open{opacity:1}
+.rev-lb-dialog{background:var(--white);border-radius:var(--r2);padding:var(--s5);max-width:min(90vw,640px);max-height:90vh;overflow:auto;display:flex;flex-direction:column;gap:var(--s4)}
+.rev-lb-img{max-width:100%;max-height:65vh;border-radius:var(--r);display:block;margin:0 auto}
+.rev-lb-close{align-self:flex-end}
+
+/* ---- review stay-size / verified-stay tag ---- */
+.rev-stay{display:block;font-size:var(--fs-meta);color:var(--ink-3);margin-top:var(--s1)}
+
+/* ---- 4-5★ thank-you: copy & share helper ---- */
+.thanks-review-preview{padding:var(--s4);background:var(--ivory);border:1px solid var(--line);border-radius:var(--r);margin:var(--s4) 0 0}
+.thanks-review-text{margin:0;font:italic 1rem/1.5 var(--serif);color:var(--ink)}
+.thanks-fallbacks{display:flex;gap:var(--s3);flex-wrap:wrap;margin-top:var(--s3)}
+.thanks-fallbacks .btn{flex:1 1 auto}
+.thanks-copy-confirm{margin:var(--s2) 0 0;color:var(--ink-3)}
+
+/* ---- admin: review photos ---- */
+.admin-photos{display:flex;flex-wrap:wrap;gap:var(--s2);margin-top:var(--s2)}
+.admin-photo-wrap{display:flex;flex-direction:column;align-items:center;gap:4px}
+.admin-photo-thumb{width:64px;height:64px;object-fit:cover;border-radius:var(--r);border:1px solid var(--line);cursor:pointer}
+.admin-photo-wrap .btn{font-size:var(--fs-meta);min-height:28px;padding:0 var(--s3)}
+.rev-badge{display:inline-block;font-size:.7rem;font-weight:600;padding:2px 6px;border-radius:3px;text-transform:uppercase;letter-spacing:.04em}
+.rev-badge-pending{background:#fef3cd;color:#7a5a0a}
+.rev-badge-approved{background:#d4edda;color:#1a5e30}
+.rev-badge-rejected{background:#f8d7da;color:#721c24}
+.admin-stay-controls{display:flex;align-items:center;flex-wrap:wrap;gap:4px;margin-top:4px}
+.admin-stay-sel{font-size:var(--fs-meta);padding:2px 4px;border:1px solid var(--line);border-radius:3px;background:var(--white);color:var(--ink);min-height:28px}

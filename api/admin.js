@@ -746,6 +746,16 @@ const handler = S.handler(async (req, res, q) => {
       try { return S.send(res, 200, { reviews: await Rev.listAdmin(q) }); }
       catch (e) { if (missing(e)) return S.send(res, 200, { reviews: [], tableReady: false }); throw e; }
     }
+    if (action === 'review_photo') {
+      if (!id) return S.fail(res, 400, 'missing_id');
+      const photo = await Rev.getAdminPhoto(q, id);
+      if (!photo) return S.fail(res, 404, 'not_found');
+      res.statusCode = 200;
+      res.setHeader('Content-Type', photo.mime);
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Cache-Control', 'private, no-store');
+      return res.end(Buffer.from(photo.data_b64, 'base64'));
+    }
     if (action === 'bookings') {
       const rows = await q(`SELECT id, link_token, stay_option, guest_name, email, phone, check_in::text AS check_in, check_out::text AS check_out, guests, amount, status, pay_ref, paid_at, notes
         FROM bookings WHERE channel = 'website' AND status IN ('paid','pending_payment','payment_link','refund_due') ORDER BY check_in DESC LIMIT 100`);
@@ -762,6 +772,21 @@ const handler = S.handler(async (req, res, q) => {
     const rid = parseInt(b.id, 10) || 0;
     if (!rid) return S.fail(res, 400, 'missing_id');
     const result = await Rev.setApproved(q, rid, b.action === 'review_approve');
+    if (result.error) return S.fail(res, result.status, result.error);
+    return S.send(res, 200, result);
+  }
+  if (b.action === 'photo_approve' || b.action === 'photo_reject') {
+    const pid = parseInt(b.id, 10) || 0;
+    if (!pid) return S.fail(res, 400, 'missing_id');
+    const status = b.action === 'photo_approve' ? 'approved' : 'rejected';
+    const result = await Rev.setPhotoStatus(q, pid, status);
+    if (result.error) return S.fail(res, result.status, result.error);
+    return S.send(res, 200, result);
+  }
+  if (b.action === 'review_set_verified') {
+    const rid = parseInt(b.id, 10) || 0;
+    if (!rid) return S.fail(res, 400, 'missing_id');
+    const result = await Rev.setVerifiedStay(q, rid, b.verified, b.stay_option);
     if (result.error) return S.fail(res, result.status, result.error);
     return S.send(res, 200, result);
   }
