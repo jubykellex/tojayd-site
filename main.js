@@ -383,7 +383,7 @@ if(mb&&bk&&'IntersectionObserver' in window){ new IntersectionObserver(function(
 
 /* ---------- guest reviews: approved API rows, with config.js as a real-review fallback ---------- */
 (function(){
-  var secs=$$('[data-reviews]'); if(!secs.length) return;
+  var secs=$$('[data-reviews]'), proofs=$$('[data-review-proof]'); if(!secs.length && !proofs.length) return;
   function starsEl(rating){
     var wrap=document.createElement('span'); wrap.className='rev-stars'; wrap.setAttribute('aria-hidden','true');
     var n=Math.max(0,Math.min(5,Number(rating)||0));
@@ -411,6 +411,22 @@ if(mb&&bk&&'IntersectionObserver' in window){ new IntersectionObserver(function(
     if(r.source){ var so=document.createElement('span'); so.className='rev-src'; so.textContent=r.source; c.appendChild(so); }
     f.appendChild(c); return f;
   }
+  function avgLabel(rows){
+    var sum=rows.reduce(function(a,r){ return a+(Number(r.rating)||0); },0);
+    var n=rows.filter(function(r){ return Number(r.rating); }).length;
+    if(!n) return '';
+    return (Math.round((sum/n)*10)/10)+' from '+n+' guest review'+(n===1?'':'s');
+  }
+  function paintProofs(rows){
+    proofs.forEach(function(box){
+      var avg=$('[data-proof-avg]',box), quote=$('[data-proof-quote]',box);
+      if(!rows.length){ box.hidden=true; return; }
+      var first=rows[0], label=avgLabel(rows);
+      if(avg){ avg.hidden=!label; if(label) avg.textContent=label; }
+      if(quote) quote.textContent=first.text||first.quote||'';
+      box.hidden=false;
+    });
+  }
   function paint(list){
     var rows=(list||[]).filter(function(r){ return r && (r.text||r.quote) && r.name; });
     secs.forEach(function(sec){
@@ -421,14 +437,14 @@ if(mb&&bk&&'IntersectionObserver' in window){ new IntersectionObserver(function(
       rows.forEach(function(r){ box.appendChild(card(r)); });
       box.setAttribute('data-count', String(rows.length));
       if(avg){
-        var sum=rows.reduce(function(a,r){ return a+(Number(r.rating)||0); },0);
-        var n=rows.filter(function(r){ return Number(r.rating); }).length;
-        if(n){ avg.hidden=false; avg.textContent=(Math.round((sum/n)*10)/10)+' from '+n+' guest review'+(n===1?'':'s'); }
+        var label=avgLabel(rows);
+        if(label){ avg.hidden=false; avg.textContent=label; }
         else avg.hidden=true;
       }
       if(hint) hint.hidden=rows.length<2;
       sec.hidden=false;
     });
+    paintProofs(rows);
   }
   var fallback=(C.REVIEWS||[]).map(function(r){ return { name:r.name, text:r.quote, stay:r.stay, stayMonth:r.date, source:r.source, rating:r.rating, scoreLabel:r.score }; });
   if(fallback.length) paint(fallback);
