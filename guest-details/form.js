@@ -64,13 +64,20 @@ function update(){
   show('extended-online',ext&&online); req('along',ext&&online);
   show('payerName',ext && val('payer') && !/myself/i.test(val('payer'))); req('payerName',ext && val('payer') && !/myself/i.test(val('payer')));
   show('work',/work/i.test(val('purpose')) || (ext && /employer/i.test(val('payer'))));
-  $$('[data-num]',f).forEach(function(s,i){s.textContent=String(i+5+(ext?1:0));});
+  var n=5; $$('fieldset',f).forEach(function(fs){ var num=$('[data-num]',fs); if(!num||fs.hidden) return; num.textContent=String(n++); });
   var items=idItems(ng,ext);
   $('[data-idlist]').innerHTML=idHtml(items);
   if(online){ renderUploads(items); if(ext) renderDoc(); }
   f.elements.depart.min=val('arrive')||'';
+  if(f.elements.dob){
+    var adult=new Date(); adult.setUTCFullYear(adult.getUTCFullYear()-18);
+    f.elements.dob.max=adult.toISOString().slice(0,10);
+  }
+  if(val('phone')&&phoneOk(val('phone'))&&f.elements.phone.value!==normPhone(val('phone'))) f.elements.phone.value=normPhone(val('phone'));
+  if(val('ecPhone')&&phoneOk(val('ecPhone'))&&f.elements.ecPhone.value!==normPhone(val('ecPhone'))) f.elements.ecPhone.value=normPhone(val('ecPhone'));
+  if(val('sign')) setInline('sign', norm(val('sign'))===norm(val('name'))?'':'Please type your full name to sign, the same as in "About you".');
   updateWizard();
-  updateReady();
+  saveDraft();
 }
 
 /* ---------- Online mode: uploads ---------- */
@@ -85,7 +92,7 @@ function renderUploads(items){
     var preview=mine.length&&mine[0].preview?'<div class="up-preview"><img src="'+esc(mine[0].preview)+'" alt="" width="72" height="72"><span>'+esc(mine[0].filename||LABEL[it.kind])+'</span></div>':'';
     return '<div class="up'+(mine.length?' ok':'')+'" data-drop="'+it.kind+'"><div class="up-h"><p><strong>'+esc(LABEL[it.kind])+(it.optional?' <span class="opt">(if we ask)</span>':'')+'</strong><br><span class="small">'+esc(it.text)+'</span></p></div>'+
       '<label class="up-drop"><strong>'+(mine.length?'Add another photo or PDF':'Tap to photograph or drop a file')+'</strong><span class="small">JPEG, PNG or PDF, up to 2.5 MB</span>'+
-      '<input type="file" data-kind="'+it.kind+'" accept="image/*,.pdf"'+(it.kind==='selfie'?' capture="user"':' capture="environment"')+' aria-label="Upload '+esc(LABEL[it.kind])+'"></label>'+
+      '<input type="file" data-kind="'+it.kind+'" accept="'+(it.kind==='selfie'?'image/*':'image/*,.pdf')+'" aria-label="Upload '+esc(LABEL[it.kind])+'"></label>'+
       preview+
       '<p class="st" aria-live="polite">'+(mine.length?'Uploaded':'Not uploaded yet')+'</p>'+
       '<p class="up-size" data-size hidden></p>'+
@@ -192,7 +199,7 @@ function scheduleOne(){
   var g=(+val('adults')||1)+(+val('children')||0), rows=[
     ['Lead guest',val('name')||'(your name)'],['Accommodation',val('stay')],['Arrival, from 2pm',d(val('arrive'))],['Departure, by 11am',d(val('depart'))],
     ['Nights',String(nights())],['Guests staying',g+(val('others')?': you, '+val('others').split(/\n+/).map(function(s){return s.trim();}).filter(Boolean).join(', '):'')],
-    ['Total fee',invite&&invite.fee||'As agreed in writing'],['Caution deposit',invite&&invite.deposit||'As agreed in writing'],['Payment',invite&&invite.payment||'As clause 5']];
+    ['Total fee',invite&&invite.fee||'See your booking confirmation'],['Caution deposit',invite&&invite.deposit||'See your booking confirmation'],['Payment',invite&&invite.payment||'As clause 5']];
   return '<h3>Schedule 1: Stay details</h3><table>'+rows.map(function(r){return '<tr><td>'+esc(r[0])+'</td><td>'+esc(r[1])+'</td></tr>';}).join('')+'</table>';
 }
 function docHtml(){
@@ -215,18 +222,25 @@ $('[data-doc-print]').addEventListener('click',function(e){ e.preventDefault();
   w.document.close(); });
 
 /* ---------- Online mode: signature pad ---------- */
-var pad=$('[data-sig]'), pctx, drawn=false;
-function sizePad(){ if(drawn) return; var r=pad.getBoundingClientRect(), k=Math.min(2,window.devicePixelRatio||1); if(!r.width) return;
-  pad.width=Math.round(r.width*k); pad.height=Math.round(r.height*k); pctx=pad.getContext('2d'); pctx.scale(k,k);
+var pad=$('[data-sig]'), pctx, drawn=false, padInk=null;
+function sizePad(){ var r=pad.getBoundingClientRect(), k=Math.min(2,window.devicePixelRatio||1); if(!r.width) return;
+  pad.width=Math.round(r.width*k); pad.height=Math.round(r.height*k); pctx=pad.getContext('2d'); pctx.setTransform(k,0,0,k,0,0);
   pctx.lineWidth=2.2; pctx.lineCap='round'; pctx.lineJoin='round'; pctx.strokeStyle='#1C1A22'; }
+function paintPad(){
+  sizePad();
+  if(!padInk||!pctx) return;
+  var img=new Image(); img.onload=function(){ if(!pctx) return; pctx.drawImage(img,0,0,pad.clientWidth,pad.clientHeight); drawn=true; }; img.src=padInk;
+}
 (function(){
   var last=null;
   function pt(e){var r=pad.getBoundingClientRect(); return {x:e.clientX-r.left,y:e.clientY-r.top};}
   pad.addEventListener('pointerdown',function(e){ if(!pctx) sizePad(); last=pt(e); e.preventDefault(); try{pad.setPointerCapture(e.pointerId);}catch(x){} });
   pad.addEventListener('pointermove',function(e){ if(!last) return; var p=pt(e); pctx.beginPath(); pctx.moveTo(last.x,last.y); pctx.lineTo(p.x,p.y); pctx.stroke(); last=p; drawn=true; });
-  ['pointerup','pointercancel','pointerleave'].forEach(function(ev){pad.addEventListener(ev,function(){last=null;});});
-  $('[data-sig-clear]').addEventListener('click',function(){ drawn=false; sizePad(); });
-  window.addEventListener('resize',sizePad);
+  function endStroke(){ if(drawn) padInk=pad.toDataURL('image/png'); last=null; }
+  ['pointerup','pointercancel'].forEach(function(ev){pad.addEventListener(ev,endStroke);});
+  $('[data-sig-clear]').addEventListener('click',function(){ drawn=false; padInk=null; sizePad(); });
+  window.addEventListener('resize',paintPad);
+  window.addEventListener('orientationchange',paintPad);
 })();
 
 /* ---------- Shared ---------- */
@@ -260,17 +274,44 @@ function message(ref,pdfUrl){
 }
 
 var errEl=$('[data-err]'), lastText='', submitBtn=$('[data-submit]'), stepBack=$('[data-step-back]'), stepNext=$('[data-step-next]');
+var stepper=$('[data-stepper]'), stepperToggle=$('[data-stepper-toggle]'), stepperList=$('[data-stepper-list]'), stepLive=$('[data-step-live]');
+var errorStep=-1, draftReady=false;
 function activeSteps(){return $$('fieldset',f).filter(function(el){return !el.hidden;});}
-function updateWizard(){
-  var list=activeSteps(); if(!list.length) return;
-  wizardIndex=Math.max(0,Math.min(wizardIndex,list.length-1));
-  list.forEach(function(el,i){el.classList.toggle('wizard-hidden',i!==wizardIndex);});
-  var legend=$('legend',list[wizardIndex]), label=legend?legend.textContent.replace(/^\s*\d+\.\s*/,'').trim():'Your details';
-  $('[data-step-label]').textContent='Step '+(wizardIndex+1)+': '+label;
-  $('[data-step-count]').textContent='of '+list.length;
-  $('[data-step-track]').style.width=((wizardIndex+1)/list.length*100)+'%';
-  stepBack.hidden=wizardIndex===0; stepNext.hidden=wizardIndex===list.length-1; submitBtn.hidden=wizardIndex!==list.length-1;
-  updateReady();
+function stepName(fs){ var legend=$('legend',fs); return legend?legend.textContent.replace(/^\s*\d+\.\s*/,'').trim():'Your details'; }
+function draftKey(){ return 'tojayd_gd_'+(token||'new'); }
+function saveDraft(){
+  if(!draftReady||f.hidden) return;
+  try{
+    var data={step:wizardIndex,values:{}};
+    $$('input,select,textarea',f).forEach(function(el){
+      if(!el.name||el.type==='file'||el.name==='dob'||el.name==='sign') return;
+      if(el.type==='radio'){ if(el.checked) data.values[el.name]=el.value; }
+      else if(el.type==='checkbox') data.values[el.name]=!!el.checked;
+      else data.values[el.name]=el.value;
+    });
+    sessionStorage.setItem(draftKey(), JSON.stringify(data));
+  }catch(e){}
+}
+function restoreDraft(){
+  try{
+    var raw=sessionStorage.getItem(draftKey()) || sessionStorage.getItem('tojayd_gd_new');
+    if(!raw) return;
+    var data=JSON.parse(raw), values=data.values||{};
+    Object.keys(values).forEach(function(name){
+      var el=f.elements[name]; if(!el) return;
+      var v=values[name];
+      if(el instanceof RadioNodeList || (el.length&&el[0]&&el[0].type==='radio')){
+        $$('input[name="'+name+'"]',f).forEach(function(r){ r.checked=r.value===v; });
+      } else if(el.type==='checkbox') el.checked=!!v;
+      else if(!el.disabled && !el.readOnly && name!=='dob' && name!=='sign') el.value=v;
+    });
+    if(typeof data.step==='number') wizardIndex=data.step;
+    if(window.TOJAYDGuestPrefill) window.TOJAYDGuestPrefill.applyPrefill(f, prefill);
+    if(VIA.indexOf(qs.get('via'))>=0) f.elements.via.selectedIndex=VIA.indexOf(qs.get('via'))+1;
+  }catch(e){}
+}
+function clearDraft(){
+  try{ sessionStorage.removeItem(draftKey()); sessionStorage.removeItem('tojayd_gd_new'); }catch(e){}
 }
 function idReady(){
   if(val('idOnWhatsApp')) return true;
@@ -279,27 +320,62 @@ function idReady(){
   if(!items.length) return false;
   return items.every(function(it){ return it.optional || files.some(function(x){ return x.kind===it.kind; }); });
 }
-function updateReady(done){
-  var rail=document.querySelector('[data-ready-rail]'); if(!rail) return;
-  var m1=!!(val('stay')&&val('via')&&val('arrive')&&val('depart'));
-  var m2=!!(val('name')&&val('ng')&&val('dob')&&val('phone')&&val('email')&&val('address')&&idReady());
-  var m3=!!(val('purpose')&&val('visitors')&&val('adults')&&val('ecName')&&val('ecPhone'));
-  var m4=!!done;
-  var flags=[m1,m2,m3,m4];
-  var current=1;
-  for(var i=0;i<flags.length;i++){ if(!flags[i]){ current=i+1; break; } if(i===flags.length-1) current=4; }
-  var doneCount=flags.filter(Boolean).length;
-  var fill=document.querySelector('[data-ready-fill]');
-  if(fill) fill.style.transform='scaleX('+(doneCount/4)+')';
-  var labels=['1. Booking Reference','2. Guest & ID Details','3. Arrival Time & Preferences','4. Ready for Check-in'];
-  var compact=document.querySelector('[data-ready-compact]');
-  if(compact) compact.textContent=labels[current-1];
-  Array.prototype.forEach.call(rail.querySelectorAll('[data-ready-step]'),function(li){
-    var n=+li.getAttribute('data-ready-step');
-    li.classList.toggle('is-done', flags[n-1]);
-    li.classList.toggle('is-on', n===current && !flags[n-1]);
-    if(n===current) li.setAttribute('aria-current','step'); else li.removeAttribute('aria-current');
-  });
+function stepProblem(fs){
+  if(!fs) return {msg:'Something went wrong with this form. Please reload the page, or message us on WhatsApp.'};
+  var bad=firstInvalid(fs);
+  if(bad) return {msg:problemText(bad), el:bad};
+  if(fs.querySelector('[name="adults"]')&&(guestCount()<1||guestCount()>10)) return {msg:'Please check the number of guests: adults and children together can be up to 10.', el:f.elements.adults};
+  if(fs.querySelector('[name="others"]')&&guestCount()>1&&otherNameList().length<guestCount()-1) return {msg:'Please write the full name of every other guest, one name per line.', el:f.elements.others};
+  if(fs.querySelector('[name="arrive"]')&&nights()>0&&nights()<2) return {msg:'Please check your dates: the departure date must be at least 2 nights after arrival.', el:f.elements.depart};
+  if(fs.querySelector('[name="phone"]')&&!phoneOk(val('phone'))) return {msg:'Please enter a WhatsApp number with country code, for example +234 800 000 0000.', el:f.elements.phone};
+  if(fs.querySelector('[name="ecPhone"]')&&!phoneOk(val('ecPhone'))) return {msg:'Please enter the emergency phone number with country code, for example +234 800 000 0000.', el:f.elements.ecPhone};
+  if(fs.querySelector('[name="dob"]')&&!adultDob(val('dob'))) return {msg:'Please enter a date of birth for an adult lead guest. The date cannot be in the future.', el:f.elements.dob};
+  if(fs.querySelector('[name="sign"]')&&val('sign')&&norm(val('sign'))!==norm(val('name'))) return {msg:'Please type your full name to sign, the same as in "About you".', el:f.elements.sign};
+  if(online&&fs.querySelector('[data-uploads]')&&!idReady()) return {msg:val('ng')?'Please upload your ID, or tick "I would rather send my ID as photos on WhatsApp after I sign."':'Please go back and answer "Are you a Nigerian citizen?" first.', el:$('input[data-kind]',fs)||fs};
+  return null;
+}
+function announceStep(){
+  var list=activeSteps(), label=stepName(list[wizardIndex]||{});
+  var text='Step '+(wizardIndex+1)+' of '+list.length+': '+label;
+  if($('[data-step-label]')) $('[data-step-label]').textContent=text;
+  if(stepLive) stepLive.textContent=text;
+}
+function renderStepper(){
+  if(!stepperList) return;
+  var list=activeSteps();
+  stepperList.innerHTML=list.map(function(fs,i){
+    var done=i<wizardIndex && !stepProblem(fs);
+    var err=i===errorStep;
+    return '<li><button type="button" data-jump="'+i+'"'+(i===wizardIndex?' aria-current="step"':'')+' class="'+(done?'is-done ':'')+(err?'is-error':'')+'"><span class="n">'+(done&&!err?'✓':String(i+1))+'</span><span>'+esc(stepName(fs))+(err?' (needs a fix)':'')+'</span></button></li>';
+  }).join('');
+}
+function afterStepChange(){
+  updateWizard();
+  var now=activeSteps()[wizardIndex];
+  if(now){ now.setAttribute('tabindex','-1'); try{ now.focus({preventScroll:true}); }catch(x){ now.focus(); } }
+  var top=stepper||now; if(top&&top.scrollIntoView) top.scrollIntoView({block:'start'});
+  if(online&&pad&&pad.offsetWidth) paintPad();
+  if(stepper&&window.matchMedia('(max-width:719px)').matches){ stepper.classList.remove('is-open'); if(stepperToggle) stepperToggle.setAttribute('aria-expanded','false'); var hint=$('.stepper-hint'); if(hint) hint.textContent='See all steps'; }
+  saveDraft();
+}
+function updateWizard(){
+  var list=activeSteps(); if(!list.length) return;
+  wizardIndex=Math.max(0,Math.min(wizardIndex,list.length-1));
+  list.forEach(function(el,i){el.classList.toggle('wizard-hidden',i!==wizardIndex);});
+  announceStep();
+  $('[data-step-track]').style.width=((wizardIndex+1)/list.length*100)+'%';
+  stepBack.hidden=wizardIndex===0; stepNext.hidden=wizardIndex===list.length-1; submitBtn.hidden=wizardIndex!==list.length-1;
+  renderStepper();
+}
+function jumpToStep(i){
+  var list=activeSteps(); if(i<0||i>=list.length) return;
+  if(i===wizardIndex){ afterStepChange(); return; }
+  if(i<wizardIndex){ errorStep=-1; wizardIndex=i; errEl.hidden=true; afterStepChange(); return; }
+  for(var s=wizardIndex;s<i;s++){
+    var problem=stepProblem(list[s]);
+    if(problem){ errorStep=s; wizardIndex=s; afterStepChange(); fail(problem.msg, problem.el); return; }
+  }
+  errorStep=-1; wizardIndex=i; errEl.hidden=true; afterStepChange();
 }
 function fieldLabel(el){
   if(!el) return 'this answer';
@@ -309,17 +385,64 @@ function fieldLabel(el){
   var text=span?span.textContent: (lab?lab.textContent: (el.getAttribute('aria-label')||el.name||'this answer'));
   return String(text).replace(/\s+/g,' ').replace(/\s*\(optional[^)]*\)\s*/ig,'').trim() || 'this answer';
 }
+function ukDate(iso){
+  if(!iso) return '';
+  var p=String(iso).split('-'), months=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+  if(p.length!==3||!months[+p[1]-1]) return d(iso);
+  return (+p[2])+' '+months[+p[1]-1]+' '+p[0];
+}
+function normPhone(raw){
+  var s=String(raw||'').trim(), digits=s.replace(/\D/g,'');
+  if(/^0\d{10}$/.test(digits)) return '+234'+digits.slice(1);
+  if(/^234\d{10}$/.test(digits)) return '+'+digits;
+  if(s.charAt(0)==='+' && digits.length>=10 && digits.length<=15) return '+'+digits;
+  if(digits.length>=10 && digits.length<=15) return '+'+digits;
+  return '';
+}
+function phoneOk(raw){ return !!normPhone(raw); }
+function adultDob(iso){
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(iso||'')) return false;
+  var born=new Date(iso+'T00:00:00Z'), now=new Date();
+  if(born>now) return false;
+  var age=now.getUTCFullYear()-born.getUTCFullYear();
+  var m=now.getUTCMonth()-born.getUTCMonth();
+  if(m<0||(m===0&&now.getUTCDate()<born.getUTCDate())) age--;
+  return age>=18;
+}
+function otherNameList(){ return val('others').split(/\n+/).map(function(s){return s.trim();}).filter(Boolean); }
+function inlineBox(name){
+  var box=$('[data-err-for="'+name+'"]'); if(box) return box;
+  var el=f.elements[name]; if(!el) return null;
+  if(el.length&&!el.tagName) el=el[0];
+  box=document.createElement('p');
+  box.className='fld-err'; box.setAttribute('data-err-for', name); box.hidden=true;
+  var host=(el.closest&& (el.closest('label')||el.closest('.radios')||el.closest('.chk')))||el;
+  if(host&&host.parentNode) host.parentNode.insertBefore(box, host.nextSibling);
+  return box;
+}
+function setInline(name, msg){
+  var box=inlineBox(name); if(!box) return;
+  box.textContent=msg||''; box.hidden=!msg;
+  var el=f.elements[name]; if(el&&el.length&&!el.tagName) el=el[0];
+  if(el&&el.setAttribute){ if(msg) el.setAttribute('aria-invalid','true'); else el.removeAttribute('aria-invalid'); }
+}
+function clearInline(name){ setInline(name,''); }
 function problemText(el){
-  var v=el.validity||{}, name=fieldLabel(el);
+  var v=el.validity||{}, name=fieldLabel(el).replace(/[?.]+$/,'').trim();
+  if(el.name==='stay') return 'Please choose which stay you booked.';
+  if(el.name==='via') return 'Please choose how you booked.';
+  if(el.name==='purposeOther') return 'Please tell us a little more about the purpose of your stay.';
   if(v.valueMissing){
-    if(el.type==='checkbox') return 'Please tick: '+name+'.';
-    if(el.type==='radio') return 'Please choose an answer for: '+name+'.';
-    return 'Please fill in: '+name+'.';
+    if(el.type==='checkbox') return 'Please tick this point in the house agreement.';
+    if(el.type==='radio') return 'Please choose an answer for '+name+'.';
+    return 'Please fill in '+name+'.';
   }
-  if(v.typeMismatch) return el.type==='email'?'Please enter a valid email address.':'Please check: '+name+'.';
-  if(v.rangeOverflow||v.rangeUnderflow||v.stepMismatch||v.badInput) return 'Please check: '+name+'. '+(el.validationMessage||'');
-  if(v.tooShort||v.tooLong||v.patternMismatch) return 'Please check: '+name+'.';
-  return (el.validationMessage?el.validationMessage+' ':'')+'Please check: '+name+'.';
+  if(v.typeMismatch) return el.type==='email'?'Please enter a valid email address.':'Please check '+name+'.';
+  if(el.name==='dob'&&(v.rangeOverflow||v.rangeUnderflow||v.badInput)) return 'Please enter a date of birth for an adult lead guest. The date cannot be in the future.';
+  if(el.type==='date'&&(v.rangeOverflow||v.rangeUnderflow||v.badInput)) return 'Please enter '+name+' as a date, for example '+ukDate(el.max||el.min||'')+'.';
+  if(v.rangeOverflow||v.rangeUnderflow||v.stepMismatch||v.badInput) return 'Please check '+name+'.';
+  if(v.tooShort||v.tooLong||v.patternMismatch) return 'Please check '+name+'.';
+  return 'Please check '+name+'.';
 }
 function controlsIn(root){
   return $$('input,select,textarea',root||f).filter(function(c){
@@ -354,24 +477,33 @@ function guestCount(){ return (+val('adults')||0)+(+val('children')||0); }
 function moveStep(delta){
   var list=activeSteps(), field=list[wizardIndex];
   if(!field){ fail('Something went wrong with this form. Please reload the page, or message us on WhatsApp.'); return; }
-  if(delta>0&&!validateScope(field)) return;
-  if(delta>0&&field.querySelector('[name="adults"]')&&(guestCount()<1||guestCount()>10)){
-    return showProblem('Please check the number of guests: adults and children together can be up to 10.', f.elements.adults);
+  if(delta>0){
+    var problem=stepProblem(field);
+    if(problem){ errorStep=wizardIndex; renderStepper(); return fail(problem.msg, problem.el); }
   }
-  if(delta>0&&online&&field.querySelector('[data-uploads]')&&!idReady()){
-    return fail(val('ng')?'Please upload your ID, or tick "I would rather send my ID on WhatsApp".':'Please go back and answer "Are you a Nigerian citizen?" first.', $('input[data-kind]', field)||field);
-  }
-  wizardIndex=Math.max(0,Math.min(wizardIndex+delta,list.length-1)); updateWizard();
-  var now=activeSteps()[wizardIndex]; if(now){ now.setAttribute('tabindex','-1'); now.focus(); }
+  errorStep=-1;
+  wizardIndex=Math.max(0,Math.min(wizardIndex+delta,list.length-1));
   errEl.hidden=true;
+  afterStepChange();
 }
 stepBack.addEventListener('click',function(){moveStep(-1);});
 stepNext.addEventListener('click',function(){moveStep(1);});
+if(stepperToggle) stepperToggle.addEventListener('click',function(){
+  var open=!stepper.classList.contains('is-open');
+  stepper.classList.toggle('is-open', open);
+  stepperToggle.setAttribute('aria-expanded', open?'true':'false');
+  var hint=$('.stepper-hint'); if(hint) hint.textContent=open?'Hide steps':'See all steps';
+});
+if(stepperList) stepperList.addEventListener('click',function(e){
+  var btn=e.target.closest('[data-jump]'); if(!btn) return;
+  jumpToStep(+btn.getAttribute('data-jump'));
+});
 function fail(msg,el){
   errEl.textContent=msg; errEl.hidden=false;
+  if(el&&el.name) setInline(el.name, msg);
   if(el){
     var i=stepOf(el); if(i>=0&&i!==wizardIndex) goToStep(i);
-    try{ el.focus(); }catch(x){}
+    try{ el.focus({preventScroll:true}); }catch(x){ try{ el.focus(); }catch(y){} }
     if(el.scrollIntoView) el.scrollIntoView({block:'center'});
   }
   if(errEl.scrollIntoView) errEl.scrollIntoView({block:'nearest'});
@@ -439,7 +571,7 @@ function showDone(ref,pdfUrl,idOnWa){
   $('[data-wa]').href='https://wa.me/'+WA+'?text='+encodeURIComponent(text);
   if(idOnWa){ $('[data-wa-ids]').hidden=false; $('[data-idlist-wa]').innerHTML=idHtml(idItems(val('ng'),needsExtendedChecks(nights(),val('via')))); }
   done.hidden=false; done.focus(); done.scrollIntoView({behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'start'});
-  updateReady(true);
+  clearDraft();
 }
 
 function sendOffline(){
@@ -449,7 +581,7 @@ function sendOffline(){
     var w=window.open(url,'_blank','noopener'); if(!w) location.href=url;
     var done=$('[data-done]'); $('[data-idlist-done]').innerHTML=idHtml(idItems(val('ng'),needsExtendedChecks(nights(),val('via'))));
     done.hidden=false; done.focus(); done.scrollIntoView({behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'start'});
-    updateReady(true);
+    clearDraft();
   }catch(err){
     fail('WhatsApp did not open. Please copy your details and send them to +234 707 006 9822, or try again.');
   }
@@ -488,16 +620,26 @@ function fetchAgreement(){
 }
 var start=token?api('GET'):fetchAgreement();
 var termsReq=fetchAgreement().catch(function(){return null;});
-f.addEventListener('input',update); f.addEventListener('change',update);
+f.addEventListener('input',function(e){
+  update();
+  if(!e.target||!e.target.name) return;
+  var box=$('[data-err-for="'+e.target.name+'"]');
+  if(!box||box.hidden) return;
+  var fs=e.target.closest('fieldset'), problem=fs?stepProblem(fs):null;
+  if(!problem||!problem.el||problem.el.name!==e.target.name){ clearInline(e.target.name); if(!problem) errEl.hidden=true; }
+});
+f.addEventListener('change',update);
 Promise.all([start,termsReq]).then(function(res){
   terms=res[1]; if(terms&&terms.owner) $$('[data-owner]').forEach(function(el){el.textContent=terms.owner;});
   if(token){ var v=res[0];
     if(v.status==='submitted'||v.status==='verified'){ applyInvite(v); return showDone(v.ref,location.origin+'/api/document/?b='+token,false); }
     applyInvite(v); }
   setMode(true);
+  restoreDraft(); draftReady=true; update();
 }).catch(function(err){
-  if(token&&err==='not_found'){ setMode(false); fail('This link has expired or been cancelled. Please ask us for a new one on WhatsApp, or fill in the form below to send your details there.'); return; }
+  if(token&&err==='not_found'){ setMode(false); restoreDraft(); draftReady=true; update(); fail('This link has expired or been cancelled. Please ask us for a new one on WhatsApp, or fill in the form below to send your details there.'); return; }
   setMode(false);
+  restoreDraft(); draftReady=true; update();
 });
 update();
 })();

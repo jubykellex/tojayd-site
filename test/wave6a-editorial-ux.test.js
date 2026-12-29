@@ -167,7 +167,8 @@ test('guest ID upload is tap, drop, preview and WhatsApp toggle, with 30-day del
   assert.match(html, /Upload a clear photo or PDF of each one/);
   assert.match(html, /I would rather send my ID as photos on WhatsApp after I sign/);
   assert.match(html, /We delete copies of your ID 30 days after you check out/);
-  assert.match(js, /accept="image\/\*,\.pdf"/);
+  assert.match(js, /image\/\*,\.pdf/);
+  assert.match(js, /it\.kind==='selfie'\?'image\/\*'/);
   assert.match(js, /Tap to photograph or drop a file/);
   assert.match(js, /data-drop/);
   assert.match(js, /up-preview/);
