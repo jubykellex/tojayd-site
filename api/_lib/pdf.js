@@ -93,7 +93,7 @@ async function buildPdf(inv, files) {
   rows([
     ['Accommodation', A.STAYS[inv.stay_option]], ['Arrival (from 2pm)', longDate(inv.check_in) + (d.time ? ', expected around ' + d.time : '')],
     ['Departure (by 11am)', longDate(inv.check_out)], ['Nights', String(A.nights(iso(inv.check_in), iso(inv.check_out)))],
-    ['Total fee', inv.fee_text || 'As agreed in writing'], ['Caution deposit', inv.deposit_text || 'As agreed in writing'],
+    ['Total fee', inv.fee_text || 'See your booking confirmation'], ['Caution deposit', inv.deposit_text || 'See your booking confirmation'],
     ['Payment schedule', inv.payment_text || (long ? 'As clause 5' : '')], ['Booked via', inv.channel + (inv.agent_code ? ' (' + inv.agent_code + ')' : '')],
   ]);
   heading('Lead guest');

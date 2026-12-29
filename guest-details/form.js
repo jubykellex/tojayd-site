@@ -199,7 +199,7 @@ function scheduleOne(){
   var g=(+val('adults')||1)+(+val('children')||0), rows=[
     ['Lead guest',val('name')||'(your name)'],['Accommodation',val('stay')],['Arrival, from 2pm',d(val('arrive'))],['Departure, by 11am',d(val('depart'))],
     ['Nights',String(nights())],['Guests staying',g+(val('others')?': you, '+val('others').split(/\n+/).map(function(s){return s.trim();}).filter(Boolean).join(', '):'')],
-    ['Total fee',invite&&invite.fee||'As agreed in writing'],['Caution deposit',invite&&invite.deposit||'As agreed in writing'],['Payment',invite&&invite.payment||'As clause 5']];
+    ['Total fee',invite&&invite.fee||'See your booking confirmation'],['Caution deposit',invite&&invite.deposit||'See your booking confirmation'],['Payment',invite&&invite.payment||'As clause 5']];
   return '<h3>Schedule 1: Stay details</h3><table>'+rows.map(function(r){return '<tr><td>'+esc(r[0])+'</td><td>'+esc(r[1])+'</td></tr>';}).join('')+'</table>';
 }
 function docHtml(){
@@ -385,7 +385,12 @@ function fieldLabel(el){
   var text=span?span.textContent: (lab?lab.textContent: (el.getAttribute('aria-label')||el.name||'this answer'));
   return String(text).replace(/\s+/g,' ').replace(/\s*\(optional[^)]*\)\s*/ig,'').trim() || 'this answer';
 }
-function ukDate(iso){ return iso?d(iso):''; }
+function ukDate(iso){
+  if(!iso) return '';
+  var p=String(iso).split('-'), months=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+  if(p.length!==3||!months[+p[1]-1]) return d(iso);
+  return (+p[2])+' '+months[+p[1]-1]+' '+p[0];
+}
 function normPhone(raw){
   var s=String(raw||'').trim(), digits=s.replace(/\D/g,'');
   if(/^0\d{10}$/.test(digits)) return '+234'+digits.slice(1);
@@ -405,10 +410,21 @@ function adultDob(iso){
   return age>=18;
 }
 function otherNameList(){ return val('others').split(/\n+/).map(function(s){return s.trim();}).filter(Boolean); }
+function inlineBox(name){
+  var box=$('[data-err-for="'+name+'"]'); if(box) return box;
+  var el=f.elements[name]; if(!el) return null;
+  if(el.length&&!el.tagName) el=el[0];
+  box=document.createElement('p');
+  box.className='fld-err'; box.setAttribute('data-err-for', name); box.hidden=true;
+  var host=(el.closest&& (el.closest('label')||el.closest('.radios')||el.closest('.chk')))||el;
+  if(host&&host.parentNode) host.parentNode.insertBefore(box, host.nextSibling);
+  return box;
+}
 function setInline(name, msg){
-  var box=$('[data-err-for="'+name+'"]'); if(!box) return;
+  var box=inlineBox(name); if(!box) return;
   box.textContent=msg||''; box.hidden=!msg;
-  var el=f.elements[name]; if(el&&el.setAttribute){ if(msg) el.setAttribute('aria-invalid','true'); else el.removeAttribute('aria-invalid'); }
+  var el=f.elements[name]; if(el&&el.length&&!el.tagName) el=el[0];
+  if(el&&el.setAttribute){ if(msg) el.setAttribute('aria-invalid','true'); else el.removeAttribute('aria-invalid'); }
 }
 function clearInline(name){ setInline(name,''); }
 function problemText(el){
@@ -604,7 +620,14 @@ function fetchAgreement(){
 }
 var start=token?api('GET'):fetchAgreement();
 var termsReq=fetchAgreement().catch(function(){return null;});
-f.addEventListener('input',function(e){ update(); if(e.target&&e.target.name){ var box=$('[data-err-for="'+e.target.name+'"]'); if(box&&!box.hidden){ var fs=e.target.closest('fieldset'); if(fs&&!stepProblem(fs)){ clearInline(e.target.name); errEl.hidden=true; } } } });
+f.addEventListener('input',function(e){
+  update();
+  if(!e.target||!e.target.name) return;
+  var box=$('[data-err-for="'+e.target.name+'"]');
+  if(!box||box.hidden) return;
+  var fs=e.target.closest('fieldset'), problem=fs?stepProblem(fs):null;
+  if(!problem||!problem.el||problem.el.name!==e.target.name){ clearInline(e.target.name); if(!problem) errEl.hidden=true; }
+});
 f.addEventListener('change',update);
 Promise.all([start,termsReq]).then(function(res){
   terms=res[1]; if(terms&&terms.owner) $$('[data-owner]').forEach(function(el){el.textContent=terms.owner;});
