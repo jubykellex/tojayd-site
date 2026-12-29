@@ -17,6 +17,8 @@ const AGREEMENT = {
 
 function shot(page, name) {
   if (!fs.existsSync(ARTIFACTS)) return Promise.resolve();
+  const width = page.viewportSize() && page.viewportSize().width;
+  if (width && width !== 390) return Promise.resolve();
   return page.screenshot({ path: path.join(ARTIFACTS, name), fullPage: true });
 }
 
@@ -68,6 +70,7 @@ async function mockGuestApi(page, opts = {}) {
 async function drawSignature(page) {
   const pad = page.locator('[data-sig]');
   await expect(pad).toBeVisible();
+  await pad.scrollIntoViewIfNeeded();
   const box = await pad.boundingBox();
   await page.mouse.move(box.x + 24, box.y + 40);
   await page.mouse.down();
@@ -177,7 +180,7 @@ test.describe('guest details', () => {
     expect(pdfCheck.ok).toBeTruthy();
     expect(pdfCheck.type).toContain('pdf');
     expect(pdfCheck.head).toBe('%PDF');
-    await shot(page, 'guest_success_single.png');
+    await shot(page, 'guest_done_screen.png');
   });
 
   test('a group of 10 on an agent booking can sign and send', async ({ page }) => {
@@ -308,6 +311,176 @@ test.describe('guest details', () => {
     await page.goto('/guest-details/?b=' + TOKEN);
     await expect(page.locator('[data-err]')).toBeVisible();
     await expect(page.locator('[data-err]')).toContainText('expired or been cancelled');
+  });
+
+  test('the stepper jumps back to an earlier step', async ({ page }) => {
+    await mockGuestApi(page);
+    await openForm(page);
+    await fillStay(page);
+    await fillAbout(page);
+    await expect(page.locator('[data-step-label]')).toContainText('Who is staying');
+    if (page.viewportSize().width <= 719) {
+      await expect(page.locator('[data-stepper-list]')).toBeHidden();
+      await shot(page, 'guest_stepper_collapsed.png');
+      await page.locator('[data-stepper-toggle]').click();
+      await expect(page.locator('[data-stepper-list]')).toBeVisible();
+      await shot(page, 'guest_stepper_expanded.png');
+    }
+    await page.locator('[data-jump="0"]').click();
+    await expect(page.locator('[data-step-label]')).toContainText('Your stay');
+    await expect(page.locator('select[name=stay]')).toBeVisible();
+    await shot(page, 'guest_jump_back.png');
+  });
+
+  test('a forward jump stops on the first invalid step and shows the error', async ({ page }) => {
+    await mockGuestApi(page);
+    await openForm(page);
+    await fillStay(page);
+    await fillAbout(page);
+    await expect(page.locator('[data-step-label]')).toContainText('Who is staying');
+    if (page.viewportSize().width <= 719) await page.locator('[data-stepper-toggle]').click();
+    await page.locator('[data-jump="4"]').click();
+    await expect(page.locator('[data-step-label]')).toContainText('Who is staying');
+    await expect(page.locator('[data-err]')).toBeVisible();
+    await expect(page.locator('[data-stepper-list] button.is-error')).toContainText('Who is staying');
+    await shot(page, 'guest_jump_blocked.png');
+  });
+
+  test('answers persist after a refresh, apart from ID files and the signature', async ({ page }) => {
+    await mockGuestApi(page);
+    await openForm(page);
+    await fillStay(page);
+    await page.locator('input[name=name]').fill('Ada Testguest');
+    await page.reload();
+    await expect(page.locator('[data-step-label]')).toContainText('About you');
+    await expect(page.locator('input[name=name]')).toHaveValue('Ada Testguest');
+    await expect(page.locator('select[name=stay]')).toHaveValue('Entire home');
+    await page.locator('[data-step-back]').click();
+    await page.locator('[data-step-next]').click();
+    await page.locator('input[name=dob]').fill('1990-01-15');
+    await page.reload();
+    await expect(page.locator('input[name=dob]')).toHaveValue('');
+  });
+
+  test('a short or letter phone number is refused with an inline error', async ({ page }) => {
+    await mockGuestApi(page);
+    await openForm(page);
+    await fillStay(page);
+    await page.locator('input[name=name]').fill('Ada Testguest');
+    await page.locator('input[name=ng][value=yes]').check();
+    await page.locator('input[name=dob]').fill('1990-01-15');
+    await page.locator('input[name=phone]').fill('abc');
+    await page.locator('input[name=email]').fill('ada.testguest@example.com');
+    await page.locator('textarea[name=address]').fill('1 Fake Street, Lagos');
+    await page.locator('[data-step-next]').click();
+    await expect(page.locator('[data-step-label]')).toContainText('About you');
+    await expect(page.locator('[data-err-for=phone]')).toBeVisible();
+    await page.locator('input[name=phone]').fill('08000000000');
+    await expect(page.locator('[data-err-for=phone]')).toBeHidden();
+    await expect(page.locator('input[name=phone]')).toHaveValue('+2348000000000');
+  });
+
+  test('a future date of birth is refused', async ({ page }) => {
+    await mockGuestApi(page);
+    await openForm(page);
+    await fillStay(page);
+    await page.locator('input[name=name]').fill('Ada Testguest');
+    await page.locator('input[name=ng][value=yes]').check();
+    await page.locator('input[name=dob]').fill('2030-01-01');
+    await page.locator('input[name=phone]').fill('+2348000000000');
+    await page.locator('input[name=email]').fill('ada.testguest@example.com');
+    await page.locator('textarea[name=address]').fill('1 Fake Street, Lagos');
+    await page.locator('[data-step-next]').click();
+    await expect(page.locator('[data-step-label]')).toContainText('About you');
+    await expect(page.locator('[data-err]')).toContainText(/date of birth/i);
+  });
+
+  test('10 guests need a name for every other guest', async ({ page }) => {
+    await mockGuestApi(page);
+    await openForm(page);
+    await fillStay(page);
+    await fillAbout(page);
+    await page.locator('input[name=adults]').fill('10');
+    await page.locator('textarea[name=others]').fill('Guest Two');
+    await page.locator('input[name=visitors][value=no]').check();
+    await page.locator('[data-step-next]').click();
+    await expect(page.locator('[data-step-label]')).toContainText('Who is staying');
+    await expect(page.locator('[data-err]')).toContainText('every other guest');
+  });
+
+  test('Next scrolls the step heading clear of the sticky header', async ({ page }) => {
+    await mockGuestApi(page);
+    await openForm(page);
+    await fillStay(page);
+    const top = await page.locator('[data-stepper]').evaluate((el) => el.getBoundingClientRect().top);
+    expect(top).toBeGreaterThanOrEqual(70);
+  });
+
+  test('a short stay shows 8 steps and a long online stay shows 10', async ({ page }) => {
+    await mockGuestApi(page);
+    await openForm(page);
+    await expect(page.locator('[data-step-label]')).toContainText('of 8');
+    await page.goto('/guest-details/?stay=entire&in=2027-03-01&out=2027-03-29&via=direct');
+    await expect(page.locator('[data-step-label]')).toContainText('of 10');
+    if (page.viewportSize().width <= 719) await page.locator('[data-stepper-toggle]').click();
+    await expect(page.locator('[data-stepper-list] button')).toHaveCount(10);
+    await expect(page.locator('[data-stepper-list]')).toContainText('Longer stays');
+    await expect(page.locator('[data-stepper-list]')).toContainText('Long-stay agreement');
+  });
+
+  test('conditional fields show and hide for agent, foreign guest, visitors and purpose Other', async ({ page }) => {
+    await mockGuestApi(page);
+    await page.goto('/guest-details/');
+    await page.locator('select[name=stay]').selectOption('Entire home');
+    await page.locator('select[name=via]').selectOption('Through an agent');
+    await expect(page.locator('input[name=agent]')).toBeVisible();
+    await page.locator('input[name=arrive]').fill('2026-12-29');
+    await page.locator('input[name=depart]').fill('2027-01-01');
+    await page.locator('[data-step-next]').click();
+    await page.locator('input[name=ng][value=no]').check();
+    await expect(page.locator('input[name=nationality]')).toBeVisible();
+    await page.locator('input[name=name]').fill('Ada Testguest');
+    await page.locator('input[name=nationality]').fill('Ghanaian');
+    await page.locator('input[name=dob]').fill('1990-01-15');
+    await page.locator('input[name=phone]').fill('+2348000000000');
+    await page.locator('input[name=email]').fill('ada.testguest@example.com');
+    await page.locator('textarea[name=address]').fill('1 Fake Street, Lagos');
+    await page.locator('[data-step-next]').click();
+    await page.locator('input[name=adults]').fill('2');
+    await expect(page.locator('textarea[name=others]')).toBeVisible();
+    await page.locator('textarea[name=others]').fill('Guest Two');
+    await page.locator('input[name=visitors][value=yes]').check();
+    await expect(page.locator('textarea[name=visitorsWho]')).toBeVisible();
+    await page.locator('textarea[name=visitorsWho]').fill('A cousin, Saturday afternoon');
+    await page.locator('[data-step-next]').click();
+    await page.locator('select[name=purpose]').selectOption('Other');
+    await expect(page.locator('input[name=purposeOther]')).toBeVisible();
+    await expect(page.locator('input[name=been][value=yes]')).toBeVisible();
+  });
+
+  test('the signature pad can be drawn, cleared, and kept after a resize', async ({ page }) => {
+    await mockGuestApi(page);
+    await openForm(page);
+    await completeHappy(page, { rest: { id: 'whatsapp', draw: true } });
+    const before = await page.locator('[data-sig]').evaluate((c) => c.toDataURL());
+    await page.setViewportSize({ width: 360, height: 800 });
+    await page.locator('[data-sig]').scrollIntoViewIfNeeded();
+    await page.waitForTimeout(250);
+    const after = await page.locator('[data-sig]').evaluate((c) => c.toDataURL());
+    expect(after).not.toBe(before);
+    const ink = await page.locator('[data-sig]').evaluate((c) => {
+      const g = c.getContext('2d');
+      const d = g.getImageData(0, 0, c.width, c.height).data;
+      return d.some((v, i) => i % 4 === 3 && v > 0);
+    });
+    expect(ink).toBeTruthy();
+    await page.locator('[data-sig-clear]').click();
+    const cleared = await page.locator('[data-sig]').evaluate((c) => {
+      const g = c.getContext('2d');
+      const d = g.getImageData(0, 0, c.width, c.height).data;
+      return d.some((v, i) => i % 4 === 3 && v > 0);
+    });
+    expect(cleared).toBeFalsy();
   });
 
   test('offline mode sends the details on WhatsApp', async ({ page }) => {

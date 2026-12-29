@@ -17,7 +17,7 @@ beforeEach(() => {
   const invite = () => ({ id: 5, token: TOKEN, status: 'sent', stay_option: 'entire', channel: 'airbnb', check_in: '2027-03-01', check_out: '2027-03-04', booking_id: mode.bookingId || null, created_by: 'owner', guest_name_hint: null, fee_text: null, deposit_text: null });
   global.__TOJAYD_DB = async (text, p) => {
     if (/SELECT \* FROM guest_invites WHERE token/.test(text)) return [invite()];
-    if (/FROM guest_files WHERE invite_id/.test(text)) return [{ id: 1, kind: 'passport', mime: 'image/png', filename: 'a.png', size: 10 }];
+    if (/FROM guest_files WHERE invite_id/.test(text)) return [{ id: 1, kind: 'photo_id', mime: 'image/png', filename: 'a.png', size: 10 }, { id: 2, kind: 'selfie', mime: 'image/png', filename: 'b.png', size: 10 }];
     if (/UPDATE guest_invites SET status='submitted'/.test(text)) { calls.submit++; return [{ id: 5 }]; }
     if (/INSERT INTO bookings/.test(text)) {
       calls.bookingInsert++;

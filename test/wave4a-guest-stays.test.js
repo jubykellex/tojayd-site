@@ -51,27 +51,24 @@ test('Pocket Concierge Guide PDF is hosted and linked', () => {
   assert.match(guest, /Download Pocket Concierge Guide \(PDF\)/);
 });
 
-test('guest details keeps ID upload, 30-day deletion wording and the readiness rail', () => {
+test('guest details keeps ID upload, 30-day deletion wording and the step list', () => {
   const html = read('guest-details/index.html');
   const js = read('guest-details/form.js');
   assert.match(html, /data-uploads/);
   assert.match(html, /Upload a clear photo or PDF of each one/);
   assert.match(html, /I would rather send my ID as photos on WhatsApp after I sign/);
   assert.match(html, /We delete copies of your ID 30 days after you check out, unless they are needed for a damage or deposit claim/);
-  assert.match(html, /data-ready-rail/);
-  assert.match(html, /1\. Booking Reference/);
-  assert.match(html, /2\. Guest &amp; ID Details/);
-  assert.match(html, /3\. Arrival Time &amp; Preferences/);
-  assert.match(html, /4\. Ready for Check-in/);
+  assert.match(html, /data-stepper/);
+  assert.match(html, /data-stepper-list/);
+  assert.match(html, /See all steps/);
   assert.match(html, /\/assets\/motion\.js/);
-  assert.match(html, /icons\.svg#i-check/);
   assert.match(html, /Jubril sends the check-in access details personally once registration is verified/);
   assert.match(html, /24\/7 solar power/);
   assert.match(html, /High-speed Wi-Fi/);
   assert.match(html, /wa\.me\/2347070069822/);
   assert.match(js, /\/api\/guest\//);
   assert.match(js, /action:'upload'/);
-  assert.match(js, /updateReady/);
+  assert.match(js, /jumpToStep/);
   assert.match(js, /idOnWhatsApp/);
 });
 

@@ -32,13 +32,13 @@ test('a single guest can submit', () => {
 });
 
 test('a group of 10 is accepted and is not clamped down to 8', () => {
-  const c = submit(details({ adults: 10, others: 'Guest Two\nGuest Three' }));
+  const c = submit(details({ adults: 10, others: Array.from({ length: 9 }, (_, i) => 'Guest ' + (i + 2)).join('\n') }));
   assert.equal(c.error, undefined);
   assert.equal(c.details.adults, 10);
 });
 
 test('8 adults and 2 children is accepted as 10 guests', () => {
-  const c = submit(details({ adults: 8, children: 2, others: 'Guest Two' }));
+  const c = submit(details({ adults: 8, children: 2, others: Array.from({ length: 9 }, (_, i) => 'Guest ' + (i + 2)).join('\n') }));
   assert.equal(c.error, undefined);
   assert.equal(c.details.adults + c.details.children, 10);
 });
@@ -54,9 +54,28 @@ test('other guest names are required when more than one person is staying', () =
   assert.equal(c.field, 'others');
 });
 
+test('10 guests need 9 other names', () => {
+  const c = submit(details({ adults: 10, others: 'Guest Two' }));
+  assert.equal(c.field, 'others');
+  const names = Array.from({ length: 9 }, (_, i) => 'Guest ' + (i + 2)).join('\n');
+  assert.equal(submit(details({ adults: 10, others: names })).error, undefined);
+});
+
+test('a future date of birth is rejected', () => {
+  const c = submit(details({ dob: '2030-01-01' }));
+  assert.equal(c.field, 'dob');
+});
+
+test('a short phone number is rejected', () => {
+  const c = submit(details({ phone: '123' }));
+  assert.equal(c.field, 'phone');
+});
+
 test('a foreign guest must give a nationality', () => {
   const c = submit(details({ ng: 'no' }));
   assert.equal(c.field, 'nationality');
+  const noVisit = submit(details({ ng: 'no', nationality: 'Ghanaian' }));
+  assert.equal(noVisit.field, 'been');
   const ok = submit(details({ ng: 'no', nationality: 'Ghanaian', been: 'yes' }));
   assert.equal(ok.error, undefined);
 });

@@ -66,10 +66,14 @@ function checkSubmission(b, inv) {
   const guests = out.adults + out.children;
   const checks = [
     need(out.name, 'name'), need(['yes', 'no'].includes(out.ng), 'ng'), need(out.ng !== 'no' || out.nationality, 'nationality'),
-    need(isDate(out.dob), 'dob'), need(out.phone.replace(/\D/g, '').length >= 7, 'phone'), need(/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(out.email), 'email'),
+    need(out.ng !== 'no' || ['yes', 'no'].includes(out.been), 'been'),
+    need(isDate(out.dob) && out.dob <= new Date(Date.now() - 18 * 365.25 * 864e5).toISOString().slice(0, 10), 'dob'),
+    need(out.phone.replace(/\D/g, '').length >= 10, 'phone'), need(/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(out.email), 'email'),
     need(out.address, 'address'), need(out.adults >= 1 && out.adults <= 10, 'adults'), need(out.children >= 0 && out.children <= 9, 'children'),
     need(guests >= 1 && guests <= 10, 'adults'),
-    need(guests === 1 || out.others, 'others'), need(['yes', 'no'].includes(out.visitors), 'visitors'),
+    need(guests === 1 || out.others.split(/\n+/).map(s => s.trim()).filter(Boolean).length >= guests - 1, 'others'),
+    need(['yes', 'no'].includes(out.visitors), 'visitors'),
+    need(out.ecPhone.replace(/\D/g, '').length >= 10, 'ecPhone'),
     need(out.visitors !== 'yes' || out.visitorsWho, 'visitorsWho'),
     need(out.purpose, 'purpose'), need(out.purpose !== 'Other' || out.purposeOther, 'purposeOther'),
     need(out.ecName && out.ecPhone, 'ecName'),

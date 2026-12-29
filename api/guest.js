@@ -63,7 +63,11 @@ module.exports = S.handler(async (req, res, q) => {
     const c = G.checkSubmission(b, inv);
     if (c.error) return S.fail(res, 400, c.error + (c.field ? ':' + c.field : ''));
     const files = await G.listFiles(q, inv.id);
-    if (!files.length && !c.details.idOnWhatsApp) return S.fail(res, 400, 'missing:ids');
+    if (!c.details.idOnWhatsApp) {
+      const need = c.details.ng === 'no' ? ['passport', 'visa', 'selfie'] : ['photo_id', 'selfie'];
+      const kinds = new Set(files.map(f => f.kind));
+      if (!need.every(k => kinds.has(k))) return S.fail(res, 400, 'missing:ids');
+    }
     const hash = G.docHash(inv, c.details, c.long);
     const saved = await q(`UPDATE guest_invites SET status='submitted', details=$2, signature_png=$3, signed_name=$4, signed_at=now(), signed_ip=$5, signed_ua=$6, doc_hash=$7, updated_at=now() WHERE id=$1 AND status='sent' RETURNING id`,
       [inv.id, JSON.stringify(c.details), c.signPng, c.signName, S.clientIp(req), S.str(req.headers['user-agent'], 300), hash]);
