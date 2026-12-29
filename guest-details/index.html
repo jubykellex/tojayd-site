@@ -167,8 +167,8 @@
  <fieldset>
   <legend>3. Who is staying</legend>
   <div class="row2">
-   <label class="fld"><span>Adults, including you</span><input type="number" name="adults" min="1" max="8" value="1" inputmode="numeric" required></label>
-   <label class="fld"><span>Children under 18</span><input type="number" name="children" min="0" max="7" value="0" inputmode="numeric"></label>
+   <label class="fld"><span>Adults, including you</span><input type="number" name="adults" min="1" max="10" value="1" inputmode="numeric" required></label>
+   <label class="fld"><span>Children under 18</span><input type="number" name="children" min="0" max="9" value="0" inputmode="numeric"></label>
   </div>
   <label class="fld" data-show="others" hidden><span>Full names of everyone else staying</span><textarea name="others" placeholder="One name per line"></textarea></label>
   <p class="q" id="q-vis">Do you expect any day visitors?</p>
@@ -270,7 +270,7 @@
   <label class="fld"><span>Type your full name to sign</span><input name="sign" autocomplete="off" required></label>
   <div data-mode="online">
    <p class="q" id="q-sig">Draw your signature with your finger or mouse</p>
-   <div class="sigpad"><canvas data-sig aria-labelledby="q-sig" role="img"></canvas><div class="line"></div></div>
+   <div class="sigpad"><canvas data-sig aria-labelledby="q-sig" role="img" tabindex="-1"></canvas><div class="line"></div></div>
    <div class="sig-row"><span>Date: <span data-today></span></span><button type="button" data-sig-clear>Clear signature</button></div>
   </div>
   <p class="small" data-mode="offline" hidden>Date: <span data-today></span></p>

@@ -53,21 +53,28 @@ function checkSubmission(b, inv) {
   const out = {
     name: s('name', 120), ng: s('ng', 3), nationality: s('nationality', 60), dob: s('dob', 10),
     phone: s('phone', 40), email: s('email', 120), address: s('address', 400), time: s('time', 5),
-    adults: Math.max(1, Math.min(8, parseInt(d.adults, 10) || 1)), children: Math.max(0, Math.min(7, parseInt(d.children, 10) || 0)),
+    adults: parseInt(d.adults, 10), children: parseInt(d.children, 10),
     others: s('others', 600), visitors: s('visitors', 3), visitorsWho: s('visitorsWho', 400), car: s('car', 20),
     purpose: s('purpose', 60), purposeOther: s('purposeOther', 200), company: s('company', 120), been: s('been', 3),
     payer: s('payer', 60), payerName: s('payerName', 120), job: s('job', 120), proof: !!d.proof,
     ecName: s('ecName', 120), ecPhone: s('ecPhone', 40), idOnWhatsApp: !!d.idOnWhatsApp,
   };
+  if (!Number.isFinite(out.adults)) out.adults = 1;
+  if (!Number.isFinite(out.children)) out.children = 0;
   const need = (cond, field) => (cond ? null : { error: 'missing', field });
   const long = A.isLongStay(iso(inv.check_in), iso(inv.check_out));
+  const guests = out.adults + out.children;
   const checks = [
     need(out.name, 'name'), need(['yes', 'no'].includes(out.ng), 'ng'), need(out.ng !== 'no' || out.nationality, 'nationality'),
     need(isDate(out.dob), 'dob'), need(out.phone.replace(/\D/g, '').length >= 7, 'phone'), need(/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(out.email), 'email'),
-    need(out.address, 'address'), need(out.adults + out.children <= 8, 'adults'),
-    need(out.adults + out.children === 1 || out.others, 'others'), need(['yes', 'no'].includes(out.visitors), 'visitors'),
-    need(out.purpose, 'purpose'), need(out.ecName && out.ecPhone, 'ecName'),
+    need(out.address, 'address'), need(out.adults >= 1 && out.adults <= 10, 'adults'), need(out.children >= 0 && out.children <= 9, 'children'),
+    need(guests >= 1 && guests <= 10, 'adults'),
+    need(guests === 1 || out.others, 'others'), need(['yes', 'no'].includes(out.visitors), 'visitors'),
+    need(out.visitors !== 'yes' || out.visitorsWho, 'visitorsWho'),
+    need(out.purpose, 'purpose'), need(out.purpose !== 'Other' || out.purposeOther, 'purposeOther'),
+    need(out.ecName && out.ecPhone, 'ecName'),
     need(!long || (out.payer && out.job), 'payer'),
+    need(!long || /myself/i.test(out.payer) || out.payerName, 'payerName'),
   ];
   const bad = checks.find(Boolean);
   if (bad) return bad;
