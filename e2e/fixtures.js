@@ -28,6 +28,9 @@ const test = base.test.extend({
       violations.push(`real Paystack request ${route.request().method()} ${new URL(route.request().url()).hostname}`);
       return route.abort();
     });
+    // Pages load these on their own. Tests that care can still override them.
+    await page.route(/\/api\/reviews\//, (route) => route.fulfill({ json: { reviews: [] } }));
+    await page.route(/\/api\/portal-login\//, (route) => route.fulfill({ json: { ok: false } }));
     await use(page);
     base.expect(violations, 'requests that escaped the mocks').toEqual([]);
   },

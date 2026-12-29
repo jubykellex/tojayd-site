@@ -18,7 +18,7 @@ beforeEach(() => {
   global.__TOJAYD_DB = async (text, p) => {
     if (/SELECT \* FROM guest_invites WHERE token/.test(text)) return [invite()];
     if (/FROM guest_files WHERE invite_id/.test(text)) return [{ id: 1, kind: 'passport', mime: 'image/png', filename: 'a.png', size: 10 }];
-    if (/UPDATE guest_invites SET status='submitted'/.test(text)) { calls.submit++; return []; }
+    if (/UPDATE guest_invites SET status='submitted'/.test(text)) { calls.submit++; return [{ id: 5 }]; }
     if (/INSERT INTO bookings/.test(text)) {
       calls.bookingInsert++;
       const e = new Error(mode.errorMessage || 'conflicting key value violates exclusion constraint "bookings_no_overlap"'); e.code = mode.errorCode || '23P01'; throw e;

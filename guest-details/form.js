@@ -113,9 +113,18 @@ function prepare(file){
   });
 }
 
+var API_MS=20000;
 function api(method,body){
-  return fetch(API+(token?'?b='+encodeURIComponent(token):''),{method:method,headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined,credentials:'same-origin'})
-    .then(function(r){return r.json().catch(function(){return {};}).then(function(j){ if(!r.ok) throw (j.error||('http_'+r.status)); return j; });});
+  var ctrl=typeof AbortController==='function'?new AbortController():null;
+  var timer=setTimeout(function(){ if(ctrl) ctrl.abort(); }, API_MS);
+  return fetch(API+(token?'?b='+encodeURIComponent(token):''),{method:method,headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined,credentials:'same-origin',signal:ctrl?ctrl.signal:undefined})
+    .then(function(r){return r.json().catch(function(){return {};}).then(function(j){ if(!r.ok) throw (j.error||('http_'+r.status)); return j; });})
+    .catch(function(err){
+      if(err&&(err.name==='AbortError'||err.name==='TimeoutError')) throw 'timeout';
+      if(typeof err==='string') throw err;
+      throw 'network';
+    })
+    .then(function(j){ clearTimeout(timer); return j; }, function(err){ clearTimeout(timer); throw err; });
 }
 
 /* A link opened without a token gets one the first time something is saved, so a refresh keeps the uploads. */
@@ -292,47 +301,135 @@ function updateReady(done){
     if(n===current) li.setAttribute('aria-current','step'); else li.removeAttribute('aria-current');
   });
 }
+function fieldLabel(el){
+  if(!el) return 'this answer';
+  var group=el.closest('[role="radiogroup"]'), q=group&&group.getAttribute('aria-labelledby')&&document.getElementById(group.getAttribute('aria-labelledby'));
+  if(q&&q.textContent) return q.textContent.replace(/\s+/g,' ').trim();
+  var lab=el.closest('label'), span=lab&&$('span',lab);
+  var text=span?span.textContent: (lab?lab.textContent: (el.getAttribute('aria-label')||el.name||'this answer'));
+  return String(text).replace(/\s+/g,' ').replace(/\s*\(optional[^)]*\)\s*/ig,'').trim() || 'this answer';
+}
+function problemText(el){
+  var v=el.validity||{}, name=fieldLabel(el);
+  if(v.valueMissing){
+    if(el.type==='checkbox') return 'Please tick: '+name+'.';
+    if(el.type==='radio') return 'Please choose an answer for: '+name+'.';
+    return 'Please fill in: '+name+'.';
+  }
+  if(v.typeMismatch) return el.type==='email'?'Please enter a valid email address.':'Please check: '+name+'.';
+  if(v.rangeOverflow||v.rangeUnderflow||v.stepMismatch||v.badInput) return 'Please check: '+name+'. '+(el.validationMessage||'');
+  if(v.tooShort||v.tooLong||v.patternMismatch) return 'Please check: '+name+'.';
+  return (el.validationMessage?el.validationMessage+' ':'')+'Please check: '+name+'.';
+}
+function controlsIn(root){
+  return $$('input,select,textarea',root||f).filter(function(c){
+    if(c.disabled||c.type==='hidden'||c.type==='file'||c.type==='button'||c.type==='submit') return false;
+    if(c.closest('[hidden]')) return false;
+    return true;
+  });
+}
+function firstInvalid(root){
+  var list=controlsIn(root), i, c;
+  for(i=0;i<list.length;i++){ c=list[i]; if(typeof c.checkValidity==='function'&&!c.checkValidity()) return c; }
+  return null;
+}
+function stepOf(el){
+  var fs=el&&el.closest('fieldset'); if(!fs) return -1;
+  return activeSteps().indexOf(fs);
+}
+function goToStep(i){
+  var list=activeSteps(); if(i<0||i>=list.length) return;
+  wizardIndex=i; updateWizard();
+}
+function showProblem(msg,el){
+  var i=stepOf(el); if(i>=0) goToStep(i);
+  fail(msg, el);
+}
+function validateScope(root){
+  var bad=firstInvalid(root); if(!bad) return true;
+  showProblem(problemText(bad), bad); return false;
+}
+function guestCount(){ return (+val('adults')||0)+(+val('children')||0); }
+
 function moveStep(delta){
-  var list=activeSteps(), field=list[wizardIndex]; if(!field) return;
-  if(delta>0&&!field.reportValidity()) return;
+  var list=activeSteps(), field=list[wizardIndex];
+  if(!field){ fail('Something went wrong with this form. Please reload the page, or message us on WhatsApp.'); return; }
+  if(delta>0&&!validateScope(field)) return;
+  if(delta>0&&field.querySelector('[name="adults"]')&&(guestCount()<1||guestCount()>10)){
+    return showProblem('Please check the number of guests: adults and children together can be up to 10.', f.elements.adults);
+  }
+  if(delta>0&&online&&field.querySelector('[data-uploads]')&&!idReady()){
+    return fail(val('ng')?'Please upload your ID, or tick "I would rather send my ID on WhatsApp".':'Please go back and answer "Are you a Nigerian citizen?" first.', $('input[data-kind]', field)||field);
+  }
   wizardIndex=Math.max(0,Math.min(wizardIndex+delta,list.length-1)); updateWizard();
   var now=activeSteps()[wizardIndex]; if(now){ now.setAttribute('tabindex','-1'); now.focus(); }
+  errEl.hidden=true;
 }
 stepBack.addEventListener('click',function(){moveStep(-1);});
 stepNext.addEventListener('click',function(){moveStep(1);});
-function fail(msg,el){ errEl.textContent=msg; errEl.hidden=false; if(el){ el.focus(); if(el.scrollIntoView) el.scrollIntoView({block:'center'}); } }
+function fail(msg,el){
+  errEl.textContent=msg; errEl.hidden=false;
+  if(el){
+    var i=stepOf(el); if(i>=0&&i!==wizardIndex) goToStep(i);
+    try{ el.focus(); }catch(x){}
+    if(el.scrollIntoView) el.scrollIntoView({block:'center'});
+  }
+  if(errEl.scrollIntoView) errEl.scrollIntoView({block:'nearest'});
+}
 var norm=function(s){return s.toLowerCase().replace(/[^a-z]/g,'');};
 
 function serverError(e){
-  var parts=String(e).split(':'), field=parts[1];
+  var raw=String(e||''), parts=raw.split(':'), field=parts[1];
   var MSG={sign_name:'Please type your full name to sign, the same as in "About you".',signature:'Please draw your signature in the box.',agree:'Please tick each point in the house agreement.',
     'missing:ids':'Please upload your ID, or tick "I would rather send my ID on WhatsApp".',already_submitted:'This form has already been signed. Reload the page to see your copy.',
-    not_found:'This link has expired or been cancelled. Please ask us for a new one on WhatsApp.',busy:'We are busy right now. Please try again in a few minutes.'};
+    not_found:'This link has expired or been cancelled. Please ask us for a new one on WhatsApp.',busy:'We are busy right now. Please try again in a few minutes.',
+    timeout:'Saving took too long. Please check your connection and try again, or message us on WhatsApp.',
+    network:'We could not reach the booking system. Please check your connection and try again, or message us on WhatsApp.',
+    stay_first:'Please fill in "Your stay" first, then sign and send.',
+    bad_token:'This link has expired or been cancelled. Please ask us for a new one on WhatsApp.',
+    server_error:'Something went wrong saving your form. Please try again, or message us on WhatsApp.',
+    http_500:'Something went wrong saving your form. Please try again, or message us on WhatsApp.',
+    http_503:'The booking system is unavailable just now. Please try again, or message us on WhatsApp.'};
   var el=field&&f.elements[field]; if(el&&el.length&&!el.tagName) el=el[0];
-  return fail(MSG[String(e)]||MSG[parts[0]]||(parts[0]==='missing'?'Please check the highlighted answer and try again.':'Something went wrong saving your form. Please try again, or message us on WhatsApp.'), el&&el.focus?el:null);
+  if(field&&el){ showProblem(MSG[raw]||MSG[parts[0]]||'Please check the highlighted answer and try again.', el.focus?el:el[0]); return; }
+  return fail(MSG[raw]||MSG[parts[0]]||(parts[0]==='missing'?'Please check the highlighted answer and try again.':'Something went wrong saving your form. Please try again, or message us on WhatsApp.'), el&&el.focus?el:null);
 }
 
 f.addEventListener('submit',function(e){
-  e.preventDefault(); errEl.hidden=true; update();
-  if(wizardIndex<activeSteps().length-1) return moveStep(1);
-  if(!f.reportValidity()) return;
-  if(nights()<2) return fail('Please check your dates: the departure date must be at least 2 nights after arrival.',f.elements.depart);
-  if(norm(val('sign'))!==norm(val('name'))) return fail('Please type your full name to sign, the same as in "About you".',f.elements.sign);
-  if(!online){ return sendOffline(); }
-  var ext=needsExtendedChecks(nights(),val('via')), items=idItems(val('ng'),ext)||[];
-  if(!val('idOnWhatsApp')){
-    var missing=items.filter(function(it){return !it.optional && !files.some(function(x){return x.kind===it.kind;});})[0];
-    if(missing) return fail('Please upload: '+LABEL[missing.kind]+'. Or tick "I would rather send my ID on WhatsApp".',$('input[data-kind="'+missing.kind+'"]'));
+  e.preventDefault();
+  try{
+    errEl.hidden=true; update();
+    if(wizardIndex<activeSteps().length-1) return moveStep(1);
+    if(!validateScope(f)) return;
+    if(guestCount()<1||guestCount()>10) return showProblem('Please check the number of guests: adults and children together can be up to 10.', f.elements.adults);
+    if(nights()<2) return showProblem('Please check your dates: the departure date must be at least 2 nights after arrival.',f.elements.depart);
+    if(norm(val('sign'))!==norm(val('name'))) return showProblem('Please type your full name to sign, the same as in "About you".',f.elements.sign);
+    if(!online){ return sendOffline(); }
+    var ext=needsExtendedChecks(nights(),val('via')), items=idItems(val('ng'),ext)||[];
+    if(!val('ng')) return showProblem('Please choose an answer for: Are you a Nigerian citizen?', f.elements.ng);
+    if(!val('idOnWhatsApp')){
+      var missing=items.filter(function(it){return !it.optional && !files.some(function(x){return x.kind===it.kind;});})[0];
+      if(missing){
+        var input=$('input[data-kind="'+missing.kind+'"]');
+        return showProblem('Please upload: '+LABEL[missing.kind]+'. Or tick "I would rather send my ID on WhatsApp".', input||$('[data-uploads]'));
+      }
+    }
+    if(busy) return fail('Please wait for your uploads to finish.');
+    if(!drawn) return showProblem('Please draw your signature in the box.', pad);
+    var details={}; ['name','ng','nationality','dob','phone','email','address','time','adults','children','others','visitors','visitorsWho','car','purpose','purposeOther','company','been','payer','payerName','job','ecName','ecPhone']
+      .forEach(function(k){details[k]=val(k);}); details.proof=!!val('proof'); details.idOnWhatsApp=!!val('idOnWhatsApp');
+    var agree={a1:!!val('a1'),a2:!!val('a2'),a3:!!val('a3'),a4:!!val('a4'),a5:!!val('a5'),long:ext?!!val('along'):false};
+    submitBtn.disabled=true; submitBtn.textContent='Saving…';
+    ensureToken().then(function(){ return api('POST',{action:'submit',details:details,agree:agree,sign:{name:val('sign'),png:pad.toDataURL('image/png')}}); })
+      .then(function(j){
+        if(!j||!j.ref||!j.document) throw 'server_error';
+        showDone(j.ref,location.origin+j.document,!!val('idOnWhatsApp'));
+      },
+        function(err){ submitBtn.disabled=false; submitBtn.textContent='Sign and send'; serverError(err); });
+  }catch(err){
+    submitBtn.disabled=false; submitBtn.textContent=online?'Sign and send':'Send my details on WhatsApp';
+    fail('Something went wrong with this form. Please try again, or message us on WhatsApp.');
   }
-  if(busy) return fail('Please wait for your uploads to finish.');
-  if(!drawn) return fail('Please draw your signature in the box.',pad);
-  var details={}; ['name','ng','nationality','dob','phone','email','address','time','adults','children','others','visitors','visitorsWho','car','purpose','purposeOther','company','been','payer','payerName','job','ecName','ecPhone']
-    .forEach(function(k){details[k]=val(k);}); details.proof=!!val('proof'); details.idOnWhatsApp=!!val('idOnWhatsApp');
-  var agree={a1:!!val('a1'),a2:!!val('a2'),a3:!!val('a3'),a4:!!val('a4'),a5:!!val('a5'),long:ext?!!val('along'):false};
-  submitBtn.disabled=true; submitBtn.textContent='Saving…';
-  ensureToken().then(function(){ return api('POST',{action:'submit',details:details,agree:agree,sign:{name:val('sign'),png:pad.toDataURL('image/png')}}); })
-    .then(function(j){ showDone(j.ref,location.origin+j.document,!!val('idOnWhatsApp')); },
-      function(err){ submitBtn.disabled=false; submitBtn.textContent='Sign and send'; serverError(err); });
 });
 
 function showDone(ref,pdfUrl,idOnWa){
@@ -346,12 +443,16 @@ function showDone(ref,pdfUrl,idOnWa){
 }
 
 function sendOffline(){
-  lastText=message();
-  var url='https://wa.me/'+WA+'?text='+encodeURIComponent(lastText);
-  var w=window.open(url,'_blank','noopener'); if(!w) location.href=url;
-  var done=$('[data-done]'); $('[data-idlist-done]').innerHTML=idHtml(idItems(val('ng'),needsExtendedChecks(nights(),val('via'))));
-  done.hidden=false; done.focus(); done.scrollIntoView({behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'start'});
-  updateReady(true);
+  try{
+    lastText=message();
+    var url='https://wa.me/'+WA+'?text='+encodeURIComponent(lastText);
+    var w=window.open(url,'_blank','noopener'); if(!w) location.href=url;
+    var done=$('[data-done]'); $('[data-idlist-done]').innerHTML=idHtml(idItems(val('ng'),needsExtendedChecks(nights(),val('via'))));
+    done.hidden=false; done.focus(); done.scrollIntoView({behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'start'});
+    updateReady(true);
+  }catch(err){
+    fail('WhatsApp did not open. Please copy your details and send them to +234 707 006 9822, or try again.');
+  }
 }
 $('[data-copy]').addEventListener('click',function(){ var b=this;
   (navigator.clipboard?navigator.clipboard.writeText(lastText):Promise.reject()).then(function(){b.textContent='Copied';},function(){window.prompt('Copy your details:',lastText);}); });
@@ -378,8 +479,15 @@ function applyInvite(v){
       '<p class="small">Something wrong? Message us on <a class="tlink" href="https://wa.me/'+WA+'">WhatsApp</a> before you sign.</p>'; }
 }
 
-var start=token?api('GET'):fetch(API+'?agreement=1').then(function(r){ if(!r.ok) throw 'down'; return r.json(); });
-var termsReq=fetch(API+'?agreement=1').then(function(r){return r.ok?r.json():null;}).catch(function(){return null;});
+function fetchAgreement(){
+  var ctrl=typeof AbortController==='function'?new AbortController():null;
+  var timer=setTimeout(function(){ if(ctrl) ctrl.abort(); }, API_MS);
+  return fetch(API+'?agreement=1',{credentials:'same-origin',signal:ctrl?ctrl.signal:undefined}).then(function(r){
+    clearTimeout(timer); if(!r.ok) throw 'down'; return r.json();
+  }, function(err){ clearTimeout(timer); throw err; });
+}
+var start=token?api('GET'):fetchAgreement();
+var termsReq=fetchAgreement().catch(function(){return null;});
 f.addEventListener('input',update); f.addEventListener('change',update);
 Promise.all([start,termsReq]).then(function(res){
   terms=res[1]; if(terms&&terms.owner) $$('[data-owner]').forEach(function(el){el.textContent=terms.owner;});

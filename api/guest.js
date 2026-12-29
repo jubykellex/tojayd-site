@@ -29,11 +29,13 @@ module.exports = S.handler(async (req, res, q) => {
     if (!A.STAYS[stay] || !S.isDate(checkIn) || !S.isDate(checkOut)) return S.fail(res, 400, 'missing_stay');
     const n = A.nights(checkIn, checkOut);
     if (n < 2 || n > 366) return S.fail(res, 400, 'bad_dates');
+    const channel = S.str(b.channel, 30) || 'direct';
+    if (!['direct', 'airbnb', 'booking', 'agent'].includes(channel)) return S.fail(res, 400, 'missing_stay');
     const recent = await q(`SELECT count(*)::int AS n FROM guest_invites WHERE created_by = 'guest' AND created_at > now() - interval '1 hour'`);
     if (recent[0].n >= 30) return S.fail(res, 429, 'busy');
     const t = S.newToken();
     await q(`INSERT INTO guest_invites (token, stay_option, channel, agent_code, check_in, check_out, created_by) VALUES ($1,$2,$3,$4,$5,$6,'guest')`,
-      [t, stay, S.str(b.channel, 30) || 'direct', S.str(b.agent, 30) || null, checkIn, checkOut]);
+      [t, stay, channel, S.str(b.agent, 30) || null, checkIn, checkOut]);
     return S.send(res, 200, { token: t });
   }
 
@@ -63,8 +65,9 @@ module.exports = S.handler(async (req, res, q) => {
     const files = await G.listFiles(q, inv.id);
     if (!files.length && !c.details.idOnWhatsApp) return S.fail(res, 400, 'missing:ids');
     const hash = G.docHash(inv, c.details, c.long);
-    await q(`UPDATE guest_invites SET status='submitted', details=$2, signature_png=$3, signed_name=$4, signed_at=now(), signed_ip=$5, signed_ua=$6, doc_hash=$7, updated_at=now() WHERE id=$1 AND status='sent'`,
+    const saved = await q(`UPDATE guest_invites SET status='submitted', details=$2, signature_png=$3, signed_name=$4, signed_at=now(), signed_ip=$5, signed_ua=$6, doc_hash=$7, updated_at=now() WHERE id=$1 AND status='sent' RETURNING id`,
       [inv.id, JSON.stringify(c.details), c.signPng, c.signName, S.clientIp(req), S.str(req.headers['user-agent'], 300), hash]);
+    if (!saved.length) return S.fail(res, 409, 'already_submitted');
     // Keep the business bookings table in step (best effort; the registration is already saved).
     try {
       const guests = c.details.adults + c.details.children;

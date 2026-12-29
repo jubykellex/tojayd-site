@@ -16,8 +16,11 @@ module.exports = defineConfig({
     trace: 'retain-on-failure',
     serviceWorkers: 'block',
   },
-  // Mobile first: guests book from their phones.
-  projects: [{ name: 'mobile-chromium', use: { ...devices['Pixel 7'] } }],
+  // Mobile first: guests book from their phones. 390px is a common phone width.
+  projects: [
+    { name: 'mobile-chromium', use: { ...devices['Pixel 7'] } },
+    { name: 'desktop-chromium', use: { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 800 } } },
+  ],
   webServer: process.env.BASE_URL ? undefined : {
     command: 'node e2e/static-server.js',
     url: BASE_URL + '/book/',

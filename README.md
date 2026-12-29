@@ -33,7 +33,7 @@ Before it writes anything it refuses if the URL equals `DATABASE_URL`, if the ho
 
 ## End-to-end tests (Playwright)
 
-Browser tests of the booking page on a phone-sized viewport (Pixel 7, Chromium). They cover the quote, the fail-closed checkout, the nightly-floor refusal, the Paystack redirect and the "not confirmed" page. **Paystack is always mocked**: every `/api/**` call and every Paystack host is intercepted, and a test fails if any request escapes the mocks. Nothing here touches a database or takes a payment.
+Browser tests of the booking page and the guest registration form, on a 390px phone viewport and on desktop Chromium. They cover the quote, the fail-closed checkout, the nightly-floor refusal, the Paystack redirect and the "not confirmed" page, plus guest registration: a single guest, a group of 10, a foreign guest, a long stay, ID upload or WhatsApp, missing signature, mismatched sign name, a hidden-step invalid field, API and network failures, and the offline WhatsApp fallback. **Paystack and `/api/guest/` are always mocked**: every `/api/**` call and every Paystack host is intercepted, and a test fails if any request escapes the mocks. Nothing here touches a database or takes a payment.
 
 Locally:
 
